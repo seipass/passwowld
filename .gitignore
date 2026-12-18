@@ -1,0 +1,33 @@
+# Rust
+/target/
+**/*.rs.bk
+
+# Node / Bun / Frontend
+node_modules/
+dist/
+.wxt/
+.output/
+apps/web/pkg/
+apps/extension/pkg/
+
+# Android / Gradle
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+*.apk
+*.aab
+*.jks
+*.keystore
+
+# Env & Local Secrets
+.env
+.env.local
+*.pem
+*.key
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp

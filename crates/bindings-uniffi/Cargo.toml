@@ -1,0 +1,21 @@
+[package]
+name = "passwowld-bindings-uniffi"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lib]
+crate-type = ["cdylib", "staticlib", "rlib"]
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+
+[dependencies]
+passwowld-core-crypto.workspace = true
+passwowld-core-sync.workspace = true
+passwowld-core-vault.workspace = true
+uniffi.workspace = true

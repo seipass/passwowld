@@ -1,0 +1,116 @@
+# CRYPTO_SPEC.md — Passwowld 暗号仕様 (v1)
+
+本仕様書は `crates/core-crypto` の絶対仕様である。実装の変更・拡張を行う場合は本仕様書を先行更新し、バージョン番号を管理すること。
+
+---
+
+## 1. セキュリティモデルと前提
+
+- **完全ゼロ知識 (Zero-Knowledge)**: セルフホストサーバー（PostgreSQL DB を含む）が完全に侵害されても、ユーザーの Master Password と Secret Key の両方がなければ、一切の Vault データ・アイテム名・URL・秘密鍵を解読できない。
+- **1Password 方式 2SKD (Two-Secret Key Derivation)**:
+  - ユーザーの記憶に依存する **Master Password** と、端末生成の 128-bit **Secret Key** の 2 要素を組み合わせて Master Key を導出する。
+  - Secret Key はサーバーへ送信されない（アカウントセットアップ時に QR コード / Emergency Kit PDF としてユーザー自身が保管・新端末へ転送する）。
+
+---
+
+## 2. 採用プリミティブ（監査済みクレート固定）
+
+| 用途 | アルゴリズム | クレート |
+| :--- | :--- | :--- |
+| パスワード KDF | **Argon2id** (v0x13) | `argon2` |
+| 鍵展開・ドメイン分離 | **HKDF-SHA256** | `hkdf`, `sha2` |
+| 認証付き暗号 (AEAD) | **XChaCha20-Poly1305** (Key: 256-bit, Nonce: 192-bit, Tag: 128-bit) | `chacha20poly1305` |
+| ゼロ知識認証 (PAKE) | **OPAQUE** (Ristretto255 + Argon2id) | `opaque-ke` (Phase 1 認証実装時) |
+| Vault 共有鍵交換 | **X25519** + HKDF-SHA256 | `x25519-dalek` |
+| 署名検証 | **Ed25519** | `ed25519-dalek` |
+| 乱数生成 | OS CSPRNG | `rand_core` / `getrandom` |
+| メモリ消去 | 解放時ゼロ埋め | `zeroize` |
+
+---
+
+## 3. Secret Key 仕様 (1Password 方式)
+
+- **エントロピー**: 128-bit (16 バイト) の暗号学的乱数。
+- **文字表現**: Crockford ベースの大文字 Base32（紛らわしい `I`, `L`, `O`, `U` を除外した 32 文字: `0123456789ABCDEFGHJKMNPQRSTVWXYZ`）で 26 文字にエンコードし、バージョンプレフィックス `PW1` とハイフン区切りでフォーマットする。
+  - 例: `PW1-A7K9M2-X4P8Q1-R5T2W-9B3N6-C8V4Y-2H7J1`
+  - バージョンプレフィックス: `PW1` (format version 1)
+  - 26 文字の Base32 は `26 * 5 = 130` bit を表現可能（末尾 2 bit は 0 パディング必須、パース時に非 0 なら拒否する）。
+- **正規化ルール**: パース時は大文字化・空白およびハイフン除去を行う。先頭 `PW1` を検証し、長さ不一致・無効文字・パディング異常時はエラーを返す。
+
+---
+
+## 4. 2SKD (Master Key 導出)
+
+Master Key (`MK`, 32 bytes) は以下の手順で導出する。
+
+1. **入力の正規化**
+   - `email_norm`: メールアドレスを trim + Unicode NFKC + ASCII 小文字化した UTF-8 バイト列。
+   - `password_norm`: Master Password を Unicode NFKC 正規化した UTF-8 バイト列。
+   - `account_salt`: サーバーがアカウント作成時に生成・保存する 16 バイト乱数。
+   - `secret_key_raw`: パース済みの 16 バイト Secret Key。
+
+2. **Argon2id による Password Stretch**
+   - `argon_salt = HKDF-SHA256(ikm = account_salt, salt = "passwowld:v1:argon-salt", info = email_norm)[0..32]`
+   - デフォルトパラメータ (v1):
+     - `memory_kib = 65536` (64 MiB)
+     - `iterations = 3`
+     - `parallelism = 4`
+     - `output_len = 32`
+   - `stretched_password = Argon2id(password = password_norm, salt = argon_salt, params)`
+
+3. **Secret Key との結合 (2SKD)**
+   - `ikm = stretched_password (32B) || secret_key_raw (16B)` (計 48 bytes)
+   - `MK = HKDF-SHA256(ikm = ikm, salt = account_salt, info = "passwowld:v1:master-key")[0..32]`
+   - `OPAQUE_PWD = HKDF-SHA256(ikm = ikm, salt = account_salt, info = "passwowld:v1:opaque-auth")[0..32]`
+     - 注意: OPAQUE 認証には `MK` 自体ではなくドメイン分離された `OPAQUE_PWD` を使用する。
+
+---
+
+## 5. 4 階層鍵構造
+
+```text
+Master Password + Secret Key
+        │ (2SKD: Argon2id + HKDF)
+        ▼
+  Master Key (MK, 32B) ─── 端末メモリ上のみ（ロック時 zeroize）
+        │ (wraps)
+        ▼
+  Account Key (AK, 32B) ── 暗号化されてサーバー保存（マスターパスワード変更時はここだけ再ラップ）
+        │ (wraps)
+        ├──▶ Identity Keypair (X25519 + Ed25519, 共有用)
+        └──▶ Vault Key (VK, 32B) ── Vault ごとに独立（共有対象単位）
+                  │ (wraps)
+                  ▼
+            Item Key (IK, 32B) ── アイテムごとに独立
+                  │ (encrypts)
+                  ▼
+            Item Payload (JSON: タイトル・URL・パスワード・Passkey・TOTP 等すべて)
+```
+
+---
+
+## 6. 暗号文エンベロープと AAD (追加認証データ)
+
+### エンベロープ形式（バイナリ）
+`[version: u8 (0x01)] || [nonce: 24 bytes] || [ciphertext + 16-byte Poly1305 tag]`
+
+- Nonce は毎回 OS CSPRNG で 24 バイト新規生成する（XChaCha20-Poly1305 のため 192-bit Nonce 衝突確率は無視可能）。
+
+### Canonical AAD フォーマット（すり替え攻撃防止）
+暗号化・鍵ラップ時は必ず用途に応じた固定構造の AAD を渡す。すべてのフィールドは Big-Endian 長さプレフィックス付きでエンコードし、境界の曖昧さを排除する。
+
+- **アイテム暗号化用 AAD**:
+  `b"passwowld:aad:v1:item"` || `vault_id (16B UUID)` || `item_id (16B UUID)` || `key_version (u32 BE)` || `revision (u64 BE)`
+- **鍵ラップ用 AAD**:
+  `b"passwowld:aad:v1:wrap"` || `purpose_len (u16 BE)` || `purpose_utf8` || `entity_id (16B UUID)` || `key_version (u32 BE)`
+  - `purpose`: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_x25519"`, `"identity_ed25519"`
+
+---
+
+## 7. 緊急キット (Emergency Kit)
+
+アカウント作成時にクライアントローカルで以下を含む Emergency Kit（PDF / 印刷用画面）を生成可能にする。
+- サーバー URL
+- アカウントメールアドレス
+- Secret Key (`PW1-...`)
+- セットアップ用 QR コード（サーバー URL + Email + Secret Key のみ。Master Password は絶対に含めない）
