@@ -2,6 +2,8 @@
 -- Zero-Knowledge: server stores ONLY opaque authentication records and AEAD ciphertexts.
 -- PostgreSQL-only by design.
 
+CREATE SEQUENCE global_sync_seq AS BIGINT START WITH 1 INCREMENT BY 1;
+
 CREATE TABLE accounts (
     id                      UUID PRIMARY KEY,
     email_normalized        TEXT NOT NULL UNIQUE,
@@ -15,7 +17,8 @@ CREATE TABLE accounts (
     identity_x25519_pub     BYTEA NOT NULL,
     identity_ed25519_pub    BYTEA NOT NULL,
     wrapped_identity_priv   BYTEA NOT NULL,
-    current_sync_seq        BIGINT NOT NULL DEFAULT 0,
+    totp_2fa_enabled        BOOLEAN NOT NULL DEFAULT FALSE,
+    totp_2fa_secret_enc     BYTEA,
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
@@ -40,7 +43,7 @@ CREATE TABLE vaults (
     key_version             INTEGER NOT NULL DEFAULT 1,
     ciphertext              BYTEA NOT NULL,
     revision                BIGINT NOT NULL DEFAULT 1,
-    sync_seq                BIGINT NOT NULL,
+    sync_seq                BIGINT NOT NULL DEFAULT nextval('global_sync_seq'),
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at              TIMESTAMPTZ
@@ -53,7 +56,7 @@ CREATE TABLE vault_members (
     role                    TEXT NOT NULL CHECK (role IN ('owner', 'editor', 'viewer')),
     wrapped_vault_key       BYTEA NOT NULL,
     key_version             INTEGER NOT NULL DEFAULT 1,
-    sync_seq                BIGINT NOT NULL,
+    sync_seq                BIGINT NOT NULL DEFAULT nextval('global_sync_seq'),
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     PRIMARY KEY (vault_id, account_id)
@@ -67,7 +70,7 @@ CREATE TABLE items (
     wrapped_item_key        BYTEA NOT NULL,
     ciphertext              BYTEA NOT NULL,
     revision                BIGINT NOT NULL DEFAULT 1,
-    sync_seq                BIGINT NOT NULL,
+    sync_seq                BIGINT NOT NULL DEFAULT nextval('global_sync_seq'),
     created_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     updated_at              TIMESTAMPTZ NOT NULL DEFAULT NOW(),
     deleted_at              TIMESTAMPTZ

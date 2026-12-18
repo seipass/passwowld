@@ -1,15 +1,16 @@
 # CRYPTO_SPEC.md — Passwowld 暗号仕様 (v1)
 
-本仕様書は `crates/core-crypto` の絶対仕様である。実装の変更・拡張を行う場合は本仕様書を先行更新し、バージョン番号を管理すること。
+本仕様書は `crates/core-crypto` の絶対仕様（Single Source of Truth）である。
+実装の変更・拡張を行う場合は本仕様書を先行更新し、v1 との後方互換性を維持すること。
 
 ---
 
 ## 1. セキュリティモデルと前提
 
-- **完全ゼロ知識 (Zero-Knowledge)**: セルフホストサーバー（PostgreSQL DB を含む）が完全に侵害されても、ユーザーの Master Password と Secret Key の両方がなければ、一切の Vault データ・アイテム名・URL・秘密鍵を解読できない。
+- **完全ゼロ知識 (Zero-Knowledge)**: セルフホストサーバー（PostgreSQL DB を含む）が完全に侵害されても、ユーザーの Master Password と Secret Key の両方がなければ、一切の Vault 名・アイテム本文・URL・パスワード・秘密鍵を解読できない。
 - **1Password 方式 2SKD (Two-Secret Key Derivation)**:
   - ユーザーの記憶に依存する **Master Password** と、端末生成の 128-bit **Secret Key** の 2 要素を組み合わせて Master Key を導出する。
-  - Secret Key はサーバーへ送信されない（アカウントセットアップ時に QR コード / Emergency Kit PDF としてユーザー自身が保管・新端末へ転送する）。
+  - Secret Key はサーバーへ送信しない（アカウント作成時に QR コード / Emergency Kit としてユーザー自身が保管・新端末へ転送する）。
 
 ---
 
@@ -20,40 +21,42 @@
 | パスワード KDF | **Argon2id** (v0x13) | `argon2` |
 | 鍵展開・ドメイン分離 | **HKDF-SHA256** | `hkdf`, `sha2` |
 | 認証付き暗号 (AEAD) | **XChaCha20-Poly1305** (Key: 256-bit, Nonce: 192-bit, Tag: 128-bit) | `chacha20poly1305` |
-| ゼロ知識認証 (PAKE) | **OPAQUE** (Ristretto255 + Argon2id) | `opaque-ke` (Phase 1 認証実装時) |
+| ゼロ知識認証 (PAKE) | **OPAQUE** (Ristretto255 + Argon2id) | `opaque-ke` (Phase 1A) |
 | Vault 共有鍵交換 | **X25519** + HKDF-SHA256 | `x25519-dalek` |
 | 署名検証 | **Ed25519** | `ed25519-dalek` |
 | 乱数生成 | OS CSPRNG | `rand_core` / `getrandom` |
 | メモリ消去 | 解放時ゼロ埋め | `zeroize` |
+
+> `aes-gcm`, `rust-crypto`, `openssl-sys` の採用は `deny.toml` により禁止されている。
 
 ---
 
 ## 3. Secret Key 仕様 (1Password 方式)
 
 - **エントロピー**: 128-bit (16 バイト) の暗号学的乱数。
-- **文字表現**: Crockford ベースの大文字 Base32（紛らわしい `I`, `L`, `O`, `U` を除外した 32 文字: `0123456789ABCDEFGHJKMNPQRSTVWXYZ`）で 16 バイトを 26 文字にエンコードし、末尾に 1 文字のチェックサムを付加、バージョンプレフィックス `PW1` とハイフン区切りでフォーマットする。
+- **文字表現**: Crockford ベースの大文字 Base32（紛らわしい `I`, `L`, `O`, `U` を除外した 32 文字: `0123456789ABCDEFGHJKMNPQRSTVWXYZ`）で 16 バイトを 26 文字にエンコードし、末尾に 1 文字のチェックサム `C` を付加、バージョンプレフィックス `PW1` とハイフン区切りでフォーマットする。
   - 形式: `PW1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXX-C`（ペイロード 26 文字 + チェックサム 1 文字）
-  - 例（テストベクター）: `PW1-008J4C-T4ANK7-F24SN-AXWSQ-FEZW-G`
+  - 例（凍結テストベクター）: `PW1-008J4C-T4ANK7-F24SN-AXWSQ-FEZW-G`
   - バージョンプレフィックス: `PW1` (format version 1)
   - 26 文字の Base32 は `26 * 5 = 130` bit を表現可能（末尾 2 bit は 0 パディング必須、パース時に非 0 なら拒否する）。
-  - チェックサム文字 `C`: `ALPHABET[(Σ_{i=0..15} byte[i] * (i + 1)) mod 32]`（入力ミス即検知用。暗号強度自体は 128-bit ペイロードに依存）。
-- **正規化ルール**: パース時は大文字化・空白およびハイフン除去を行う。先頭 `PW1`・長さ (27 文字)・有効文字・パディング 0 ビット・チェックサムをすべて検証し、異常時はエラーを返す。
+  - チェックサム文字 `C`: `ALPHABET[(Σ_{i=0..15} byte[i] * (i + 1)) mod 32]`（入力ミス即検知用。暗号強度は 128-bit ペイロードに依存）。
+- **正規化ルール**: パース時は大文字化・空白およびハイフン除去を行う。先頭 `PW1`・長さ (27 文字)・有効文字・パディング 0 ビット・チェックサムをすべて検証し、異常時は `CryptoError::InvalidSecretKeyFormat` を返す。
 
 ---
 
 ## 4. 2SKD (Master Key 導出)
 
-Master Key (`MK`, 32 bytes) は以下の手順で導出する。
+Master Key (`MK`, 32 bytes) および OPAQUE 認証鍵 (`OPAQUE_PWD`, 32 bytes) は以下の手順で導出する。
 
 1. **入力の正規化**
    - `email_norm`: メールアドレスを trim + Unicode NFKC + ASCII 小文字化した UTF-8 バイト列。
-   - `password_norm`: Master Password を Unicode NFKC 正規化した UTF-8 バイト列。
-   - `account_salt`: サーバーがアカウント作成時に生成・保存する 16 バイト乱数。
+   - `password_norm`: Master Password を Unicode NFKC 正規化した UTF-8 バイト列（使用後ただちに `zeroize`）。
+   - `account_salt`: アカウント作成時にサーバーが生成・保存する 16 バイト乱数。
    - `secret_key_raw`: パース済みの 16 バイト Secret Key。
 
 2. **Argon2id による Password Stretch**
    - `argon_salt = HKDF-SHA256(ikm = account_salt, salt = "passwowld:v1:argon-salt", info = email_norm)[0..32]`
-   - デフォルトパラメータ (v1):
+   - 本番デフォルトパラメータ (v1):
      - `memory_kib = 65536` (64 MiB)
      - `iterations = 3`
      - `parallelism = 4`
@@ -61,7 +64,7 @@ Master Key (`MK`, 32 bytes) は以下の手順で導出する。
    - `stretched_password = Argon2id(password = password_norm, salt = argon_salt, params)`
 
 3. **Secret Key との結合 (2SKD)**
-   - `ikm = stretched_password (32B) || secret_key_raw (16B)` (計 48 bytes)
+   - `ikm = stretched_password (32B) || secret_key_raw (16B)`（計 48 bytes、使用後 `zeroize`）
    - `MK = HKDF-SHA256(ikm = ikm, salt = account_salt, info = "passwowld:v1:master-key")[0..32]`
    - `OPAQUE_PWD = HKDF-SHA256(ikm = ikm, salt = account_salt, info = "passwowld:v1:opaque-auth")[0..32]`
      - 注意: OPAQUE 認証には `MK` 自体ではなくドメイン分離された `OPAQUE_PWD` を使用する。
@@ -75,51 +78,62 @@ Master Password + Secret Key
         │ (2SKD: Argon2id + HKDF)
         ▼
   Master Key (MK, 32B) ─── 端末メモリ上のみ（ロック時 zeroize）
-        │ (wraps)
+        │ (wraps via WrapAad purpose="account_key")
         ▼
   Account Key (AK, 32B) ── 暗号化されてサーバー保存（マスターパスワード変更時はここだけ再ラップ）
-        │ (wraps)
-        ├──▶ Identity Keypair (X25519 + Ed25519, 共有用)
+        │
+        ├──▶ Identity Keypair (X25519 priv 32B || Ed25519 priv 32B = 64B)
+        │      (wraps via WrapAad purpose="identity_keypair" -> accounts.wrapped_identity_priv)
+        │
         └──▶ Vault Key (VK, 32B) ── Vault ごとに独立（共有対象単位）
-                  │ (wraps)
-                  ▼
-            Item Key (IK, 32B) ── アイテムごとに独立
-                  │ (encrypts)
-                  ▼
-            Item Payload (JSON: タイトル・URL・パスワード・Passkey・TOTP 等すべて)
+               │ (wraps via WrapAad purpose="vault_key", または共有時は X25519 鍵交換)
+               ├──▶ VaultMetadata Payload (JSON: Vault 名・アイコン・色) [VaultAad]
+               └──▶ Item Key (IK, 32B) ── アイテムごとに独立 [WrapAad purpose="item_key"]
+                         │ (encrypts)
+                         ▼
+                   Item Payload (JSON: タイトル・URL・パスワード・Passkey・TOTP 等すべて) [ItemAad]
 ```
 
 ---
 
-## 6. 暗号文エンベロープと AAD (追加認証データ)
+## 6. 暗号文エンベロープと Canonical AAD
 
 ### エンベロープ形式（バイナリ）
 `[version: u8 (0x01)] || [nonce: 24 bytes] || [ciphertext + 16-byte Poly1305 tag]`
 
 - Nonce は毎回 OS CSPRNG で 24 バイト新規生成する（XChaCha20-Poly1305 のため 192-bit Nonce 衝突確率は無視可能）。
 
-### Canonical AAD フォーマット（すり替え攻撃防止）
-暗号化・鍵ラップ時は必ず用途に応じた固定構造の AAD を渡す。すべてのフィールドは Big-Endian 長さプレフィックス付きでエンコードし、境界の曖昧さを排除する。
+### Canonical AAD フォーマット（すり替え・ロールバック攻撃防止）
+固定長フィールドは Big-Endian 固定バイト列として連結し、可変長フィールド（`purpose`）のみ `u16 BE` 長さプレフィックスを付与して境界の曖昧さを排除する。
 
-- **アイテム暗号化用 AAD**:
+- **アイテム暗号化用 AAD (`ItemAad`)**:
   `b"passwowld:aad:v1:item"` || `vault_id (16B UUID)` || `item_id (16B UUID)` || `key_version (u32 BE)` || `revision (u64 BE)`
-- **鍵ラップ用 AAD**:
+- **Vault メタデータ暗号化用 AAD (`VaultAad`)**:
+  `b"passwowld:aad:v1:vault"` || `vault_id (16B UUID)` || `key_version (u32 BE)` || `revision (u64 BE)`
+- **鍵ラップ用 AAD (`WrapAad`)**:
   `b"passwowld:aad:v1:wrap"` || `purpose_len (u16 BE)` || `purpose_utf8` || `entity_id (16B UUID)` || `key_version (u32 BE)`
-  - `purpose`: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_x25519"`, `"identity_ed25519"`
+  - 規定 `purpose` 値: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_keypair"`
 
 ---
 
 ## 7. 緊急キット (Emergency Kit)
 
-アカウント作成時にクライアントローカルで以下を含む Emergency Kit（PDF / 印刷用画面）を生成可能にする。
+アカウント作成時にクライアントローカルで以下を含む Emergency Kit（PDF / 印刷用画面）を生成する。
 - サーバー URL
 - アカウントメールアドレス
 - Secret Key (`PW1-...`)
-- セットアップ用 QR コード（サーバー URL + Email + Secret Key のみ。Master Password は絶対に含めない）
+- セットアップ用 QR コード（サーバー URL + Email + Secret Key のみ。**Master Password は絶対に含めない**）
 
 ---
 
-## 8. 凍結テストベクター (Golden Vectors v1)
+## 8. サーバー側補助暗号（アカウント 2FA シークレット）
+
+- アカウント自体のログイン用 2FA（TOTP）シークレットはサーバーで検証する必要があるため、`accounts.totp_2fa_secret_enc` にサーバー専用の `SERVER_KMS_KEY_B64`（32 bytes、`XChaCha20-Poly1305`）で保存時暗号化して格納する。
+- この鍵は **アカウント 2FA シークレット保護専用** であり、ユーザーの Vault 暗号階層（`MK` / `AK` / `VK` / `IK`）とは完全に独立している。
+
+---
+
+## 9. 凍結テストベクター (Golden Vectors v1)
 
 `crates/core-crypto/src/golden_tests.rs` にて常時検証される不変ベクター。既存 Vault との互換性を守るため、v1 においてこれらの期待値を書き換えることは禁止する。
 
@@ -130,6 +144,7 @@ Master Password + Secret Key
   - `account_salt`: `102030405060708090a0b0c0d0e0f001`
   - `argon2_params` (テスト用): `memory_kib = 4096, iterations = 2, parallelism = 1`
   - `item_aad`: `vault_id = 01020304-0506-0708-090a-0b0c0d0e0f10`, `item_id = 11121314-1516-1718-191a-1b1c1d1e1f20`, `key_version = 1`, `revision = 42`
+  - `vault_aad`: `vault_id = 01020304-0506-0708-090a-0b0c0d0e0f10`, `key_version = 1`, `revision = 7`
   - `wrap_aad`: `purpose = "account_key"`, `entity_id = 21222324-2526-2728-292a-2b2c2d2e2f30`, `key_version = 1`
   - `nonce`: `5a` × 24 bytes
   - `plaintext`: `"passwowld-golden-v1"`
@@ -138,5 +153,6 @@ Master Password + Secret Key
   - `master_key_hex`: `5dc3566d43f9e3a921b3781d50ec028385785f82e4bcc868ae0fc3a50bdd6cf0`
   - `opaque_password_key_hex`: `88fa208b2b1ba4d422bb61777014ddc6630f2f8824e684c8d8dfc7c37bdf7529`
   - `item_aad_hex`: `70617373776f776c643a6161643a76313a6974656d0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2000000001000000000000002a`
+  - `vault_aad_hex`: `70617373776f776c643a6161643a76313a7661756c740102030405060708090a0b0c0d0e0f10000000010000000000000007`
   - `wrap_aad_hex`: `70617373776f776c643a6161643a76313a77726170000b6163636f756e745f6b65792122232425262728292a2b2c2d2e2f3000000001`
   - `envelope_b64`: `AVpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWo6TOGhzuwnFOm5NxOh3kX2LvcBKk4hSWwv8RhyrM2qY5ZwD`

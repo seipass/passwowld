@@ -7,7 +7,7 @@ use axum::{
     http::{Request, StatusCode},
 };
 use passwowld_server::{AppState, build_router};
-use sqlx::postgres::PgPoolOptions;
+use sqlx::{Row, postgres::PgPoolOptions};
 use tower::ServiceExt;
 use uuid::Uuid;
 
@@ -77,7 +77,7 @@ async fn migrations_constraints_and_healthz_work_against_postgres() {
     );
     tx.rollback().await.unwrap();
 
-    // Valid chain: account -> vault -> vault_member -> item -> item_revision
+    // 3. Valid chain & monotonic global_sync_seq verification.
     let mut tx = pool.begin().await.expect("begin valid transaction");
     let valid_salt = vec![0x11u8; 16];
     let blob = vec![0xAAu8; 48];
@@ -103,35 +103,40 @@ async fn migrations_constraints_and_healthz_work_against_postgres() {
     .await
     .expect("insert valid account");
 
-    sqlx::query(
-        "INSERT INTO vaults (id, owner_account_id, ciphertext, sync_seq) VALUES ($1, $2, $3, 1)",
+    let vault_seq: i64 = sqlx::query(
+        "INSERT INTO vaults (id, owner_account_id, ciphertext) VALUES ($1, $2, $3) RETURNING sync_seq",
     )
     .bind(vault_id)
     .bind(account_id)
     .bind(&blob)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
-    .expect("insert valid vault");
+    .expect("insert valid vault")
+    .get("sync_seq");
 
-    sqlx::query(
-        "INSERT INTO vault_members (vault_id, account_id, role, wrapped_vault_key, sync_seq) VALUES ($1, $2, 'owner', $3, 1)",
+    let member_seq: i64 = sqlx::query(
+        "INSERT INTO vault_members (vault_id, account_id, role, wrapped_vault_key) VALUES ($1, $2, 'owner', $3) RETURNING sync_seq",
     )
     .bind(vault_id)
     .bind(account_id)
     .bind(&blob)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
-    .expect("insert valid vault member");
+    .expect("insert valid vault member")
+    .get("sync_seq");
 
-    sqlx::query(
-        "INSERT INTO items (id, vault_id, wrapped_item_key, ciphertext, revision, sync_seq) VALUES ($1, $2, $3, $3, 1, 2)",
+    let item_seq: i64 = sqlx::query(
+        "INSERT INTO items (id, vault_id, wrapped_item_key, ciphertext, revision) VALUES ($1, $2, $3, $3, 1) RETURNING sync_seq",
     )
     .bind(item_id)
     .bind(vault_id)
     .bind(&blob)
-    .execute(&mut *tx)
+    .fetch_one(&mut *tx)
     .await
-    .expect("insert valid item");
+    .expect("insert valid item")
+    .get("sync_seq");
+
+    assert!(vault_seq < member_seq && member_seq < item_seq);
 
     sqlx::query(
         "INSERT INTO item_revisions (id, item_id, vault_id, revision, key_version, wrapped_item_key, ciphertext) VALUES ($1, $2, $3, 1, 1, $4, $4)",

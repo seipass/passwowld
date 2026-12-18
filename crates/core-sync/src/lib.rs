@@ -2,11 +2,17 @@
 //!
 //! Strictly implements `SPEC/SYNC_PROTOCOL.md` (v1).
 
-use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
+use time::OffsetDateTime;
 use uuid::Uuid;
 
 pub const PROTOCOL_VERSION_V1: u32 = 1;
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ApiErrorResponse {
+    pub code: String,
+    pub message: String,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ServerStatusResponse {
@@ -25,8 +31,10 @@ pub struct EncryptedVaultEnvelope {
     pub ciphertext_b64: String,
     pub revision: u64,
     pub sync_seq: i64,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub deleted_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -38,8 +46,10 @@ pub struct EncryptedItemEnvelope {
     pub ciphertext_b64: String,
     pub revision: u64,
     pub sync_seq: i64,
-    pub updated_at: DateTime<Utc>,
-    pub deleted_at: Option<DateTime<Utc>>,
+    #[serde(with = "time::serde::rfc3339")]
+    pub updated_at: OffsetDateTime,
+    #[serde(default, with = "time::serde::rfc3339::option")]
+    pub deleted_at: Option<OffsetDateTime>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -55,12 +65,13 @@ pub struct ItemUpsertRequest {
     pub key_version: u32,
     pub wrapped_item_key_b64: String,
     pub ciphertext_b64: String,
-    /// Must match current server revision on update; omit or set 0 on create.
+    /// Must match current server revision on update; set 0 on create.
     pub expected_revision: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ConflictResponse {
+    pub code: String,
     pub message: String,
     pub current_item: EncryptedItemEnvelope,
 }
