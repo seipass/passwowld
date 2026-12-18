@@ -1,0 +1,42 @@
+[graph]
+all-features = false
+no-default-features = false
+
+[advisories]
+version = 2
+ignore = []
+
+[licenses]
+version = 2
+confidence-threshold = 0.8
+allow = [
+    "MIT",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "ISC",
+    "MPL-2.0",
+    "Unicode-3.0",
+    "Zlib",
+    "CC0-1.0",
+    "CDLA-Permissive-2.0",
+    "OpenSSL",
+]
+
+[bans]
+multiple-versions = "warn"
+wildcards = "deny"
+deny = [
+    # Enforce XChaCha20-Poly1305 per SPEC/CRYPTO_SPEC.md; prevent accidental 96-bit nonce AES-GCM adoption.
+    { name = "aes-gcm", reason = "Use XChaCha20-Poly1305 per SPEC/CRYPTO_SPEC.md" },
+    { name = "rust-crypto", reason = "Unmaintained crate; use RustCrypto audited crates" },
+    { name = "openssl-sys", reason = "Use pure-Rust rustls instead of OpenSSL" },
+    { name = "rusqlite", reason = "Passwowld server is PostgreSQL-only" },
+]
+
+[sources]
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-git = []

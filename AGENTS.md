@@ -47,3 +47,11 @@
 - `apps/extension/`: ブラウザ拡張機能（WXT + React + Playwright DOM フィクスチャテスト）
 - `apps/android/`: Android ネイティブアプリ（Kotlin + Jetpack Compose + Autofill / Credential Manager）
 - `scripts/verify-all.sh`: 全レイヤー検証スクリプト
+
+## 5. 機械的ガードレール（CI & ローカル強制）
+
+- **凍結ゴールデンベクター**: `crates/core-crypto/src/golden_tests.rs` の期待値定数を「テストを通すため」に書き換えてはならない。変更が必要な場合は必ず v2 として新バージョンを追加し、v1 互換復号を維持すること。
+- **依存・暗号ポリシー (`deny.toml`)**: `aes-gcm`, `openssl-sys`, `rusqlite`, `rust-crypto` の混入および未知ソース・脆弱性クレートは `cargo-deny` で自動拒否される。
+- **WASM 常時検証**: `passwowld-bindings-wasm` は `wasm32-unknown-unknown` ターゲットで Clippy 警告ゼロを維持する（`./scripts/verify-all.sh` に組込済み）。
+- **PostgreSQL 17 統合検証**: `crates/server/tests/postgres_integration.rs` が GitHub Actions CI の PostgreSQL 17 サービス上でマイグレーション・制約・`/healthz` を毎 push 自動検証する。
+- **Pre-push フック**: `./scripts/install-hooks.sh` により `git push` 前に `./scripts/verify-all.sh` が自動実行される。

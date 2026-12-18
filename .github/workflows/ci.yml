@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-and-postgres:
+    name: Rust / WASM / PostgreSQL 17
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: passwowld
+          POSTGRES_PASSWORD: passwowld_ci_password
+          POSTGRES_DB: passwowld
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U passwowld -d passwowld"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain (from rust-toolchain.toml)
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run full verification + PostgreSQL 17 integration tests
+        env:
+          DATABASE_URL: postgres://passwowld:passwowld_ci_password@127.0.0.1:5432/passwowld
+        run: ./scripts/verify-all.sh
+
+  cargo-deny:
+    name: Dependency & Crypto Policy (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Run cargo-deny
+        uses: EmbarkStudios/cargo-deny-action@v2

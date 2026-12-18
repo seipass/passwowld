@@ -19,3 +19,6 @@ pub use error::{CryptoError, Result};
 pub use kdf::{Argon2Params, DerivedRootSecrets, derive_root_secrets};
 pub use keys::{AccountKey, ItemKey, MasterKey, OpaquePasswordKey, SymmetricKey, VaultKey};
 pub use secret_key::SecretKey;
+
+#[cfg(test)]
+mod golden_tests;

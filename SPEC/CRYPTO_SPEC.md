@@ -31,11 +31,13 @@
 ## 3. Secret Key 仕様 (1Password 方式)
 
 - **エントロピー**: 128-bit (16 バイト) の暗号学的乱数。
-- **文字表現**: Crockford ベースの大文字 Base32（紛らわしい `I`, `L`, `O`, `U` を除外した 32 文字: `0123456789ABCDEFGHJKMNPQRSTVWXYZ`）で 26 文字にエンコードし、バージョンプレフィックス `PW1` とハイフン区切りでフォーマットする。
-  - 例: `PW1-A7K9M2-X4P8Q1-R5T2W-9B3N6-C8V4Y-2H7J1`
+- **文字表現**: Crockford ベースの大文字 Base32（紛らわしい `I`, `L`, `O`, `U` を除外した 32 文字: `0123456789ABCDEFGHJKMNPQRSTVWXYZ`）で 16 バイトを 26 文字にエンコードし、末尾に 1 文字のチェックサムを付加、バージョンプレフィックス `PW1` とハイフン区切りでフォーマットする。
+  - 形式: `PW1-XXXXXX-XXXXXX-XXXXX-XXXXX-XXXX-C`（ペイロード 26 文字 + チェックサム 1 文字）
+  - 例（テストベクター）: `PW1-008J4C-T4ANK7-F24SN-AXWSQ-FEZW-G`
   - バージョンプレフィックス: `PW1` (format version 1)
   - 26 文字の Base32 は `26 * 5 = 130` bit を表現可能（末尾 2 bit は 0 パディング必須、パース時に非 0 なら拒否する）。
-- **正規化ルール**: パース時は大文字化・空白およびハイフン除去を行う。先頭 `PW1` を検証し、長さ不一致・無効文字・パディング異常時はエラーを返す。
+  - チェックサム文字 `C`: `ALPHABET[(Σ_{i=0..15} byte[i] * (i + 1)) mod 32]`（入力ミス即検知用。暗号強度自体は 128-bit ペイロードに依存）。
+- **正規化ルール**: パース時は大文字化・空白およびハイフン除去を行う。先頭 `PW1`・長さ (27 文字)・有効文字・パディング 0 ビット・チェックサムをすべて検証し、異常時はエラーを返す。
 
 ---
 
@@ -114,3 +116,27 @@ Master Password + Secret Key
 - アカウントメールアドレス
 - Secret Key (`PW1-...`)
 - セットアップ用 QR コード（サーバー URL + Email + Secret Key のみ。Master Password は絶対に含めない）
+
+---
+
+## 8. 凍結テストベクター (Golden Vectors v1)
+
+`crates/core-crypto/src/golden_tests.rs` にて常時検証される不変ベクター。既存 Vault との互換性を守るため、v1 においてこれらの期待値を書き換えることは禁止する。
+
+- **入力**
+  - `secret_key_raw`: `00112233445566778899aabbccddeeff`
+  - `email`: `"Alice@Example.COM"`
+  - `master_password`: `"correct-horse-battery-staple"`
+  - `account_salt`: `102030405060708090a0b0c0d0e0f001`
+  - `argon2_params` (テスト用): `memory_kib = 4096, iterations = 2, parallelism = 1`
+  - `item_aad`: `vault_id = 01020304-0506-0708-090a-0b0c0d0e0f10`, `item_id = 11121314-1516-1718-191a-1b1c1d1e1f20`, `key_version = 1`, `revision = 42`
+  - `wrap_aad`: `purpose = "account_key"`, `entity_id = 21222324-2526-2728-292a-2b2c2d2e2f30`, `key_version = 1`
+  - `nonce`: `5a` × 24 bytes
+  - `plaintext`: `"passwowld-golden-v1"`
+- **期待出力（凍結）**
+  - `secret_key_formatted`: `PW1-008J4C-T4ANK7-F24SN-AXWSQ-FEZW-G`
+  - `master_key_hex`: `5dc3566d43f9e3a921b3781d50ec028385785f82e4bcc868ae0fc3a50bdd6cf0`
+  - `opaque_password_key_hex`: `88fa208b2b1ba4d422bb61777014ddc6630f2f8824e684c8d8dfc7c37bdf7529`
+  - `item_aad_hex`: `70617373776f776c643a6161643a76313a6974656d0102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f2000000001000000000000002a`
+  - `wrap_aad_hex`: `70617373776f776c643a6161643a76313a77726170000b6163636f756e745f6b65792122232425262728292a2b2c2d2e2f3000000001`
+  - `envelope_b64`: `AVpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWo6TOGhzuwnFOm5NxOh3kX2LvcBKk4hSWwv8RhyrM2qY5ZwD`

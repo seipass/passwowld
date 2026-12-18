@@ -1,19 +1,42 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+# Prefer rustup-managed toolchain (ensures wasm32-unknown-unknown target matches rust-toolchain.toml)
+if [ -d "$HOME/.cargo/bin" ]; then
+  export PATH="$HOME/.cargo/bin:$PATH"
+fi
+
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 cd "$ROOT_DIR"
 
-echo "==> [1/4] Rust format check (cargo fmt --all -- --check)"
+echo "==> [1/6] Rust format check (cargo fmt --all -- --check)"
 cargo fmt --all -- --check
 
-echo "==> [2/4] Rust clippy (zero warnings, panic/unwrap denied)"
+echo "==> [2/6] Rust clippy (zero warnings, panic/unwrap denied)"
 cargo clippy --workspace --all-targets -- -D warnings
 
-echo "==> [3/4] Rust tests (cargo test --workspace)"
+echo "==> [3/6] Rust tests (including frozen crypto golden vectors & proptest)"
 cargo test --workspace
 
-echo "==> [4/4] Frontend / App checks"
+echo "==> [4/6] WASM target check & clippy (wasm32-unknown-unknown)"
+cargo clippy -p passwowld-bindings-wasm --target wasm32-unknown-unknown -- -D warnings
+
+echo "==> [5/6] Optional security & PostgreSQL integration checks"
+if command -v cargo-deny >/dev/null 2>&1; then
+  echo "  -> running cargo deny check"
+  cargo deny check
+else
+  echo "  -> cargo-deny not installed locally (enforced in GitHub Actions CI)"
+fi
+
+if [ -n "${DATABASE_URL:-}" ]; then
+  echo "  -> DATABASE_URL detected: running PostgreSQL integration tests"
+  cargo test -p passwowld-server --test postgres_integration -- --ignored
+else
+  echo "  -> DATABASE_URL not set locally (PostgreSQL 17 integration enforced in CI)"
+fi
+
+echo "==> [6/6] Frontend / App checks"
 if [ -f "apps/web/package.json" ]; then
   echo "  -> checking apps/web"
   (cd apps/web && bun run typecheck)
