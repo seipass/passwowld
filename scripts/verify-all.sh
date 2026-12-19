@@ -38,17 +38,27 @@ fi
 
 echo "==> [6/6] Frontend / App checks"
 if [ -f "apps/web/package.json" ]; then
-  echo "  -> checking apps/web (bun run typecheck)"
-  if ! command -v bun >/dev/null 2>&1; then
-    echo "ERROR: bun is required to typecheck apps/web (install: https://bun.sh)" >&2
-    exit 1
-  fi
+  echo "  -> checking apps/web (typecheck: tsc --noEmit)"
   (
     cd apps/web
-    if [ ! -d node_modules ]; then
-      bun install --frozen-lockfile
+    if command -v bun >/dev/null 2>&1; then
+      if [ ! -d node_modules ]; then
+        bun install --frozen-lockfile
+      fi
+      bun run typecheck
+    elif command -v npm >/dev/null 2>&1; then
+      # Fallback for environments without Bun (e.g. stock GitHub Actions
+      # runners): npm installs the same devDependencies for tsc only.
+      # Bun remains the package manager of record (bun.lock).
+      echo "  -> bun not found; falling back to npm for typecheck only"
+      if [ ! -d node_modules ]; then
+        npm install --no-audit --no-fund --ignore-scripts
+      fi
+      npx tsc --noEmit
+    else
+      echo "ERROR: bun (preferred) or npm is required to typecheck apps/web" >&2
+      exit 1
     fi
-    bun run typecheck
   )
 else
   echo "  -> apps/web not initialized yet (skipping)"
