@@ -149,6 +149,32 @@ where
     Ok(vault)
 }
 
+/// Broadcasts `sync_seq` to every member of `vault_id` (and nobody else).
+/// The mutation is already committed when this runs, so a member lookup
+/// failure only degrades to notifying the actor — it must not fail the
+/// request that already succeeded.
+async fn notify_vault_members(
+    state: &AppState,
+    pool: &PgPool,
+    vault_id: Uuid,
+    actor: Uuid,
+    sync_seq: i64,
+) {
+    let account_ids: Vec<Uuid> =
+        match sqlx::query_scalar("SELECT account_id FROM vault_members WHERE vault_id = $1")
+            .bind(vault_id)
+            .fetch_all(pool)
+            .await
+        {
+            Ok(ids) => ids,
+            Err(err) => {
+                tracing::error!(error = %err, "SSE member lookup failed; notifying actor only");
+                vec![actor]
+            }
+        };
+    state.notify_sync(sync_seq, account_ids);
+}
+
 fn parse_path_uuid(raw: &str, field: &str) -> Result<Uuid, ApiError> {
     Uuid::parse_str(raw)
         .map_err(|_| ApiError::invalid_request(format!("{field} is not a valid UUID")))
@@ -219,7 +245,7 @@ pub(crate) async fn create_vault(
     tx.commit().await?;
 
     let envelope = vault_envelope(&vault, &member);
-    state.notify_sync(envelope.sync_seq);
+    state.notify_sync(envelope.sync_seq, vec![user.account_id]);
     Ok((StatusCode::CREATED, Json(envelope)))
 }
 
@@ -300,7 +326,7 @@ pub(crate) async fn update_vault(
     tx.commit().await?;
 
     let envelope = vault_envelope(&updated_vault, &updated_member);
-    state.notify_sync(envelope.sync_seq);
+    notify_vault_members(&state, pool, vault_id, user.account_id, envelope.sync_seq).await;
     Ok((StatusCode::OK, Json(envelope)).into_response())
 }
 
@@ -356,7 +382,14 @@ pub(crate) async fn delete_vault(
     tx.commit().await?;
 
     let envelope = vault_envelope(&deleted_vault, &member);
-    state.notify_sync(envelope.sync_seq.max(items_max_seq.unwrap_or_default()));
+    notify_vault_members(
+        &state,
+        pool,
+        vault_id,
+        user.account_id,
+        envelope.sync_seq.max(items_max_seq.unwrap_or_default()),
+    )
+    .await;
     Ok(Json(envelope))
 }
 
@@ -412,7 +445,7 @@ pub(crate) async fn create_item(
     };
 
     let envelope = item_envelope(&item);
-    state.notify_sync(envelope.sync_seq);
+    notify_vault_members(&state, pool, vault_id, user.account_id, envelope.sync_seq).await;
     Ok((StatusCode::CREATED, Json(envelope)))
 }
 
@@ -501,7 +534,7 @@ pub(crate) async fn update_item(
     tx.commit().await?;
 
     let envelope = item_envelope(&updated);
-    state.notify_sync(envelope.sync_seq);
+    notify_vault_members(&state, pool, vault_id, user.account_id, envelope.sync_seq).await;
     Ok((StatusCode::OK, Json(envelope)).into_response())
 }
 
@@ -540,7 +573,7 @@ pub(crate) async fn delete_item(
     .await?;
 
     let envelope = item_envelope(&deleted);
-    state.notify_sync(envelope.sync_seq);
+    notify_vault_members(&state, pool, vault_id, user.account_id, envelope.sync_seq).await;
     Ok(Json(envelope))
 }
 
@@ -705,8 +738,17 @@ pub(crate) async fn events(
         }
         loop {
             match broadcast_rx.recv().await {
-                Ok(sync_seq) => {
-                    if tx.send(Ok(sync_available_event(sync_seq))).await.is_err() {
+                Ok(event) => {
+                    // Metadata isolation: only the changed vault's members
+                    // learn that a change happened.
+                    if !event.account_ids.contains(&user.account_id) {
+                        continue;
+                    }
+                    if tx
+                        .send(Ok(sync_available_event(event.sync_seq)))
+                        .await
+                        .is_err()
+                    {
                         return; // client disconnected
                     }
                 }

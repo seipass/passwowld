@@ -131,7 +131,9 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
   event: sync_available
   data: {"sync_seq":143}
   ```
-- 接続直後に現在の最大 `sync_seq` で 1 件送り、以降は変更のたびに送る。15 秒 keepalive。
+- 接続直後に当該アカウントに見える最大 `sync_seq` で 1 件送り、以降は変更のたびに送る。15 秒 keepalive。
+- **メタデータ分離**: 通知は変更された Vault の `vault_members` に属するアカウントにのみ送る
+  （Vault 作成時は作成者のみ）。他アカウントのストリームには変更の発生自体を知らせない。
 - `X-Accel-Buffering: no` および `Cache-Control: no-cache` ヘッダを必ず付与する。
 - クライアントは `EventSource` がヘッダを付けられないため、fetch ストリーミングで購読する。
   ローカル `last_sync_seq < sync_seq` であれば `GET /v1/sync` を実行する。

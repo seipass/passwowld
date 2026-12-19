@@ -362,7 +362,7 @@ pub(crate) async fn register_finish(
     .await?;
     tx.commit().await?;
 
-    state.notify_sync(vault_seq.max(member_seq));
+    state.notify_sync(vault_seq.max(member_seq), vec![pending.account_id]);
     Ok((
         StatusCode::CREATED,
         Json(RegisterFinishResponse {

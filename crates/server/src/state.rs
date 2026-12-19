@@ -50,6 +50,15 @@ pub(crate) struct PendingLogin {
     pub expires_at: OffsetDateTime,
 }
 
+/// One committed change, addressed to the accounts allowed to see it.
+#[derive(Debug, Clone)]
+pub(crate) struct SyncEvent {
+    pub sync_seq: i64,
+    /// `vault_members.account_id` list of the changed vault (creator only
+    /// for a freshly created vault).
+    pub account_ids: Vec<Uuid>,
+}
+
 /// Shared application state, passed to the router as `Arc<AppState>`.
 ///
 /// Configurable after construction (before wrapping in `Arc`) via the
@@ -71,9 +80,10 @@ pub struct AppState {
     pub(crate) pending_registrations: Mutex<HashMap<Uuid, PendingRegistration>>,
     pub(crate) pending_logins: Mutex<HashMap<Uuid, PendingLogin>>,
     pub(crate) rate_limiter: RateLimiter,
-    /// Broadcast of committed `sync_seq` values for SSE notifications.
-    /// Carries sequence numbers only — never ciphertext.
-    pub(crate) sync_events: broadcast::Sender<i64>,
+    /// Broadcast of committed sync notifications for SSE. Carries the
+    /// `sync_seq` and the account ids allowed to see it (vault members)
+    /// only — never ciphertext.
+    pub(crate) sync_events: broadcast::Sender<SyncEvent>,
 }
 
 impl AppState {
@@ -122,10 +132,15 @@ impl AppState {
         self.db.as_ref().ok_or_else(ApiError::database_unavailable)
     }
 
-    /// Notifies SSE subscribers that `sync_seq` is available to pull.
-    pub(crate) fn notify_sync(&self, sync_seq: i64) {
+    /// Notifies SSE subscribers in `account_ids` (the target vault's
+    /// members) that `sync_seq` is available to pull. Other accounts'
+    /// streams must not learn that a change happened at all.
+    pub(crate) fn notify_sync(&self, sync_seq: i64, account_ids: Vec<Uuid>) {
         // No subscribers is fine; the error only means nobody is listening.
-        let _ = self.sync_events.send(sync_seq);
+        let _ = self.sync_events.send(SyncEvent {
+            sync_seq,
+            account_ids,
+        });
     }
 
     /// Drops expired pending handshakes. Called on each new handshake so

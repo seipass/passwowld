@@ -1074,3 +1074,272 @@ async fn phase_1a_end_to_end_vertical_slice() {
         .expect("verify cleanup");
     assert_eq!(remaining, 0);
 }
+
+// ---------------------------------------------------------------------------
+// SSE metadata isolation: sync_available goes only to vault members
+// ---------------------------------------------------------------------------
+
+/// Registers a fresh account (with its initial vault) and logs in,
+/// returning the client plus the initial vault id/key.
+async fn register_and_login(
+    app: &axum::Router,
+    email: &str,
+    master_password: &str,
+    secret_key: &SecretKey,
+) -> (TestClient, Uuid, VaultKey) {
+    let (status, prepare): (StatusCode, RegisterPrepareResponse) = request_json(
+        app,
+        "POST",
+        "/v1/auth/register/prepare",
+        None,
+        Some(&RegisterPrepareRequest {
+            email: email.to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let account_id = prepare.account_id;
+    let root = derive(
+        email,
+        master_password,
+        secret_key,
+        &prepare.account_salt_b64,
+        &prepare.argon2,
+    );
+    let (registration_state, registration_request) =
+        client_register_start(&root.opaque_password_key).expect("client register start");
+    let (status, start): (StatusCode, RegisterStartResponse) = request_json(
+        app,
+        "POST",
+        "/v1/auth/register/start",
+        None,
+        Some(&RegisterStartRequest {
+            registration_id: prepare.registration_id,
+            registration_request_b64: b64(&registration_request),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let registration_upload = registration_state
+        .finish(
+            &root.opaque_password_key,
+            &unb64(&start.registration_response_b64),
+        )
+        .expect("client register finish");
+
+    let account_key = AccountKey::generate();
+    let wrapped_account_key = wrap_key(
+        root.master_key.as_symmetric(),
+        account_key.as_symmetric(),
+        &WrapAad {
+            purpose: "account_key",
+            entity_id: account_id,
+            key_version: 1,
+        },
+    )
+    .expect("wrap account key");
+    let identity = IdentityKeypair::generate();
+    let wrapped_identity =
+        wrap_identity_keypair(&account_key, &identity, account_id, 1).expect("wrap identity");
+
+    let vault_id = Uuid::now_v7();
+    let vault_key = VaultKey::generate();
+    let ciphertext =
+        encrypt_vault_metadata(&vault_metadata(vault_id, "SSE vault"), &vault_key, 1, 1)
+            .expect("encrypt initial vault");
+    let wrapped_vault_key = wrap_key(
+        account_key.as_symmetric(),
+        vault_key.as_symmetric(),
+        &WrapAad {
+            purpose: "vault_key",
+            entity_id: vault_id,
+            key_version: 1,
+        },
+    )
+    .expect("wrap initial vault key");
+
+    let (status, finish): (StatusCode, RegisterFinishResponse) = request_json(
+        app,
+        "POST",
+        "/v1/auth/register/finish",
+        None,
+        Some(&RegisterFinishRequest {
+            registration_id: prepare.registration_id,
+            registration_upload_b64: b64(&registration_upload),
+            wrapped_account_key_b64: b64(&wrapped_account_key),
+            account_key_version: 1,
+            identity_x25519_pub_b64: b64(&identity.x25519_public_key()),
+            identity_ed25519_pub_b64: b64(&identity.ed25519_public_key()),
+            wrapped_identity_priv_b64: b64(&wrapped_identity),
+            initial_vault: InitialVaultRequest {
+                id: vault_id,
+                key_version: 1,
+                wrapped_vault_key_b64: b64(&wrapped_vault_key),
+                ciphertext_b64: b64(&ciphertext),
+            },
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(finish.vault_id, vault_id);
+
+    let client = login_client(app, email, master_password, secret_key).await;
+    (client, vault_id, vault_key)
+}
+
+/// Opens a raw TCP SSE connection to `/v1/events` on the test server.
+async fn connect_events(addr: std::net::SocketAddr, access_token: &str) -> tokio::net::TcpStream {
+    use tokio::io::AsyncWriteExt;
+    let mut stream = tokio::net::TcpStream::connect(addr)
+        .await
+        .expect("connect events");
+    let request = format!(
+        "GET /v1/events HTTP/1.1\r\nhost: localhost\r\nauthorization: Bearer {access_token}\r\naccept: text/event-stream\r\n\r\n"
+    );
+    stream
+        .write_all(request.as_bytes())
+        .await
+        .expect("write events request");
+    stream
+}
+
+/// Reads until `needle` appears in the stream or the timeout elapses;
+/// returns everything read (empty when nothing arrived in time).
+async fn read_until(stream: &mut tokio::net::TcpStream, needle: &str, timeout_ms: u64) -> String {
+    use tokio::io::AsyncReadExt;
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_millis(timeout_ms);
+    let mut collected = String::new();
+    let mut buf = [0u8; 4096];
+    loop {
+        if collected.contains(needle) {
+            return collected;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return collected;
+        }
+        match tokio::time::timeout(remaining, stream.read(&mut buf)).await {
+            Ok(Ok(0)) | Err(_) => return collected,
+            Ok(Ok(n)) => collected.push_str(&String::from_utf8_lossy(&buf[..n])),
+            Ok(Err(err)) => Err::<(), _>(err).expect("read events stream"),
+        }
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires live PostgreSQL instance via DATABASE_URL"]
+async fn sse_sync_available_is_isolated_to_vault_members() {
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for postgres integration");
+    let pool: PgPool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to postgres");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run postgres migrations");
+
+    let app = build_router(Arc::new(AppState::for_test(Some(pool.clone()))));
+
+    // Real TCP server so both SSE streams can be held open concurrently.
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind test server");
+    let addr = listener.local_addr().expect("test server addr");
+    let server_app = app.clone();
+    let server = tokio::spawn(async move {
+        axum::serve(listener, server_app)
+            .await
+            .expect("serve test app");
+    });
+
+    let suffix = Uuid::now_v7().simple().to_string();
+    let email_a = format!("sse-a-{suffix}@example.com");
+    let email_b = format!("sse-b-{suffix}@example.com");
+    let secret_a = SecretKey::generate();
+    let secret_b = SecretKey::generate();
+    let (client_a, vault_a, vault_key_a) =
+        register_and_login(&app, &email_a, "sse-password-a", &secret_a).await;
+    let (client_b, _vault_b, _vault_key_b) =
+        register_and_login(&app, &email_b, "sse-password-b", &secret_b).await;
+
+    // Both accounts hold an events stream; drain each initial event.
+    let mut events_a = connect_events(addr, &client_a.access_token).await;
+    let mut events_b = connect_events(addr, &client_b.access_token).await;
+    let initial_a = read_until(&mut events_a, "sync_available", 5_000).await;
+    assert!(
+        initial_a.contains("sync_available"),
+        "A initial event: {initial_a:?}"
+    );
+    let initial_b = read_until(&mut events_b, "sync_available", 5_000).await;
+    assert!(
+        initial_b.contains("sync_available"),
+        "B initial event: {initial_b:?}"
+    );
+
+    // A creates an item in its own, non-shared vault.
+    let item_id = Uuid::now_v7();
+    let item_key = ItemKey::generate();
+    let wrapped_item_key = wrap_key(
+        vault_key_a.as_symmetric(),
+        item_key.as_symmetric(),
+        &WrapAad {
+            purpose: "item_key",
+            entity_id: item_id,
+            key_version: 1,
+        },
+    )
+    .expect("wrap item key");
+    let (status, item_envelope): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_a}/items"),
+        Some(&client_a.access_token),
+        Some(&ItemUpsertRequest {
+            id: item_id,
+            key_version: 1,
+            wrapped_item_key_b64: b64(&wrapped_item_key),
+            ciphertext_b64: b64(&encrypt_item(
+                &login_item(item_id, vault_a, "SSE item", "sse-item-password"),
+                &item_key,
+                1,
+                1,
+            )
+            .expect("encrypt item")),
+            expected_revision: 0,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // A (the vault member) is notified with the item's sync_seq...
+    let notified_a = read_until(
+        &mut events_a,
+        &format!("\"sync_seq\":{}", item_envelope.sync_seq),
+        5_000,
+    )
+    .await;
+    assert!(
+        notified_a.contains("sync_available")
+            && notified_a.contains(&format!("\"sync_seq\":{}", item_envelope.sync_seq)),
+        "A must receive sync_available for its own item, got: {notified_a:?}"
+    );
+
+    // ...while B (not a member) learns nothing at all.
+    let leaked_b = read_until(&mut events_b, "sync_available", 700).await;
+    assert!(
+        !leaked_b.contains("sync_available"),
+        "B must not receive A's sync metadata, got: {leaked_b:?}"
+    );
+
+    server.abort();
+    for account_id in [client_a.account_id, client_b.account_id] {
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("cleanup delete account");
+    }
+}
