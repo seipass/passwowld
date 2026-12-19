@@ -12,15 +12,15 @@
 - [x] Monorepo 骨格、`AGENTS.md` / `CLAUDE.md` / `GEMINI.md`、`SPEC/` 正本、`deny.toml`、`scripts/verify-all.sh`、GitHub Actions CI（PostgreSQL 17 + WASM + `cargo-deny`）
 - [x] `core-crypto` 基盤（Secret Key `PW1-...`、2SKD、XChaCha20-Poly1305、Canonical `ItemAad`/`VaultAad`/`WrapAad`、鍵ラップ、凍結ゴールデンベクター v1、`proptest`）
 - [x] `core-vault` スキーマ v1 モデル & 暗号化コーデック（`encrypt_vault_metadata` / `encrypt_item`）
-- [ ] `core-crypto`: OPAQUE PAKE クライアント/サーバー統合、X25519/Ed25519 鍵ペア生成＆`identity_keypair` ラップ、Emergency Kit ペイロード生成
-- [ ] `core-sync`: クライアント同期エンジン（`GET /v1/sync` 差分反映、SSE 再接続、楽観的ロック `409 Conflict` 退避ロジック）
-- [ ] `server` (PostgreSQL 17+):
+- [x] `core-crypto`: OPAQUE PAKE クライアント/サーバー統合、X25519/Ed25519 鍵ペア生成＆`identity_keypair` ラップ、Emergency Kit ペイロード生成
+- [x] `core-sync`: DTO 全定義 + クライアント同期状態機械（`GET /v1/sync` 差分反映・Tombstone・カーソル単調性、SSE `should_pull` 判定、楽観的ロック `409 Conflict` 退避ロジック。SSE 再接続自体は Web 側）
+- [x] `server` (PostgreSQL 17+):
   - OPAQUE 登録/ログイン、JWT (15 分) + Refresh Token ローテーション & 再利用検知失効
   - `/v1/auth/*` レート制限
   - Vault / Item CRUD + `item_revisions` 自動退避 + `409 Conflict`
   - `GET /v1/sync`（`global_sync_seq` 差分取得）+ `GET /v1/events`（SSE、`X-Accel-Buffering: no`）
-- [ ] `bindings-wasm`: `wasm-bindgen` + TypeScript 型自動生成（`tsify`）で登録・ログイン・復号・同期 API を公開
-- [ ] `apps/web` MVP（React + TypeScript + Tailwind + 暗号化 IndexedDB オフラインキャッシュ）:
+- [x] `bindings-wasm`: `wasm-bindgen` の状態保持型 `PasswowldClient`（JSON 境界、鍵は WASM 内のみ）で登録・ログイン・2SKD・Vault/Item 暗号化/復号・Emergency Kit を公開。TypeScript 型は手書き宣言（`apps/web/src/wasm/passwowld_wasm.d.ts`、tsify 不使用の設計判断）
+- [x] `apps/web` MVP（React + TypeScript + Tailwind + 暗号化 IndexedDB オフラインキャッシュ）:
   - アカウント作成 & Emergency Kit（Secret Key + QR コード）出力
   - ログイン・ロック解除・Vault / Item 作成・編集・リアルタイム同期
 

@@ -36,4 +36,10 @@ docker compose up -d postgres
 
 # 4. サーバー起動（起動時に PostgreSQL マイグレーションを自動適用）
 cargo run -p passwowld-server
+
+# 5. Web Vault（要 wasm-pack: https://rustwasm.github.io/wasm-pack/）
+cd apps/web
+bun install
+bun run build:wasm   # crates/bindings-wasm を ./pkg へ生成（gitignored）
+bun run dev          # http://localhost:5173
 ```

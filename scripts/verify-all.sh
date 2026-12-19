@@ -38,8 +38,18 @@ fi
 
 echo "==> [6/6] Frontend / App checks"
 if [ -f "apps/web/package.json" ]; then
-  echo "  -> checking apps/web"
-  (cd apps/web && bun run typecheck)
+  echo "  -> checking apps/web (bun run typecheck)"
+  if ! command -v bun >/dev/null 2>&1; then
+    echo "ERROR: bun is required to typecheck apps/web (install: https://bun.sh)" >&2
+    exit 1
+  fi
+  (
+    cd apps/web
+    if [ ! -d node_modules ]; then
+      bun install --frozen-lockfile
+    fi
+    bun run typecheck
+  )
 else
   echo "  -> apps/web not initialized yet (skipping)"
 fi
