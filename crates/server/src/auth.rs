@@ -1,0 +1,787 @@
+//! Authentication endpoints: OPAQUE registration/login, refresh-token
+//! rotation with reuse detection, logout, and the Bearer auth extractor.
+//!
+//! Enumeration resistance: `login/prepare` for an unknown email returns a
+//! deterministic fake salt (HMAC of the normalized email) with the server's
+//! default Argon2 parameters, and `login/start` runs OPAQUE against a fake
+//! password file (`None`), so response shapes match the known-email path
+//! and `login/finish` fails with the same `401 invalid_credentials`.
+
+use std::net::SocketAddr;
+use std::sync::Arc;
+
+use axum::{
+    Json,
+    extract::{ConnectInfo, FromRequestParts, Request, State},
+    http::{StatusCode, header, request::Parts},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
+use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
+use hmac::{Hmac, Mac};
+use passwowld_core_crypto::{
+    Argon2Params, normalize_email, server_login_start, server_register_finish,
+    server_register_start,
+};
+use passwowld_core_sync::{
+    Argon2ParamsDto, LoginFinishRequest, LoginFinishResponse, LoginPrepareRequest,
+    LoginPrepareResponse, LoginStartRequest, LoginStartResponse, LogoutRequest, RefreshRequest,
+    RefreshResponse, RegisterFinishRequest, RegisterFinishResponse, RegisterPrepareRequest,
+    RegisterPrepareResponse, RegisterStartRequest, RegisterStartResponse,
+};
+use rand_core::{OsRng, RngCore};
+use sha2::{Digest, Sha256};
+use sqlx::PgPool;
+use time::{Duration, OffsetDateTime};
+use uuid::Uuid;
+
+use crate::error::{
+    ApiError, ApiJson, MAX_CIPHERTEXT_LEN, MAX_OPAQUE_MESSAGE_LEN, MAX_WRAPPED_KEY_LEN, decode_b64,
+    decode_b64_exact, encode_b64, is_unique_violation, validate_email, validate_key_version,
+};
+use crate::jwt;
+use crate::state::{AppState, PendingLogin, PendingRegistration, lock};
+
+const REGISTER_TTL: Duration = Duration::minutes(10);
+const LOGIN_TTL: Duration = Duration::minutes(5);
+const REFRESH_TOKEN_TTL: Duration = Duration::days(30);
+const FAKE_SALT_DOMAIN: &[u8] = b"passwowld:v1:fake-account-salt";
+
+fn argon2_dto(params: Argon2Params) -> Argon2ParamsDto {
+    Argon2ParamsDto {
+        memory_kib: params.memory_kib,
+        iterations: params.iterations,
+        parallelism: params.parallelism,
+    }
+}
+
+/// Deterministic fake account salt for unknown emails:
+/// `HMAC-SHA256(jwt_secret, "passwowld:v1:fake-account-salt" || email)[..16]`.
+/// Stable across calls (so repeated probes see the same salt, like a real
+/// account) but unguessable without the server secret.
+pub(crate) fn fake_account_salt(jwt_secret: &[u8], email_normalized: &str) -> [u8; 16] {
+    let mut salt = [0u8; 16];
+    if let Ok(mut mac) = Hmac::<Sha256>::new_from_slice(jwt_secret) {
+        mac.update(FAKE_SALT_DOMAIN);
+        mac.update(email_normalized.as_bytes());
+        let tag = mac.finalize().into_bytes();
+        salt.copy_from_slice(&tag[..16]);
+    }
+    salt
+}
+
+fn check_email_rate_limit(state: &AppState, email_normalized: &str) -> Result<(), ApiError> {
+    if state.rate_limiter.check(
+        &format!("email:{email_normalized}"),
+        state.auth_rate_limit_per_minute,
+    ) {
+        Ok(())
+    } else {
+        Err(ApiError::rate_limited())
+    }
+}
+
+/// IP fixed-window rate limiting for the whole `/v1/auth/*` subtree.
+/// The client IP comes from `ConnectInfo` (set by
+/// `into_make_service_with_connect_info` in `main`); `X-Forwarded-For` is
+/// deliberately not trusted. Without connect info (e.g. in-process tests)
+/// all requests share the `unknown` bucket.
+pub(crate) async fn ip_rate_limit(
+    State(state): State<Arc<AppState>>,
+    req: Request,
+    next: Next,
+) -> Response {
+    let ip = req
+        .extensions()
+        .get::<ConnectInfo<SocketAddr>>()
+        .map(|info| info.0.ip().to_string())
+        .unwrap_or_else(|| "unknown".to_owned());
+    if state
+        .rate_limiter
+        .check(&format!("ip:{ip}"), state.auth_rate_limit_per_minute)
+    {
+        next.run(req).await
+    } else {
+        ApiError::rate_limited().into_response()
+    }
+}
+
+/// Authenticated caller, extracted from `Authorization: Bearer <jwt>`.
+///
+/// Beyond JWT signature/expiry, the session row must still exist, belong to
+/// the token subject, and be neither revoked nor expired — so logout and
+/// refresh-reuse family revocation invalidate access tokens immediately.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct AuthUser {
+    pub account_id: Uuid,
+    pub session_id: Uuid,
+}
+
+#[derive(sqlx::FromRow)]
+struct SessionAuthRow {
+    account_id: Uuid,
+    revoked_at: Option<OffsetDateTime>,
+    expires_at: OffsetDateTime,
+}
+
+impl FromRequestParts<Arc<AppState>> for AuthUser {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(
+        parts: &mut Parts,
+        state: &Arc<AppState>,
+    ) -> Result<Self, Self::Rejection> {
+        let token = parts
+            .headers
+            .get(header::AUTHORIZATION)
+            .and_then(|value| value.to_str().ok())
+            .and_then(|value| value.strip_prefix("Bearer "))
+            .ok_or_else(ApiError::unauthorized)?;
+        let now = OffsetDateTime::now_utc();
+        let claims = jwt::verify_access_token(&state.jwt_secret, token.trim(), now)?;
+        let pool = state.require_db()?;
+        let session: Option<SessionAuthRow> =
+            sqlx::query_as("SELECT account_id, revoked_at, expires_at FROM sessions WHERE id = $1")
+                .bind(claims.session_id)
+                .fetch_optional(pool)
+                .await?;
+        let session = session.ok_or_else(ApiError::unauthorized)?;
+        if session.account_id != claims.account_id
+            || session.revoked_at.is_some()
+            || session.expires_at <= now
+        {
+            return Err(ApiError::unauthorized());
+        }
+        Ok(AuthUser {
+            account_id: claims.account_id,
+            session_id: claims.session_id,
+        })
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Registration
+// ---------------------------------------------------------------------------
+
+pub(crate) async fn register_prepare(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<RegisterPrepareRequest>,
+) -> Result<Json<RegisterPrepareResponse>, ApiError> {
+    if !state.registration_enabled {
+        return Err(ApiError::registration_disabled());
+    }
+    let email = normalize_email(&req.email);
+    validate_email(&email)?;
+    check_email_rate_limit(&state, &email)?;
+    let pool = state.require_db()?;
+
+    let existing: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM accounts WHERE email_normalized = $1")
+            .bind(&email)
+            .fetch_optional(pool)
+            .await?;
+    if existing.is_some() {
+        return Err(ApiError::email_already_registered());
+    }
+
+    let now = OffsetDateTime::now_utc();
+    state.prune_pending(now);
+    let registration_id = Uuid::now_v7();
+    let account_id = Uuid::now_v7();
+    let mut account_salt = [0u8; 16];
+    OsRng.fill_bytes(&mut account_salt);
+    lock(&state.pending_registrations).insert(
+        registration_id,
+        PendingRegistration {
+            email_normalized: email,
+            account_id,
+            account_salt,
+            argon2: state.argon2_params,
+            started: false,
+            expires_at: now + REGISTER_TTL,
+        },
+    );
+    Ok(Json(RegisterPrepareResponse {
+        registration_id,
+        account_id,
+        account_salt_b64: encode_b64(&account_salt),
+        argon2: argon2_dto(state.argon2_params),
+    }))
+}
+
+pub(crate) async fn register_start(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<RegisterStartRequest>,
+) -> Result<Json<RegisterStartResponse>, ApiError> {
+    if !state.registration_enabled {
+        return Err(ApiError::registration_disabled());
+    }
+    let registration_request = decode_b64(
+        "registration_request_b64",
+        &req.registration_request_b64,
+        MAX_OPAQUE_MESSAGE_LEN,
+    )?;
+    let now = OffsetDateTime::now_utc();
+    let email = {
+        let mut pending = lock(&state.pending_registrations);
+        let entry = pending
+            .get_mut(&req.registration_id)
+            .filter(|p| p.expires_at > now)
+            .ok_or_else(|| ApiError::invalid_request("registration session expired or unknown"))?;
+        entry.started = true;
+        entry.email_normalized.clone()
+    };
+    let response = server_register_start(&state.opaque_setup, &email, &registration_request)
+        .map_err(|_| ApiError::invalid_request("invalid OPAQUE registration request"))?;
+    Ok(Json(RegisterStartResponse {
+        registration_response_b64: encode_b64(&response),
+    }))
+}
+
+pub(crate) async fn register_finish(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<RegisterFinishRequest>,
+) -> Result<(StatusCode, Json<RegisterFinishResponse>), ApiError> {
+    if !state.registration_enabled {
+        return Err(ApiError::registration_disabled());
+    }
+    // Validate every field before consuming the one-time pending entry.
+    let registration_upload = decode_b64(
+        "registration_upload_b64",
+        &req.registration_upload_b64,
+        MAX_OPAQUE_MESSAGE_LEN,
+    )?;
+    let wrapped_account_key = decode_b64(
+        "wrapped_account_key_b64",
+        &req.wrapped_account_key_b64,
+        MAX_WRAPPED_KEY_LEN,
+    )?;
+    let account_key_version = validate_key_version(req.account_key_version)?;
+    let identity_x25519_pub =
+        decode_b64_exact("identity_x25519_pub_b64", &req.identity_x25519_pub_b64, 32)?;
+    let identity_ed25519_pub = decode_b64_exact(
+        "identity_ed25519_pub_b64",
+        &req.identity_ed25519_pub_b64,
+        32,
+    )?;
+    let wrapped_identity_priv = decode_b64(
+        "wrapped_identity_priv_b64",
+        &req.wrapped_identity_priv_b64,
+        MAX_WRAPPED_KEY_LEN,
+    )?;
+    let vault_key_version = validate_key_version(req.initial_vault.key_version)?;
+    let wrapped_vault_key = decode_b64(
+        "initial_vault.wrapped_vault_key_b64",
+        &req.initial_vault.wrapped_vault_key_b64,
+        MAX_WRAPPED_KEY_LEN,
+    )?;
+    let vault_ciphertext = decode_b64(
+        "initial_vault.ciphertext_b64",
+        &req.initial_vault.ciphertext_b64,
+        MAX_CIPHERTEXT_LEN,
+    )?;
+    let pool = state.require_db()?;
+
+    let now = OffsetDateTime::now_utc();
+    let pending = lock(&state.pending_registrations)
+        .remove(&req.registration_id)
+        .filter(|p| p.expires_at > now)
+        .ok_or_else(|| ApiError::invalid_request("registration session expired or unknown"))?;
+    if !pending.started {
+        return Err(ApiError::invalid_request(
+            "registration/start must be called before finish",
+        ));
+    }
+    let password_file = server_register_finish(&registration_upload)
+        .map_err(|_| ApiError::invalid_request("invalid OPAQUE registration upload"))?;
+
+    let argon2_memory =
+        i32::try_from(pending.argon2.memory_kib).map_err(|_| ApiError::internal())?;
+    let argon2_iterations =
+        i32::try_from(pending.argon2.iterations).map_err(|_| ApiError::internal())?;
+    let argon2_parallelism =
+        i32::try_from(pending.argon2.parallelism).map_err(|_| ApiError::internal())?;
+
+    let mut tx = pool.begin().await?;
+    let account_insert = sqlx::query(
+        "INSERT INTO accounts (
+            id, email_normalized, account_salt,
+            argon2_memory_kib, argon2_iterations, argon2_parallelism,
+            opaque_password_file, wrapped_account_key, account_key_version,
+            identity_x25519_pub, identity_ed25519_pub, wrapped_identity_priv
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)",
+    )
+    .bind(pending.account_id)
+    .bind(&pending.email_normalized)
+    .bind(pending.account_salt.as_slice())
+    .bind(argon2_memory)
+    .bind(argon2_iterations)
+    .bind(argon2_parallelism)
+    .bind(&password_file)
+    .bind(&wrapped_account_key)
+    .bind(account_key_version)
+    .bind(&identity_x25519_pub)
+    .bind(&identity_ed25519_pub)
+    .bind(&wrapped_identity_priv)
+    .execute(&mut *tx)
+    .await;
+    if let Err(err) = account_insert {
+        if is_unique_violation(&err) {
+            return Err(ApiError::email_already_registered());
+        }
+        return Err(ApiError::from(err));
+    }
+
+    let vault_seq: Result<i64, sqlx::Error> = sqlx::query_scalar(
+        "INSERT INTO vaults (id, owner_account_id, key_version, ciphertext, revision)
+         VALUES ($1, $2, $3, $4, 1) RETURNING sync_seq",
+    )
+    .bind(req.initial_vault.id)
+    .bind(pending.account_id)
+    .bind(vault_key_version)
+    .bind(&vault_ciphertext)
+    .fetch_one(&mut *tx)
+    .await;
+    let vault_seq = match vault_seq {
+        Ok(seq) => seq,
+        Err(err) if is_unique_violation(&err) => {
+            return Err(ApiError::already_exists("vault id already exists"));
+        }
+        Err(err) => return Err(ApiError::from(err)),
+    };
+
+    let member_seq: i64 = sqlx::query_scalar(
+        "INSERT INTO vault_members (vault_id, account_id, role, wrapped_vault_key, key_version)
+         VALUES ($1, $2, 'owner', $3, $4) RETURNING sync_seq",
+    )
+    .bind(req.initial_vault.id)
+    .bind(pending.account_id)
+    .bind(&wrapped_vault_key)
+    .bind(vault_key_version)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    state.notify_sync(vault_seq.max(member_seq));
+    Ok((
+        StatusCode::CREATED,
+        Json(RegisterFinishResponse {
+            account_id: pending.account_id,
+            vault_id: req.initial_vault.id,
+        }),
+    ))
+}
+
+// ---------------------------------------------------------------------------
+// Login
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct LoginPrepareRow {
+    account_salt: Vec<u8>,
+    argon2_memory_kib: i32,
+    argon2_iterations: i32,
+    argon2_parallelism: i32,
+}
+
+pub(crate) async fn login_prepare(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<LoginPrepareRequest>,
+) -> Result<Json<LoginPrepareResponse>, ApiError> {
+    let email = normalize_email(&req.email);
+    validate_email(&email)?;
+    check_email_rate_limit(&state, &email)?;
+    let pool = state.require_db()?;
+
+    let row: Option<LoginPrepareRow> = sqlx::query_as(
+        "SELECT account_salt, argon2_memory_kib, argon2_iterations, argon2_parallelism
+         FROM accounts WHERE email_normalized = $1",
+    )
+    .bind(&email)
+    .fetch_optional(pool)
+    .await?;
+
+    // Unknown email: same response shape with a deterministic fake salt and
+    // the server-default Argon2 parameters.
+    let (account_salt, argon2) = match row {
+        Some(row) => (
+            row.account_salt,
+            Argon2ParamsDto {
+                memory_kib: u32::try_from(row.argon2_memory_kib).unwrap_or_default(),
+                iterations: u32::try_from(row.argon2_iterations).unwrap_or_default(),
+                parallelism: u32::try_from(row.argon2_parallelism).unwrap_or_default(),
+            },
+        ),
+        None => (
+            fake_account_salt(&state.jwt_secret, &email).to_vec(),
+            argon2_dto(state.argon2_params),
+        ),
+    };
+    Ok(Json(LoginPrepareResponse {
+        account_salt_b64: encode_b64(&account_salt),
+        argon2,
+    }))
+}
+
+#[derive(sqlx::FromRow)]
+struct LoginStartRow {
+    id: Uuid,
+    opaque_password_file: Vec<u8>,
+}
+
+pub(crate) async fn login_start(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<LoginStartRequest>,
+) -> Result<Json<LoginStartResponse>, ApiError> {
+    let email = normalize_email(&req.email);
+    validate_email(&email)?;
+    check_email_rate_limit(&state, &email)?;
+    let credential_request = decode_b64(
+        "credential_request_b64",
+        &req.credential_request_b64,
+        MAX_OPAQUE_MESSAGE_LEN,
+    )?;
+    let pool = state.require_db()?;
+
+    let row: Option<LoginStartRow> =
+        sqlx::query_as("SELECT id, opaque_password_file FROM accounts WHERE email_normalized = $1")
+            .bind(&email)
+            .fetch_optional(pool)
+            .await?;
+    let (account_id, password_file) = match row {
+        Some(row) => (Some(row.id), Some(row.opaque_password_file)),
+        None => (None, None),
+    };
+
+    // Unknown email runs OPAQUE against a fake password file (None); the
+    // exchange is indistinguishable in shape and finish always fails.
+    let (server_state, credential_response) = server_login_start(
+        &state.opaque_setup,
+        password_file.as_deref(),
+        &email,
+        &credential_request,
+    )
+    .map_err(|_| ApiError::invalid_request("invalid OPAQUE credential request"))?;
+
+    let now = OffsetDateTime::now_utc();
+    state.prune_pending(now);
+    let login_id = Uuid::now_v7();
+    lock(&state.pending_logins).insert(
+        login_id,
+        PendingLogin {
+            account_id,
+            server_state,
+            expires_at: now + LOGIN_TTL,
+        },
+    );
+    Ok(Json(LoginStartResponse {
+        login_id,
+        credential_response_b64: encode_b64(&credential_response),
+    }))
+}
+
+#[derive(sqlx::FromRow)]
+struct AccountBundleRow {
+    wrapped_account_key: Vec<u8>,
+    account_key_version: i32,
+    wrapped_identity_priv: Vec<u8>,
+    identity_x25519_pub: Vec<u8>,
+    identity_ed25519_pub: Vec<u8>,
+}
+
+struct IssuedSession {
+    session_id: Uuid,
+    refresh_token: String,
+    refresh_expires_at: OffsetDateTime,
+}
+
+/// Generates a 256-bit refresh token; only its SHA-256 hash is stored.
+fn generate_refresh_token() -> (String, Vec<u8>) {
+    let mut raw = [0u8; 32];
+    OsRng.fill_bytes(&mut raw);
+    let hash = Sha256::digest(raw).to_vec();
+    (URL_SAFE_NO_PAD.encode(raw), hash)
+}
+
+async fn insert_session(
+    pool: &PgPool,
+    account_id: Uuid,
+    token_family_id: Uuid,
+    device_name: &str,
+    now: OffsetDateTime,
+) -> Result<IssuedSession, ApiError> {
+    let session_id = Uuid::now_v7();
+    let (refresh_token, refresh_token_hash) = generate_refresh_token();
+    let refresh_expires_at = now + REFRESH_TOKEN_TTL;
+    sqlx::query(
+        "INSERT INTO sessions (
+            id, account_id, device_name, refresh_token_hash,
+            token_family_id, expires_at, last_used_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(session_id)
+    .bind(account_id)
+    .bind(device_name)
+    .bind(&refresh_token_hash)
+    .bind(token_family_id)
+    .bind(refresh_expires_at)
+    .bind(now)
+    .execute(pool)
+    .await?;
+    Ok(IssuedSession {
+        session_id,
+        refresh_token,
+        refresh_expires_at,
+    })
+}
+
+fn sanitize_device_name(device_name: &str) -> Result<String, ApiError> {
+    let trimmed = device_name.trim();
+    if trimmed.chars().count() > 128 {
+        return Err(ApiError::invalid_request("device_name is too long"));
+    }
+    if trimmed.is_empty() {
+        Ok("unknown device".to_owned())
+    } else {
+        Ok(trimmed.to_owned())
+    }
+}
+
+pub(crate) async fn login_finish(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<LoginFinishRequest>,
+) -> Result<Json<LoginFinishResponse>, ApiError> {
+    let credential_finalization = decode_b64(
+        "credential_finalization_b64",
+        &req.credential_finalization_b64,
+        MAX_OPAQUE_MESSAGE_LEN,
+    )?;
+    let device_name = sanitize_device_name(&req.device_name)?;
+    let pool = state.require_db()?;
+
+    // One-time consumption: the pending login is removed whatever happens.
+    let now = OffsetDateTime::now_utc();
+    let pending = lock(&state.pending_logins)
+        .remove(&req.login_id)
+        .filter(|p| p.expires_at > now)
+        .ok_or_else(ApiError::invalid_credentials)?;
+    let _session_key = pending
+        .server_state
+        .finish(&credential_finalization)
+        .map_err(|_| ApiError::invalid_credentials())?;
+    // Unknown-email logins can never produce a session.
+    let account_id = pending
+        .account_id
+        .ok_or_else(ApiError::invalid_credentials)?;
+
+    let bundle: Option<AccountBundleRow> = sqlx::query_as(
+        "SELECT wrapped_account_key, account_key_version, wrapped_identity_priv,
+                identity_x25519_pub, identity_ed25519_pub
+         FROM accounts WHERE id = $1",
+    )
+    .bind(account_id)
+    .fetch_optional(pool)
+    .await?;
+    let bundle = bundle.ok_or_else(ApiError::invalid_credentials)?;
+
+    let issued = insert_session(pool, account_id, Uuid::now_v7(), &device_name, now).await?;
+    let (access_token, access_expires_at) =
+        jwt::issue_access_token(&state.jwt_secret, account_id, issued.session_id, now)?;
+
+    Ok(Json(LoginFinishResponse {
+        account_id,
+        access_token,
+        refresh_token: issued.refresh_token,
+        access_token_expires_at: access_expires_at,
+        refresh_token_expires_at: issued.refresh_expires_at,
+        wrapped_account_key_b64: encode_b64(&bundle.wrapped_account_key),
+        account_key_version: u32::try_from(bundle.account_key_version).unwrap_or_default(),
+        wrapped_identity_priv_b64: encode_b64(&bundle.wrapped_identity_priv),
+        identity_x25519_pub_b64: encode_b64(&bundle.identity_x25519_pub),
+        identity_ed25519_pub_b64: encode_b64(&bundle.identity_ed25519_pub),
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Refresh / logout
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct RefreshSessionRow {
+    id: Uuid,
+    account_id: Uuid,
+    device_name: String,
+    token_family_id: Uuid,
+    revoked_at: Option<OffsetDateTime>,
+    rotated_at: Option<OffsetDateTime>,
+    expires_at: OffsetDateTime,
+}
+
+fn decode_refresh_token(token: &str) -> Result<Vec<u8>, ApiError> {
+    let raw = URL_SAFE_NO_PAD
+        .decode(token.trim())
+        .map_err(|_| ApiError::invalid_refresh_token())?;
+    if raw.len() != 32 {
+        return Err(ApiError::invalid_refresh_token());
+    }
+    Ok(Sha256::digest(&raw).to_vec())
+}
+
+async fn revoke_family(pool: &PgPool, token_family_id: Uuid, now: OffsetDateTime) {
+    let result = sqlx::query(
+        "UPDATE sessions SET revoked_at = $2
+         WHERE token_family_id = $1 AND revoked_at IS NULL",
+    )
+    .bind(token_family_id)
+    .bind(now)
+    .execute(pool)
+    .await;
+    if let Err(err) = result {
+        tracing::error!(error = %err, "failed to revoke refresh token family");
+    }
+}
+
+pub(crate) async fn refresh(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<RefreshRequest>,
+) -> Result<Json<RefreshResponse>, ApiError> {
+    let token_hash = decode_refresh_token(&req.refresh_token)?;
+    let pool = state.require_db()?;
+    let now = OffsetDateTime::now_utc();
+
+    let session: Option<RefreshSessionRow> = sqlx::query_as(
+        "SELECT id, account_id, device_name, token_family_id,
+                revoked_at, rotated_at, expires_at
+         FROM sessions WHERE refresh_token_hash = $1",
+    )
+    .bind(&token_hash)
+    .fetch_optional(pool)
+    .await?;
+    let session = session.ok_or_else(ApiError::invalid_refresh_token)?;
+
+    // A token that was already rotated being presented again is reuse
+    // (possible theft): revoke the entire family, including the successor.
+    if session.rotated_at.is_some() {
+        revoke_family(pool, session.token_family_id, now).await;
+        return Err(ApiError::refresh_token_reuse_detected());
+    }
+    if session.revoked_at.is_some() || session.expires_at <= now {
+        return Err(ApiError::invalid_refresh_token());
+    }
+
+    // Rotate atomically: claim the old session, then insert its successor
+    // in the same family with a fresh 30-day refresh expiry (sliding).
+    let mut tx = pool.begin().await?;
+    let claimed = sqlx::query(
+        "UPDATE sessions
+         SET rotated_at = $2, revoked_at = $2, last_used_at = $2
+         WHERE id = $1 AND rotated_at IS NULL AND revoked_at IS NULL",
+    )
+    .bind(session.id)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    if claimed.rows_affected() != 1 {
+        // Lost a race with a concurrent rotation of the same token: that
+        // is indistinguishable from reuse, so revoke the family.
+        drop(tx);
+        revoke_family(pool, session.token_family_id, now).await;
+        return Err(ApiError::refresh_token_reuse_detected());
+    }
+    let new_session_id = Uuid::now_v7();
+    let (refresh_token, refresh_token_hash) = generate_refresh_token();
+    let refresh_expires_at = now + REFRESH_TOKEN_TTL;
+    sqlx::query(
+        "INSERT INTO sessions (
+            id, account_id, device_name, refresh_token_hash,
+            token_family_id, expires_at, last_used_at
+        ) VALUES ($1, $2, $3, $4, $5, $6, $7)",
+    )
+    .bind(new_session_id)
+    .bind(session.account_id)
+    .bind(&session.device_name)
+    .bind(&refresh_token_hash)
+    .bind(session.token_family_id)
+    .bind(refresh_expires_at)
+    .bind(now)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let (access_token, access_expires_at) =
+        jwt::issue_access_token(&state.jwt_secret, session.account_id, new_session_id, now)?;
+    Ok(Json(RefreshResponse {
+        access_token,
+        refresh_token,
+        access_token_expires_at: access_expires_at,
+        refresh_token_expires_at: refresh_expires_at,
+    }))
+}
+
+pub(crate) async fn logout(
+    State(state): State<Arc<AppState>>,
+    user: AuthUser,
+    body: axum::body::Bytes,
+) -> Result<StatusCode, ApiError> {
+    let pool = state.require_db()?;
+    let now = OffsetDateTime::now_utc();
+
+    // Body is optional: empty means "revoke the Bearer session only".
+    let req: LogoutRequest = if body.is_empty() {
+        LogoutRequest {
+            refresh_token: None,
+        }
+    } else {
+        serde_json::from_slice(&body)
+            .map_err(|_| ApiError::invalid_request("request body is not valid JSON"))?
+    };
+
+    sqlx::query("UPDATE sessions SET revoked_at = $2 WHERE id = $1 AND revoked_at IS NULL")
+        .bind(user.session_id)
+        .bind(now)
+        .execute(pool)
+        .await?;
+
+    if let Some(refresh_token) = req.refresh_token.as_deref()
+        && let Ok(token_hash) = decode_refresh_token(refresh_token)
+    {
+        // Only ever revoke sessions belonging to the caller.
+        sqlx::query(
+            "UPDATE sessions SET revoked_at = $3
+             WHERE refresh_token_hash = $1 AND account_id = $2 AND revoked_at IS NULL",
+        )
+        .bind(&token_hash)
+        .bind(user.account_id)
+        .bind(now)
+        .execute(pool)
+        .await?;
+    }
+    Ok(StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fake_salt_is_deterministic_and_email_bound() {
+        let secret = b"test-secret-at-least-32-bytes-long!!";
+        let a1 = fake_account_salt(secret, "alice@example.com");
+        let a2 = fake_account_salt(secret, "alice@example.com");
+        let b = fake_account_salt(secret, "bob@example.com");
+        let other_secret = fake_account_salt(b"other-secret", "alice@example.com");
+        assert_eq!(a1, a2);
+        assert_ne!(a1, b);
+        assert_ne!(a1, other_secret);
+        assert_ne!(a1, [0u8; 16]);
+    }
+
+    #[test]
+    fn refresh_token_hashing_rejects_malformed_tokens() {
+        let (token, hash) = generate_refresh_token();
+        assert_eq!(decode_refresh_token(&token).unwrap(), hash);
+        assert!(decode_refresh_token("not-a-token!!").is_err());
+        assert!(decode_refresh_token(&URL_SAFE_NO_PAD.encode([0u8; 16])).is_err());
+    }
+}

@@ -1,3 +1,4 @@
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use passwowld_server::{AppState, build_router, config::ServerConfig};
@@ -27,18 +28,26 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
 
-    let state = Arc::new(AppState {
-        db: Some(pool),
-        registration_enabled: cfg.registration_enabled,
-    });
-    let app = build_router(state);
+    let mut state = AppState::new(
+        Some(pool),
+        cfg.registration_enabled,
+        cfg.jwt_secret,
+        cfg.opaque_server_setup,
+    );
+    state.argon2_params = cfg.argon2_params;
+    state.auth_rate_limit_per_minute = cfg.auth_rate_limit_per_minute;
+    let app = build_router(Arc::new(state));
 
     let listener = TcpListener::bind(cfg.bind_addr).await?;
     tracing::info!("passwowld-server listening on {}", cfg.bind_addr);
 
-    axum::serve(listener, app)
-        .with_graceful_shutdown(shutdown_signal())
-        .await?;
+    // ConnectInfo supplies the client IP for auth rate limiting.
+    axum::serve(
+        listener,
+        app.into_make_service_with_connect_info::<SocketAddr>(),
+    )
+    .with_graceful_shutdown(shutdown_signal())
+    .await?;
 
     Ok(())
 }
