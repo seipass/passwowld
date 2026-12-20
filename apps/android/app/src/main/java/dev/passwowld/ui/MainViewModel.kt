@@ -21,6 +21,7 @@ import dev.passwowld.core.VaultMetadata
 import dev.passwowld.data.SyncWorker
 import dev.passwowld.security.BiometricActionResult
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -112,7 +113,7 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
                 app.apiClient.baseUrl = trimmedUrl
                 val prepare = app.apiClient.loginPrepare(trimmedEmail)
                 val prepareJson = PasswowldJson.encodeToString(prepare)
-                val credentialRequestB64 = withContext(Dispatchers.Default) {
+                val startPayload = withContext(Dispatchers.Default) {
                     app.coreBridge.loginStart(
                         email = trimmedEmail,
                         masterPassword = masterPassword,
@@ -120,12 +121,8 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
                         prepareJson = prepareJson,
                     )
                 }
-                val startResp = app.apiClient.loginStart(
-                    LoginStartRequest(
-                        email = trimmedEmail,
-                        credentialRequestB64 = credentialRequestB64,
-                    ),
-                )
+                val startReq = PasswowldJson.decodeFromString<LoginStartRequest>(startPayload)
+                val startResp = app.apiClient.loginStart(startReq)
                 val startJson = PasswowldJson.encodeToString(startResp)
                 val deviceName = "${Build.MANUFACTURER} ${Build.MODEL}".trim().ifBlank { "Android" }
                 val finishPayload = withContext(Dispatchers.Default) {
@@ -356,7 +353,9 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
                 app.refreshDecryptedCache()
             }
             val query = _uiState.value.searchQuery
-            val visible = filterViaRustCore(items, query)
+            val visible = withContext(Dispatchers.Default) {
+                filterViaRustCore(items, query)
+            }
             _uiState.update {
                 it.copy(
                     isLoading = false,
@@ -384,10 +383,23 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
         }
     }
 
+    private var searchJob: Job? = null
+
     fun updateSearchQuery(query: String) {
-        _uiState.update { state ->
-            val filtered = filterViaRustCore(state.items, query)
-            state.copy(searchQuery = query, visibleItems = filtered)
+        _uiState.update { it.copy(searchQuery = query) }
+        searchJob?.cancel()
+        val snapshot = _uiState.value.items
+        if (query.isBlank() || snapshot.isEmpty()) {
+            _uiState.update { it.copy(visibleItems = snapshot) }
+            return
+        }
+        searchJob = viewModelScope.launch {
+            val filtered = withContext(Dispatchers.Default) {
+                filterViaRustCore(snapshot, query)
+            }
+            _uiState.update { state ->
+                if (state.searchQuery == query) state.copy(visibleItems = filtered) else state
+            }
         }
     }
 

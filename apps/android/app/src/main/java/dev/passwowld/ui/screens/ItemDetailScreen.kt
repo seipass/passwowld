@@ -165,7 +165,7 @@ fun ItemDetailScreen(
             }
 
             item.notes?.takeIf { it.isNotBlank() }?.let {
-                DetailField("Notes", it, sensitive = false, onCopy = onCopy)
+                DetailField("Notes", it, sensitive = true, onCopy = onCopy)
             }
         }
     }
