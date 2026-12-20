@@ -13,6 +13,7 @@ mod error;
 mod jwt;
 mod rate_limit;
 mod resources;
+mod sharing;
 mod state;
 mod totp;
 
@@ -24,7 +25,7 @@ use axum::{
     http::{HeaderValue, Method, StatusCode, header},
     middleware,
     response::IntoResponse,
-    routing::{delete, get, post, put},
+    routing::{delete, get, patch, post, put},
 };
 use passwowld_core_sync::{PROTOCOL_VERSION_V1, ServerStatusResponse};
 use serde::Serialize;
@@ -33,10 +34,20 @@ use tower_http::{cors::CorsLayer, trace::TraceLayer};
 pub use crate::error::ApiError;
 pub use crate::state::AppState;
 
-/// Request-body cap. The largest legitimate body is a 1 MiB ciphertext in
-/// base64 (~1.4 MiB) plus envelope fields; 4 MiB leaves headroom while
-/// bounding memory per request.
+/// Request-body cap for standard JSON endpoints. The largest legitimate body
+/// is a 1 MiB ciphertext in base64 (~1.4 MiB) plus envelope fields; 4 MiB
+/// leaves headroom while bounding memory per request.
 const MAX_BODY_BYTES: usize = 4 * 1024 * 1024;
+
+/// Computes the HTTP body limit for base64-encoded encrypted attachment uploads.
+fn attachment_upload_body_limit(attachment_max_bytes: usize) -> usize {
+    attachment_max_bytes
+        .saturating_add(1024)
+        .saturating_mul(4)
+        .saturating_div(3)
+        .saturating_add(64 * 1024)
+        .max(MAX_BODY_BYTES)
+}
 
 #[derive(Debug, Serialize)]
 struct HealthResponse {
@@ -66,6 +77,7 @@ fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
             Method::GET,
             Method::POST,
             Method::PUT,
+            Method::PATCH,
             Method::DELETE,
             Method::OPTIONS,
         ])
@@ -98,10 +110,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             auth::ip_rate_limit,
         ));
 
-    Router::new()
+    let attachment_limit = attachment_upload_body_limit(state.attachment_max_bytes);
+
+    let standard_routes = Router::new()
         .route("/healthz", get(healthz))
         .route("/v1/status", get(v1_status))
         .merge(auth_routes)
+        .route(
+            "/v1/accounts/public-key",
+            get(sharing::get_account_public_key),
+        )
         .route(
             "/v1/sessions",
             get(account::list_sessions).delete(account::revoke_other_sessions),
@@ -111,6 +129,18 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route(
             "/v1/vaults/{vault_id}",
             put(resources::update_vault).delete(resources::delete_vault),
+        )
+        .route(
+            "/v1/vaults/{vault_id}/members",
+            get(sharing::list_vault_members).post(sharing::add_vault_member),
+        )
+        .route(
+            "/v1/vaults/{vault_id}/members/{account_id}",
+            patch(sharing::update_vault_member_role).delete(sharing::remove_vault_member),
+        )
+        .route(
+            "/v1/vaults/{vault_id}/rotate-key",
+            post(sharing::rotate_vault_key),
         )
         .route("/v1/vaults/{vault_id}/items", post(resources::create_item))
         .route(
@@ -125,11 +155,29 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/v1/vaults/{vault_id}/items/{item_id}/revisions",
             get(resources::list_item_revisions),
         )
+        .route(
+            "/v1/vaults/{vault_id}/items/{item_id}/attachments",
+            get(sharing::list_attachments),
+        )
+        .route(
+            "/v1/vaults/{vault_id}/items/{item_id}/attachments/{attachment_id}",
+            get(sharing::download_attachment).delete(sharing::delete_attachment),
+        )
         .route("/v1/trash", get(resources::list_trash))
         .route("/v1/sync", get(resources::sync))
         .route("/v1/events", get(resources::events))
+        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES));
+
+    let attachment_upload_route = Router::new()
+        .route(
+            "/v1/vaults/{vault_id}/items/{item_id}/attachments",
+            post(sharing::upload_attachment),
+        )
+        .layer(DefaultBodyLimit::max(attachment_limit));
+
+    standard_routes
+        .merge(attachment_upload_route)
         .fallback(not_found)
-        .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(TraceLayer::new_for_http())
         .layer(cors)
         .with_state(state)
@@ -317,5 +365,55 @@ mod tests {
                 .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
                 .is_none()
         );
+    }
+
+    #[test]
+    fn attachment_upload_body_limit_covers_base64_10mib() {
+        let limit = attachment_upload_body_limit(10 * 1024 * 1024);
+        let expected_min = (10 * 1024 * 1024 + 1024) * 4 / 3 + 1024;
+        assert!(limit >= expected_min);
+        assert!(attachment_upload_body_limit(1024) >= MAX_BODY_BYTES);
+    }
+
+    #[tokio::test]
+    async fn auth_route_keeps_default_body_limit_while_attachment_route_is_raised() {
+        let app = build_router(Arc::new(AppState::for_test(None)));
+        // Valid JSON whose size (5 MiB) exceeds MAX_BODY_BYTES (4 MiB) but is
+        // below the attachment upload limit.
+        let mut oversized_json = String::with_capacity(5 * 1024 * 1024 + 64);
+        oversized_json.push_str(r#"{"email":"alice@example.com","pad":""#);
+        oversized_json.extend(std::iter::repeat_n('a', 5 * 1024 * 1024));
+        oversized_json.push_str(r#""}"#);
+
+        // If the 4 MiB cap were bypassed, login_prepare would reach require_db()
+        // and return 503 database_unavailable; hitting the limit yields 400.
+        let auth_resp = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/auth/login/prepare")
+                    .header("content-type", "application/json")
+                    .body(Body::from(oversized_json.clone()))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(auth_resp.status(), StatusCode::BAD_REQUEST);
+
+        // Attachment upload route is merged with its own raised limit and still
+        // enforces Bearer auth.
+        let att_resp = app
+            .oneshot(
+                Request::builder()
+                    .method("POST")
+                    .uri("/v1/vaults/00000000-0000-0000-0000-000000000001/items/00000000-0000-0000-0000-000000000002/attachments")
+                    .header("content-type", "application/json")
+                    .body(Body::from(oversized_json))
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(att_resp.status(), StatusCode::UNAUTHORIZED);
     }
 }

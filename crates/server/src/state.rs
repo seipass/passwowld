@@ -22,6 +22,9 @@ use crate::totp::TotpSecret;
 /// Default `/v1/auth/*` budget per IP and per email, per minute.
 pub(crate) const DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE: u32 = 60;
 
+/// Default maximum decoded encrypted attachment size (10 MiB).
+pub(crate) const DEFAULT_ATTACHMENT_MAX_BYTES: usize = 10 * 1024 * 1024;
+
 /// Maximum number of live entries retained in each in-memory pending map
 /// after pruning expired entries. Exceeding this cap returns `429 rate_limited`.
 pub(crate) const MAX_PENDING_ENTRIES: usize = 10_000;
@@ -126,6 +129,8 @@ pub struct AppState {
     /// Optional explicit CORS allowed origins. Empty falls back to permissive
     /// CORS with a warning (local dev only).
     pub cors_allowed_origins: Vec<String>,
+    /// Maximum accepted decoded encrypted attachment size in bytes.
+    pub attachment_max_bytes: usize,
 
     pub(crate) jwt_secret: Vec<u8>,
     pub(crate) opaque_setup: OpaqueServerSetup,
@@ -176,6 +181,7 @@ impl AppState {
             argon2_params: Argon2Params::default(),
             auth_rate_limit_per_minute: DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE,
             cors_allowed_origins: Vec::new(),
+            attachment_max_bytes: DEFAULT_ATTACHMENT_MAX_BYTES,
             jwt_secret,
             opaque_setup,
             kms_key,

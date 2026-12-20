@@ -3,15 +3,72 @@ use chacha20poly1305::{
     aead::{Aead, Payload},
 };
 use rand_core::{OsRng, RngCore};
-use zeroize::Zeroize;
+use sha2::{Digest, Sha256};
+use uuid::Uuid;
+use zeroize::{Zeroize, Zeroizing};
 
 use crate::aad::WrapAad;
 use crate::error::{CryptoError, Result};
-use crate::keys::SymmetricKey;
+use crate::keys::{ItemKey, SymmetricKey};
 
 pub const ENVELOPE_VERSION_V1: u8 = 0x01;
 pub const NONCE_LEN: usize = 24;
 const MIN_ENVELOPE_LEN: usize = 1 + NONCE_LEN + 16; // version + nonce + Poly1305 tag
+const ATTACHMENT_AAD_DOMAIN: &[u8] = b"passwowld:v1:attachment";
+
+/// Canonical AAD bound to an encrypted file attachment payload.
+/// Format: `b"passwowld:v1:attachment" || vault_id (16B) || item_id (16B) || attachment_id (16B) || key_version (u32 BE)`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct AttachmentAad {
+    pub vault_id: Uuid,
+    pub item_id: Uuid,
+    pub attachment_id: Uuid,
+    pub key_version: u32,
+}
+
+impl AttachmentAad {
+    #[must_use]
+    pub fn to_bytes(&self) -> Vec<u8> {
+        let mut buf = Vec::with_capacity(ATTACHMENT_AAD_DOMAIN.len() + 16 + 16 + 16 + 4);
+        buf.extend_from_slice(ATTACHMENT_AAD_DOMAIN);
+        buf.extend_from_slice(self.vault_id.as_bytes());
+        buf.extend_from_slice(self.item_id.as_bytes());
+        buf.extend_from_slice(self.attachment_id.as_bytes());
+        buf.extend_from_slice(&self.key_version.to_be_bytes());
+        buf
+    }
+}
+
+/// Encrypts a file attachment with `item_key` and canonical [`AttachmentAad`].
+pub fn encrypt_attachment(
+    item_key: &ItemKey,
+    aad: &AttachmentAad,
+    plaintext: &[u8],
+) -> Result<Vec<u8>> {
+    encrypt(item_key.as_symmetric(), plaintext, &aad.to_bytes())
+}
+
+/// Decrypts a file attachment with `item_key` and canonical [`AttachmentAad`].
+/// Returned plaintext is wrapped in [`Zeroizing`] so it is wiped on drop.
+pub fn decrypt_attachment(
+    item_key: &ItemKey,
+    aad: &AttachmentAad,
+    envelope: &[u8],
+) -> Result<Zeroizing<Vec<u8>>> {
+    let plaintext = decrypt(item_key.as_symmetric(), envelope, &aad.to_bytes())?;
+    Ok(Zeroizing::new(plaintext))
+}
+
+/// Computes the SHA-256 digest of `bytes`.
+#[must_use]
+pub fn sha256_digest(bytes: &[u8]) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(bytes);
+    let digest = hasher.finalize();
+    let mut out = [0u8; 32];
+    out.copy_from_slice(&digest);
+    out
+}
 
 /// Encrypts `plaintext` with `XChaCha20-Poly1305` using a fresh CSPRNG 192-bit nonce.
 pub fn encrypt(key: &SymmetricKey, plaintext: &[u8], aad: &[u8]) -> Result<Vec<u8>> {
@@ -227,5 +284,75 @@ mod tests {
         assert_eq!(envelope.len(), 1 + 24 + 19 + 16);
         // Ensure deterministic encoding stays non-empty base64
         assert!(!STANDARD.encode(&envelope).is_empty());
+    }
+
+    #[test]
+    fn attachment_aead_roundtrip_and_tamper_detection() {
+        use crate::{
+            AttachmentAad, ItemKey, decrypt_attachment, encrypt_attachment, sha256_digest,
+        };
+
+        let item_key = ItemKey::generate();
+        let aad = AttachmentAad {
+            vault_id: Uuid::from_u128(10),
+            item_id: Uuid::from_u128(20),
+            attachment_id: Uuid::from_u128(30),
+            key_version: 1,
+        };
+        let payload = b"secret-pdf-bytes-v1";
+        let ct = encrypt_attachment(&item_key, &aad, payload).unwrap();
+        let pt = decrypt_attachment(&item_key, &aad, &ct).unwrap();
+        assert_eq!(pt.as_slice(), payload);
+
+        let digest1 = sha256_digest(&ct);
+        let digest2 = sha256_digest(&ct);
+        assert_eq!(digest1, digest2);
+        assert_ne!(digest1, [0u8; 32]);
+
+        // Wrong attachment_id / item_id / vault_id / key_version rejected.
+        assert!(
+            decrypt_attachment(
+                &item_key,
+                &AttachmentAad {
+                    attachment_id: Uuid::from_u128(31),
+                    ..aad
+                },
+                &ct
+            )
+            .is_err()
+        );
+        assert!(
+            decrypt_attachment(
+                &item_key,
+                &AttachmentAad {
+                    item_id: Uuid::from_u128(21),
+                    ..aad
+                },
+                &ct
+            )
+            .is_err()
+        );
+        assert!(
+            decrypt_attachment(
+                &item_key,
+                &AttachmentAad {
+                    vault_id: Uuid::from_u128(11),
+                    ..aad
+                },
+                &ct
+            )
+            .is_err()
+        );
+        assert!(
+            decrypt_attachment(
+                &item_key,
+                &AttachmentAad {
+                    key_version: 2,
+                    ..aad
+                },
+                &ct
+            )
+            .is_err()
+        );
     }
 }

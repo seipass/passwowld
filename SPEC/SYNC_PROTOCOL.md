@@ -155,6 +155,7 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
   `sync_seq > since` のレコードを `sync_seq ASC` で最大 `limit` 件返す（`limit` デフォルト 500、1〜1000 にクランプ）。
 - Vault エンベロープの `sync_seq` は `GREATEST(vaults.sync_seq, vault_members.sync_seq)`、
   `wrapped_vault_key_b64` は当該ユーザーの `vault_members` 行のもの。
+  `wrap_kind` は `"account_key"`（デフォルト）または `"x25519_share"`。共有時（`granted_by_account_id` が設定されている場合）は署名検証用の `granted_by_ed25519_pub_b64` も返す。
 - レスポンス `SyncPullResponse { server_sync_seq, has_more, vaults: EncryptedVaultEnvelope[], items: EncryptedItemEnvelope[] }`。
   削除済みは `deleted_at != null` の Tombstone として含める。
 - `server_sync_seq` は**返却した最後のレコードの `sync_seq`**（返却なしなら `since`）。
@@ -211,7 +212,34 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
 
 ### 認可
 - メンバーでない Vault / Item へのアクセスは `404 not_found`（存在秘匿）。
-- viewer の書込、owner 以外の Vault 削除は `403 forbidden`。
+- viewer の書込、owner 以外の Vault 削除・メンバー管理・鍵ローテーションは `403 forbidden`。
+
+### Vault 共有 & 鍵ローテーション（Phase 3）
+- `GET /v1/accounts/public-key?email=...`（Bearer 必須）
+  → `200 AccountPublicKeyResponse { account_id, email_normalized, identity_x25519_pub_b64, identity_ed25519_pub_b64 }`。未登録は `404 not_found`。
+- `GET /v1/vaults/{vault_id}/members`（任意のメンバー）
+  → `200 VaultMembersResponse { members: VaultMemberInfo[] }`
+  （`VaultMemberInfo { account_id, email_normalized, role, key_version, wrap_kind, created_at }`）。
+- `POST /v1/vaults/{vault_id}/members`（`owner` のみ）— `AddVaultMemberRequest { account_id, role, key_version, wrapped_vault_key_b64, wrap_kind }`
+  → `201 VaultMemberInfo`。`granted_by_account_id = actor`、`sync_seq = nextval('global_sync_seq')` を設定し、全メンバーへ SSE 通知する。
+- `PATCH /v1/vaults/{vault_id}/members/{account_id}`（`owner` のみ）— `UpdateVaultMemberRoleRequest { role }`
+  → `200 VaultMemberInfo`。最後の `owner` の降格は `400 invalid_request`。`sync_seq` を更新し SSE 通知する。
+- `DELETE /v1/vaults/{vault_id}/members/{account_id}`（`owner` または本人脱退）
+  → `204 No Content`。最後の `owner` の削除は `400 invalid_request`。削除前に取得したメンバー一覧（脱退者含む）または残存メンバーへ SSE 通知する。
+- `POST /v1/vaults/{vault_id}/rotate-key`（`owner` のみ）— `RotateVaultKeyRequest { new_key_version, expected_revision, ciphertext_b64, member_wraps: RotateVaultKeyMemberWrap[] }`
+  （`RotateVaultKeyMemberWrap { account_id, wrapped_vault_key_b64, wrap_kind }`）
+  → `200 EncryptedVaultEnvelope`。1 トランザクション内で `new_key_version == current + 1`、`expected_revision == vault.revision`、`member_wraps` が現全メンバーの完全一致集合（過不足・重複なし）を検証し、`vaults` と全 `vault_members` 行を更新して SSE 通知する。`expected_revision` 不一致は `409 VaultConflictResponse`。
+
+### 暗号化ファイル添付 (`attachments`, Phase 3)
+- `POST /v1/vaults/{vault_id}/items/{item_id}/attachments`（editor / owner）— `AttachmentUploadRequest { id, key_version, ciphertext_b64, size_bytes, sha256_b64 }`
+  → `201 AttachmentMetadataResponse { id, item_id, vault_id, key_version, size_bytes, sha256_b64, created_at }`。
+  `size_bytes <= ATTACHMENT_MAX_BYTES` およびデコード済み暗号文長 `<= ATTACHMENT_MAX_BYTES + 1024` を強制する。本ルートのみ Base64 符号化済み添付を受け入れる個別ボディサイズ上限を適用する。同一 ID は `409 already_exists`。
+- `GET /v1/vaults/{vault_id}/items/{item_id}/attachments`（任意のメンバー）
+  → `200 AttachmentListResponse { attachments: AttachmentMetadataResponse[] }`。
+- `GET /v1/vaults/{vault_id}/items/{item_id}/attachments/{attachment_id}`（任意のメンバー）
+  → `200 AttachmentDownloadResponse { id, item_id, vault_id, key_version, size_bytes, sha256_b64, ciphertext_b64, created_at }`。
+- `DELETE /v1/vaults/{vault_id}/items/{item_id}/attachments/{attachment_id}`（editor / owner）
+  → `204 No Content`。
 
 ---
 
@@ -224,7 +252,7 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
 
 `.env.example` が正本。`BIND_ADDR`, `DATABASE_URL`, `REGISTRATION_ENABLED`, `JWT_SECRET`,
 `OPAQUE_SERVER_SETUP_B64`, `SERVER_KMS_KEY_B64`, `CORS_ALLOWED_ORIGINS`, `ARGON2_MEMORY_KIB` /
-`ARGON2_ITERATIONS` / `ARGON2_PARALLELISM`, `AUTH_RATE_LIMIT_PER_MINUTE`, `RUST_LOG`。
+`ARGON2_ITERATIONS` / `ARGON2_PARALLELISM`, `AUTH_RATE_LIMIT_PER_MINUTE`, `ATTACHMENT_MAX_BYTES`, `RUST_LOG`。
 `JWT_SECRET` / `OPAQUE_SERVER_SETUP_B64` / `SERVER_KMS_KEY_B64` 未設定時は起動時に一時生成して警告ログを出す
 （開発用。特に OPAQUE setup を変えると既存アカウントはログインできなくなり、`SERVER_KMS_KEY_B64` を変えると既存の 2FA シークレットを復号できなくなる）。
 `CORS_ALLOWED_ORIGINS`（カンマ区切り）未設定時は開発用に permissive CORS を警告ログ付きで使用する。

@@ -372,6 +372,10 @@ pub struct LogoutRequest {
 // Vault / Item envelopes and CRUD
 // ---------------------------------------------------------------------------
 
+fn default_wrap_kind() -> String {
+    "account_key".to_owned()
+}
+
 /// An encrypted Vault as stored on and synced from the server.
 /// `deleted_at = Some(_)` marks a tombstone: the client must drop its local
 /// copy. Deletion does not bump `revision` (ciphertext is unchanged).
@@ -387,6 +391,10 @@ pub struct EncryptedVaultEnvelope {
     pub updated_at: OffsetDateTime,
     #[serde(default, with = "time::serde::rfc3339::option")]
     pub deleted_at: Option<OffsetDateTime>,
+    #[serde(default = "default_wrap_kind")]
+    pub wrap_kind: String,
+    #[serde(default)]
+    pub granted_by_ed25519_pub_b64: Option<String>,
 }
 
 /// An encrypted Item as stored on and synced from the server.
@@ -517,6 +525,119 @@ pub struct ItemRevisionsResponse {
     pub revisions: Vec<ItemRevisionEnvelope>,
 }
 
+// ---------------------------------------------------------------------------
+// Vault sharing & key rotation (Phase 3)
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/accounts/public-key?email=...` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AccountPublicKeyResponse {
+    pub account_id: Uuid,
+    pub email_normalized: String,
+    pub identity_x25519_pub_b64: String,
+    pub identity_ed25519_pub_b64: String,
+}
+
+/// One member entry returned by vault sharing endpoints.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultMemberInfo {
+    pub account_id: Uuid,
+    pub email_normalized: String,
+    pub role: String,
+    pub key_version: u32,
+    pub wrap_kind: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// `GET /v1/vaults/{vault_id}/members` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct VaultMembersResponse {
+    pub members: Vec<VaultMemberInfo>,
+}
+
+/// `POST /v1/vaults/{vault_id}/members` request (owner only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AddVaultMemberRequest {
+    pub account_id: Uuid,
+    pub role: String,
+    pub key_version: u32,
+    pub wrapped_vault_key_b64: String,
+    #[serde(default = "default_wrap_kind")]
+    pub wrap_kind: String,
+}
+
+/// `PATCH /v1/vaults/{vault_id}/members/{account_id}` request (owner only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct UpdateVaultMemberRoleRequest {
+    pub role: String,
+}
+
+/// Re-wrapped vault key for one current member during vault key rotation.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RotateVaultKeyMemberWrap {
+    pub account_id: Uuid,
+    pub wrapped_vault_key_b64: String,
+    #[serde(default = "default_wrap_kind")]
+    pub wrap_kind: String,
+}
+
+/// `POST /v1/vaults/{vault_id}/rotate-key` request (owner only).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RotateVaultKeyRequest {
+    pub new_key_version: u32,
+    pub expected_revision: u64,
+    pub ciphertext_b64: String,
+    pub member_wraps: Vec<RotateVaultKeyMemberWrap>,
+}
+
+// ---------------------------------------------------------------------------
+// Encrypted file attachments (Phase 3)
+// ---------------------------------------------------------------------------
+
+/// `POST /v1/vaults/{vault_id}/items/{item_id}/attachments` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentUploadRequest {
+    pub id: Uuid,
+    pub key_version: u32,
+    pub ciphertext_b64: String,
+    pub size_bytes: u64,
+    pub sha256_b64: String,
+}
+
+/// Metadata for a stored encrypted attachment (no ciphertext bytes).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentMetadataResponse {
+    pub id: Uuid,
+    pub item_id: Uuid,
+    pub vault_id: Uuid,
+    pub key_version: u32,
+    pub size_bytes: u64,
+    pub sha256_b64: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// `GET /v1/vaults/{vault_id}/items/{item_id}/attachments/{attachment_id}` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentDownloadResponse {
+    pub id: Uuid,
+    pub item_id: Uuid,
+    pub vault_id: Uuid,
+    pub key_version: u32,
+    pub size_bytes: u64,
+    pub sha256_b64: String,
+    pub ciphertext_b64: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+}
+
+/// `GET /v1/vaults/{vault_id}/items/{item_id}/attachments` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct AttachmentListResponse {
+    pub attachments: Vec<AttachmentMetadataResponse>,
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -548,6 +669,8 @@ mod tests {
             sync_seq: 42,
             updated_at: ts(),
             deleted_at: None,
+            wrap_kind: "account_key".to_owned(),
+            granted_by_ed25519_pub_b64: None,
         }
     }
 
@@ -906,7 +1029,79 @@ mod tests {
         }"#;
         let envelope: EncryptedVaultEnvelope = serde_json::from_str(json).unwrap();
         assert_eq!(envelope.deleted_at, None);
+        assert_eq!(envelope.wrap_kind, "account_key");
+        assert_eq!(envelope.granted_by_ed25519_pub_b64, None);
         assert_eq!(envelope, vault_envelope());
+    }
+
+    #[test]
+    fn phase3_sharing_and_attachment_dtos_roundtrip() {
+        roundtrip(&AccountPublicKeyResponse {
+            account_id: Uuid::from_u128(1),
+            email_normalized: "bob@example.com".to_owned(),
+            identity_x25519_pub_b64: "eDI1NTE5".to_owned(),
+            identity_ed25519_pub_b64: "ZWQyNTUxOQ==".to_owned(),
+        });
+        let member = VaultMemberInfo {
+            account_id: Uuid::from_u128(2),
+            email_normalized: "bob@example.com".to_owned(),
+            role: "viewer".to_owned(),
+            key_version: 1,
+            wrap_kind: "x25519_share".to_owned(),
+            created_at: ts(),
+        };
+        roundtrip(&VaultMembersResponse {
+            members: vec![member],
+        });
+        roundtrip(&AddVaultMemberRequest {
+            account_id: Uuid::from_u128(2),
+            role: "viewer".to_owned(),
+            key_version: 1,
+            wrapped_vault_key_b64: "c2hhcmVk".to_owned(),
+            wrap_kind: "x25519_share".to_owned(),
+        });
+        roundtrip(&UpdateVaultMemberRoleRequest {
+            role: "editor".to_owned(),
+        });
+        roundtrip(&RotateVaultKeyRequest {
+            new_key_version: 2,
+            expected_revision: 1,
+            ciphertext_b64: "Y2lwaGVyMg==".to_owned(),
+            member_wraps: vec![RotateVaultKeyMemberWrap {
+                account_id: Uuid::from_u128(1),
+                wrapped_vault_key_b64: "d3JhcDI=".to_owned(),
+                wrap_kind: "account_key".to_owned(),
+            }],
+        });
+        let meta = AttachmentMetadataResponse {
+            id: Uuid::from_u128(9),
+            item_id: Uuid::from_u128(8),
+            vault_id: Uuid::from_u128(7),
+            key_version: 1,
+            size_bytes: 1234,
+            sha256_b64: "ZGlnZXN0".to_owned(),
+            created_at: ts(),
+        };
+        roundtrip(&AttachmentUploadRequest {
+            id: Uuid::from_u128(9),
+            key_version: 1,
+            ciphertext_b64: "YXR0YWNo".to_owned(),
+            size_bytes: 1234,
+            sha256_b64: "ZGlnZXN0".to_owned(),
+        });
+        roundtrip(&AttachmentListResponse {
+            attachments: vec![meta],
+        });
+        roundtrip(&AttachmentDownloadResponse {
+            id: Uuid::from_u128(9),
+            item_id: Uuid::from_u128(8),
+            vault_id: Uuid::from_u128(7),
+            key_version: 1,
+            size_bytes: 1234,
+            sha256_b64: "ZGlnZXN0".to_owned(),
+            ciphertext_b64: "YXR0YWNo".to_owned(),
+            created_at: ts(),
+        });
     }
 
     #[test]
