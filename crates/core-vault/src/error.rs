@@ -38,6 +38,18 @@ pub enum VaultError {
     #[error("ZIP error: {0}")]
     Zip(String),
 
+    #[error("passkey error: {0}")]
+    Passkey(String),
+
+    #[error("passkey RP ID mismatch: expected '{expected}', got '{actual}'")]
+    PasskeyRpIdMismatch { expected: String, actual: String },
+
+    #[error("passkey verification failed: {0}")]
+    PasskeyVerificationFailed(String),
+
+    #[error("XML error: {0}")]
+    Xml(String),
+
     #[error("crypto error: {0}")]
     Crypto(#[from] CryptoError),
 
