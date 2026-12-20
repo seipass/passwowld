@@ -224,6 +224,7 @@ export function SettingsView(props: {
         password_change_id: prepare.password_change_id,
         ...finishPayload,
       });
+      props.client.confirm_password_change(finishRes.account_key_version);
       setCurPw("");
       setNewPw("");
       setNewPwConfirm("");

@@ -157,6 +157,12 @@ export class PasswowldClient {
     new_account_key_version: number,
   ): string;
 
+  /**
+   * Advance the in-WASM `account_key_version` only after the server confirms
+   * `POST /v1/auth/password/finish`.
+   */
+  confirm_password_change(new_account_key_version: number): void;
+
   /** Create a Quick PIN-wrapped key envelope (only while unlocked). Returns JSON envelope. */
   create_quick_pin_envelope(pin: string): string;
 
