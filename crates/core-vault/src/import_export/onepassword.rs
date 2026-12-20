@@ -4,6 +4,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use time::OffsetDateTime;
 use uuid::Uuid;
+use zeroize::Zeroizing;
 use zip::ZipArchive;
 
 use crate::error::VaultError;
@@ -266,7 +267,7 @@ pub fn import_onepassword_1pux(data: &[u8]) -> Result<ImportResult, VaultError> 
         ));
     }
 
-    let mut raw_json = Vec::new();
+    let mut raw_json = Zeroizing::new(Vec::new());
     export_file
         .by_ref()
         .take(MAX_EXPORT_DATA_BYTES + 1)
@@ -281,6 +282,7 @@ pub fn import_onepassword_1pux(data: &[u8]) -> Result<ImportResult, VaultError> 
 
     let parsed: OnePasswordExport = serde_json::from_slice(&raw_json)
         .map_err(|e| VaultError::ImportError(format!("invalid 1Password export.data JSON: {e}")))?;
+    drop(raw_json);
 
     let now = OffsetDateTime::now_utc();
     let mut vaults = Vec::new();

@@ -18,6 +18,10 @@ pub const PWLD_KDF_ALGORITHM: &str = "argon2id";
 pub const PWLD_SALT_LEN: usize = 16;
 pub const PWLD_AAD: &[u8] = b"passwowld:backup:v1";
 
+pub const MAX_PWLD_MEMORY_KIB: u32 = 512 * 1024;
+pub const MAX_PWLD_ITERATIONS: u32 = 20;
+pub const MAX_PWLD_PARALLELISM: u32 = 16;
+
 /// Argon2id parameters used when creating a `.pwld` encrypted backup.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PwldBackupParams {
@@ -67,11 +71,34 @@ struct PwldEnvelope {
     ciphertext_b64: String,
 }
 
+fn validate_kdf_params(params: PwldBackupParams) -> Result<(), VaultError> {
+    if !(1..=MAX_PWLD_MEMORY_KIB).contains(&params.memory_kib) {
+        return Err(VaultError::InvalidBackupFormat(format!(
+            "Argon2id memory_kib {} out of allowed range (1..={MAX_PWLD_MEMORY_KIB})",
+            params.memory_kib
+        )));
+    }
+    if !(1..=MAX_PWLD_ITERATIONS).contains(&params.iterations) {
+        return Err(VaultError::InvalidBackupFormat(format!(
+            "Argon2id iterations {} out of allowed range (1..={MAX_PWLD_ITERATIONS})",
+            params.iterations
+        )));
+    }
+    if !(1..=MAX_PWLD_PARALLELISM).contains(&params.parallelism) {
+        return Err(VaultError::InvalidBackupFormat(format!(
+            "Argon2id parallelism {} out of allowed range (1..={MAX_PWLD_PARALLELISM})",
+            params.parallelism
+        )));
+    }
+    Ok(())
+}
+
 fn derive_backup_key(
     password: &str,
     salt: &[u8; PWLD_SALT_LEN],
     params: PwldBackupParams,
 ) -> Result<SymmetricKey, VaultError> {
+    validate_kdf_params(params)?;
     let mut password_norm: String = password.nfkc().collect();
     let argon_params = Params::new(
         params.memory_kib,
@@ -332,5 +359,32 @@ mod tests {
 
         // Reject empty password on export.
         assert!(export_pwld(&vaults, &items, "", params).is_err());
+    }
+
+    #[test]
+    fn pwld_rejects_excessive_or_zero_kdf_params() {
+        let (vaults, items) = sample_data();
+        let bytes =
+            export_pwld(&vaults, &items, "pass", PwldBackupParams::fast_for_tests()).unwrap();
+
+        let bad_cases: &[(&str, u32)] = &[
+            ("memory_kib", 0),
+            ("memory_kib", MAX_PWLD_MEMORY_KIB + 1),
+            ("iterations", 0),
+            ("iterations", MAX_PWLD_ITERATIONS + 1),
+            ("parallelism", 0),
+            ("parallelism", MAX_PWLD_PARALLELISM + 1),
+        ];
+
+        for &(field, value) in bad_cases {
+            let mut env: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
+            env["kdf"][field] = serde_json::Value::Number(value.into());
+            let crafted = serde_json::to_vec(&env).unwrap();
+            let err = import_pwld(&crafted, "pass").unwrap_err();
+            assert!(
+                matches!(err, VaultError::InvalidBackupFormat(_)),
+                "expected InvalidBackupFormat for {field}={value}, got {err:?}"
+            );
+        }
     }
 }
