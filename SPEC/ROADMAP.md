@@ -57,20 +57,20 @@
 
 ---
 
-## Phase 2: 1Password 級 UX（ブラウザ拡張機能 & Android ネイティブ）
+## Phase 2: 1Password 級 UX（ブラウザ拡張機能 & Android ネイティブ — 完了）
 
-- [ ] `bindings-uniffi`: Android (Kotlin) 向け FFI API 拡充 & Gradle ビルド統合
-- [ ] **`apps/extension` (WXT + React + Manifest V3, Chrome / Firefox)**:
+- [x] `bindings-uniffi`: Android (Kotlin) 向け FFI API 拡充 & Gradle ビルド統合
+- [x] **`apps/extension` (WXT + React + Manifest V3, Chrome / Firefox)**:
   - **セキュリティ境界**: WASM・復号処理・鍵保持は Background / Offscreen に完全隔離。Content Script にはオリジン一致の 1 件のみ送信。
   - **オフラインキャッシュ**: 暗号化 IndexedDB キャッシュによる 0ms 起動・オフライン参照。
   - **インラインオートフィル**: 入力欄右端アイコン + Closed Shadow DOM ポップオーバー（`↑`/`↓`/`Enter` キーボード完結）。
   - **フォーム検知 & 保存/更新ポップアップ**: 2 段階ログイン・SPA・iframe・Shadow DOM 対応。Playwright + `apps/extension/tests/fixtures/` の匿名化 DOM テスト群で精度を継続検証。
   - **クイックパレット (`Cmd/Ctrl + K`)**: Fuzzy 検索・ワンキーコピー・TOTP 自動コピー・30 秒クリップボード自動クリア。
-- [ ] **`apps/android` (Kotlin + Jetpack Compose + UniFFI)**:
+- [x] **`apps/android` (Kotlin + Jetpack Compose + UniFFI)**:
   - `BiometricPrompt` + Android Keystore 連携による生体認証ロック解除。
   - `AutofillService`（インライン候補表示・アプリパッケージ名 `androidapp://` & ブラウザ URL マッチング）。
   - ローカル暗号化キャッシュ + バックグラウンド差分同期。
-- [ ] **Proton Pass インポーター**: `.zip` / `.json` 対応（メールエイリアス項目はスキップし警告サマリを返す）。
+- [x] **Proton Pass インポーター**: `.zip` / `.json` 対応（メールエイリアス項目はスキップし警告サマリを返す）。
 
 ### Phase 2 完了条件 (DoD)
 - `apps/extension` の Playwright DOM フィクスチャテスト（標準ログイン・2 段階ログイン・Shadow DOM・iframe・誤爆防止）が CI で全通過すること。
