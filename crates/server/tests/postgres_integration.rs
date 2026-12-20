@@ -1782,6 +1782,7 @@ async fn phase1b_master_password_change_revokes_other_sessions_and_preserves_vau
             current_credential_finalization_b64: b64(&[0u8; 64]),
             new_registration_upload_b64: b64(&[0u8; 64]),
             wrapped_account_key_b64: b64(&[0u8; 73]),
+            wrapped_identity_priv_b64: b64(&[0u8; 105]),
             account_key_version: 2,
         }),
     )
@@ -1853,6 +1854,13 @@ async fn phase1b_master_password_change_revokes_other_sessions_and_preserves_vau
         },
     )
     .expect("rewrap account key");
+    let rewrapped_identity = wrap_identity_keypair(
+        &session_1.account_key,
+        &session_1.identity,
+        session_1.account_id,
+        2,
+    )
+    .expect("rewrap identity keypair");
 
     let (status, fin): (StatusCode, PasswordChangeFinishResponse) = request_json(
         &app,
@@ -1864,6 +1872,7 @@ async fn phase1b_master_password_change_revokes_other_sessions_and_preserves_vau
             current_credential_finalization_b64: b64(&cur_fin),
             new_registration_upload_b64: b64(&new_upload),
             wrapped_account_key_b64: b64(&rewrapped_ak),
+            wrapped_identity_priv_b64: b64(&rewrapped_identity),
             account_key_version: 2,
         }),
     )
@@ -1911,6 +1920,21 @@ async fn phase1b_master_password_change_revokes_other_sessions_and_preserves_vau
         .as_bytes(),
     )
     .unwrap();
+    let recovered_identity = unwrap_identity_keypair(
+        &recovered_ak,
+        &unb64(&login_ok.wrapped_identity_priv_b64),
+        login_ok.account_id,
+        2,
+    )
+    .expect("unwrap rewrapped identity keypair with account_key_version 2");
+    assert_eq!(
+        recovered_identity.x25519_public_key(),
+        session_1.identity.x25519_public_key()
+    );
+    assert_eq!(
+        recovered_identity.ed25519_public_key(),
+        session_1.identity.ed25519_public_key()
+    );
     let (status, pulled): (StatusCode, SyncPullResponse) = request_json(
         &app,
         "GET",

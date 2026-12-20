@@ -301,6 +301,7 @@ pub struct PasswordChangeFinishRequest {
     pub current_credential_finalization_b64: String,
     pub new_registration_upload_b64: String,
     pub wrapped_account_key_b64: String,
+    pub wrapped_identity_priv_b64: String,
     pub account_key_version: u32,
 }
 
@@ -700,6 +701,7 @@ mod tests {
             current_credential_finalization_b64: "Zmlu".to_owned(),
             new_registration_upload_b64: "dXBsb2Fk".to_owned(),
             wrapped_account_key_b64: "d3JhcHBlZA==".to_owned(),
+            wrapped_identity_priv_b64: "aWRlbnRpdHk=".to_owned(),
             account_key_version: 2,
         });
         roundtrip(&PasswordChangeFinishResponse {
