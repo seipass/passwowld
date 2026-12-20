@@ -1,0 +1,422 @@
+/**
+ * HTTP client for the Passwowld server API (/v1/...).
+ *
+ * Tokens are held in memory only — never in localStorage/IndexedDB.
+ * On a 401 the client refreshes once (POST /v1/auth/refresh, rotating
+ * refresh token) and retries the original request once.
+ */
+import type {
+  ApiErrorBody,
+  EncryptedItemEnvelope,
+  EncryptedVaultEnvelope,
+  LoginFinishResponse,
+  LoginPrepareResponse,
+  LoginStartResponse,
+  RefreshResponse,
+  RegisterFinishResponse,
+  RegisterPrepareResponse,
+  RegisterStartResponse,
+  SyncPullResponse,
+} from "./types";
+
+export class ApiError extends Error {
+  readonly status: number;
+  readonly code: string;
+  readonly body: ApiErrorBody | null;
+
+  constructor(status: number, body: ApiErrorBody | null, fallback: string) {
+    super(body?.message ?? fallback);
+    this.name = "ApiError";
+    this.status = status;
+    this.code = body?.code ?? "unknown_error";
+    this.body = body;
+  }
+
+  get isConflict(): boolean {
+    return this.status === 409;
+  }
+}
+
+function normalizeBaseUrl(url: string): string {
+  return url.trim().replace(/\/+$/, "");
+}
+
+export class ApiClient {
+  readonly baseUrl: string;
+  private accessToken: string | null = null;
+  private refreshToken: string | null = null;
+  private refreshInFlight: Promise<boolean> | null = null;
+
+  constructor(baseUrl: string) {
+    this.baseUrl = normalizeBaseUrl(baseUrl);
+  }
+
+  setTokens(accessToken: string, refreshToken: string): void {
+    this.accessToken = accessToken;
+    this.refreshToken = refreshToken;
+  }
+
+  clearTokens(): void {
+    this.accessToken = null;
+    this.refreshToken = null;
+  }
+
+  get hasTokens(): boolean {
+    return this.accessToken !== null;
+  }
+
+  // -------------------------------------------------------------------------
+  // Core request plumbing
+  // -------------------------------------------------------------------------
+
+  private async rawRequest(
+    path: string,
+    init: RequestInit,
+    authenticated: boolean,
+  ): Promise<Response> {
+    const headers = new Headers(init.headers);
+    if (init.body !== undefined) {
+      headers.set("Content-Type", "application/json");
+    }
+    headers.set("Accept", "application/json");
+    if (authenticated && this.accessToken) {
+      headers.set("Authorization", `Bearer ${this.accessToken}`);
+    }
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}${path}`, { ...init, headers });
+    } catch (err) {
+      throw new ApiError(
+        0,
+        null,
+        `Cannot reach the server at ${this.baseUrl}. Is it running? (${String(err)})`,
+      );
+    }
+    return response;
+  }
+
+  private async parse<T>(response: Response): Promise<T> {
+    const text = await response.text();
+    let body: unknown = null;
+    if (text.length > 0) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = null;
+      }
+    }
+    if (!response.ok) {
+      throw new ApiError(
+        response.status,
+        body as ApiErrorBody | null,
+        `Request failed with status ${response.status}`,
+      );
+    }
+    return body as T;
+  }
+
+  /** Authenticated request with a single refresh-and-retry on 401. */
+  async request<T>(path: string, init: RequestInit = {}): Promise<T> {
+    let response = await this.rawRequest(path, init, true);
+    if (response.status === 401 && this.refreshToken) {
+      const refreshed = await this.refresh();
+      if (refreshed) {
+        response = await this.rawRequest(path, init, true);
+      }
+    }
+    return this.parse<T>(response);
+  }
+
+  /** Unauthenticated request (auth prepare/start/finish, refresh). */
+  async publicRequest<T>(path: string, init: RequestInit = {}): Promise<T> {
+    const response = await this.rawRequest(path, init, false);
+    return this.parse<T>(response);
+  }
+
+  private post<T>(path: string, body: unknown, authenticated: boolean): Promise<T> {
+    const init: RequestInit = { method: "POST", body: JSON.stringify(body) };
+    return authenticated
+      ? this.request<T>(path, init)
+      : this.publicRequest<T>(path, init);
+  }
+
+  /** Rotate tokens. Concurrent callers share one in-flight refresh. */
+  refresh(): Promise<boolean> {
+    if (!this.refreshToken) return Promise.resolve(false);
+    if (!this.refreshInFlight) {
+      const token = this.refreshToken;
+      this.refreshInFlight = (async () => {
+        try {
+          const res = await this.publicRequest<RefreshResponse>(
+            "/v1/auth/refresh",
+            { method: "POST", body: JSON.stringify({ refresh_token: token }) },
+          );
+          this.setTokens(res.access_token, res.refresh_token);
+          return true;
+        } catch {
+          this.clearTokens();
+          return false;
+        } finally {
+          this.refreshInFlight = null;
+        }
+      })();
+    }
+    return this.refreshInFlight;
+  }
+
+  // -------------------------------------------------------------------------
+  // Auth endpoints
+  // -------------------------------------------------------------------------
+
+  registerPrepare(email: string): Promise<RegisterPrepareResponse> {
+    return this.post("/v1/auth/register/prepare", { email }, false);
+  }
+
+  registerStart(
+    registrationId: string,
+    registrationRequestB64: string,
+  ): Promise<RegisterStartResponse> {
+    return this.post(
+      "/v1/auth/register/start",
+      {
+        registration_id: registrationId,
+        registration_request_b64: registrationRequestB64,
+      },
+      false,
+    );
+  }
+
+  registerFinish(
+    registrationId: string,
+    finishFields: Record<string, unknown>,
+  ): Promise<RegisterFinishResponse> {
+    return this.post(
+      "/v1/auth/register/finish",
+      { registration_id: registrationId, ...finishFields },
+      false,
+    );
+  }
+
+  loginPrepare(email: string): Promise<LoginPrepareResponse> {
+    return this.post("/v1/auth/login/prepare", { email }, false);
+  }
+
+  loginStart(
+    email: string,
+    credentialRequestB64: string,
+  ): Promise<LoginStartResponse> {
+    return this.post(
+      "/v1/auth/login/start",
+      { email, credential_request_b64: credentialRequestB64 },
+      false,
+    );
+  }
+
+  loginFinish(
+    loginId: string,
+    credentialFinalizationB64: string,
+    deviceName: string,
+  ): Promise<LoginFinishResponse> {
+    return this.post(
+      "/v1/auth/login/finish",
+      {
+        login_id: loginId,
+        credential_finalization_b64: credentialFinalizationB64,
+        device_name: deviceName,
+      },
+      false,
+    );
+  }
+
+  async logout(): Promise<void> {
+    const refreshToken = this.refreshToken;
+    try {
+      await this.request<unknown>("/v1/auth/logout", {
+        method: "POST",
+        body: JSON.stringify(
+          refreshToken ? { refresh_token: refreshToken } : {},
+        ),
+      });
+    } finally {
+      this.clearTokens();
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Vault / item / sync endpoints
+  // -------------------------------------------------------------------------
+
+  sync(since: number, limit = 500): Promise<SyncPullResponse> {
+    return this.request<SyncPullResponse>(
+      `/v1/sync?since=${encodeURIComponent(since)}&limit=${encodeURIComponent(limit)}`,
+    );
+  }
+
+  createVault(body: Record<string, unknown>): Promise<EncryptedVaultEnvelope> {
+    return this.post("/v1/vaults", body, true);
+  }
+
+  updateVault(
+    vaultId: string,
+    body: Record<string, unknown>,
+  ): Promise<EncryptedVaultEnvelope> {
+    return this.request<EncryptedVaultEnvelope>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    );
+  }
+
+  deleteVault(vaultId: string): Promise<EncryptedVaultEnvelope> {
+    return this.request<EncryptedVaultEnvelope>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  createItem(
+    vaultId: string,
+    body: Record<string, unknown>,
+  ): Promise<EncryptedItemEnvelope> {
+    return this.post(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items`,
+      body,
+      true,
+    );
+  }
+
+  updateItem(
+    vaultId: string,
+    itemId: string,
+    body: Record<string, unknown>,
+  ): Promise<EncryptedItemEnvelope> {
+    return this.request<EncryptedItemEnvelope>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}`,
+      { method: "PUT", body: JSON.stringify(body) },
+    );
+  }
+
+  deleteItem(
+    vaultId: string,
+    itemId: string,
+  ): Promise<EncryptedItemEnvelope> {
+    return this.request<EncryptedItemEnvelope>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // SSE: GET /v1/events (fetch-based so we can send the Authorization header)
+  // -------------------------------------------------------------------------
+
+  /**
+   * Subscribe to sync_available events until `signal` aborts.
+   * Reconnects with exponential backoff (1s -> 30s cap); on 401 it tries
+   * one token refresh before reconnecting.
+   */
+  async subscribeEvents(
+    onSyncAvailable: (syncSeq: number) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    let backoffMs = 1000;
+    while (!signal.aborted) {
+      try {
+        await this.streamEvents(onSyncAvailable, signal);
+        backoffMs = 1000;
+      } catch (err) {
+        if (signal.aborted) return;
+        if (err instanceof ApiError && err.status === 401) {
+          const refreshed = await this.refresh();
+          if (!refreshed) return; // session is gone; stop subscribing
+        }
+      }
+      if (signal.aborted) return;
+      await sleep(backoffMs, signal);
+      backoffMs = Math.min(backoffMs * 2, 30_000);
+    }
+  }
+
+  private async streamEvents(
+    onSyncAvailable: (syncSeq: number) => void,
+    signal: AbortSignal,
+  ): Promise<void> {
+    const headers = new Headers({ Accept: "text/event-stream" });
+    if (this.accessToken) {
+      headers.set("Authorization", `Bearer ${this.accessToken}`);
+    }
+    let response: Response;
+    try {
+      response = await fetch(`${this.baseUrl}/v1/events`, { headers, signal });
+    } catch (err) {
+      if (signal.aborted) return;
+      throw new ApiError(0, null, `Event stream connection failed (${String(err)})`);
+    }
+    if (!response.ok || !response.body) {
+      throw new ApiError(
+        response.status,
+        null,
+        `Event stream failed with status ${response.status}`,
+      );
+    }
+
+    const reader = response.body.getReader();
+    const decoder = new TextDecoder();
+    let buffer = "";
+    try {
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) return;
+        buffer += decoder.decode(value, { stream: true });
+        let boundary = buffer.indexOf("\n\n");
+        while (boundary !== -1) {
+          const rawEvent = buffer.slice(0, boundary);
+          buffer = buffer.slice(boundary + 2);
+          handleSseEvent(rawEvent, onSyncAvailable);
+          boundary = buffer.indexOf("\n\n");
+        }
+      }
+    } finally {
+      reader.releaseLock();
+    }
+  }
+}
+
+function handleSseEvent(
+  rawEvent: string,
+  onSyncAvailable: (syncSeq: number) => void,
+): void {
+  let eventName = "message";
+  const dataLines: string[] = [];
+  for (const line of rawEvent.split("\n")) {
+    const trimmed = line.replace(/\r$/, "");
+    if (trimmed.startsWith("event:")) {
+      eventName = trimmed.slice("event:".length).trim();
+    } else if (trimmed.startsWith("data:")) {
+      dataLines.push(trimmed.slice("data:".length).trim());
+    }
+    // Lines starting with ":" are keepalive comments; ignore them.
+  }
+  if (eventName !== "sync_available" || dataLines.length === 0) return;
+  try {
+    const parsed = JSON.parse(dataLines.join("\n")) as { sync_seq?: unknown };
+    if (typeof parsed.sync_seq === "number") {
+      onSyncAvailable(parsed.sync_seq);
+    }
+  } catch {
+    // Ignore malformed events; the next sync will reconcile state.
+  }
+}
+
+function sleep(ms: number, signal: AbortSignal): Promise<void> {
+  return new Promise((resolve) => {
+    const timer = setTimeout(resolve, ms);
+    signal.addEventListener(
+      "abort",
+      () => {
+        clearTimeout(timer);
+        resolve();
+      },
+      { once: true },
+    );
+  });
+}

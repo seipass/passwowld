@@ -21,7 +21,7 @@
 | パスワード KDF | **Argon2id** (v0x13) | `argon2` |
 | 鍵展開・ドメイン分離 | **HKDF-SHA256** | `hkdf`, `sha2` |
 | 認証付き暗号 (AEAD) | **XChaCha20-Poly1305** (Key: 256-bit, Nonce: 192-bit, Tag: 128-bit) | `chacha20poly1305` |
-| ゼロ知識認証 (PAKE) | **OPAQUE** (Ristretto255 + Argon2id) | `opaque-ke` (Phase 1A) |
+| ゼロ知識認証 (PAKE) | **OPAQUE** (Ristretto255 + TripleDH/SHA-512、KSF は Identity ※下記) | `opaque-ke` 4 |
 | Vault 共有鍵交換 | **X25519** + HKDF-SHA256 | `x25519-dalek` |
 | 署名検証 | **Ed25519** | `ed25519-dalek` |
 | 乱数生成 | OS CSPRNG | `rand_core` / `getrandom` |
@@ -116,24 +116,49 @@ Master Password + Secret Key
 
 ---
 
-## 7. 緊急キット (Emergency Kit)
+## 7. OPAQUE 統合（Phase 1A 確定）
+
+- CipherSuite: `OprfCs = Ristretto255`, `KeyExchange = TripleDh<Ristretto255, SHA-512>`, `Ksf = Identity`。
+  - パスワードストレッチ（Argon2id）は 2SKD 側で完了しており、OPAQUE 入力は導出済みの
+    `OpaquePasswordKey`（32 バイト）であるため、OPAQUE 内部で二重にストレッチしない設計判断。
+- `credential_identifier` は正規化メール（trim + NFKC + ASCII 小文字化）の UTF-8 バイト列。
+- サーバーセットアップ（`ServerSetup`）は `OPAQUE_SERVER_SETUP_B64` で永続化する。
+  変更すると保存済み password file がすべて無効になる。
+- 未登録メールへのログイン開始は password file なし（`None`）で OPAQUE を開始し、
+  ユーザー列挙を防ぐ（詳細は `SPEC/SYNC_PROTOCOL.md` §2.3）。
+- クライアント / サーバーの OPAQUE 状態は `serialize` / `deserialize` でバイト列化できる。
+  サーバーはログイン状態をメモリ上に TTL 付き・1 回限りで保持する（単一インスタンス前提）。
+
+## 8. Identity Keypair（Phase 1A 確定）
+
+- X25519 秘密鍵 32 バイト + Ed25519 秘密鍵 32 バイトを OS CSPRNG で生成する。
+- ラップ平文は `x25519_secret (32B) || ed25519_secret (32B)` の 64 バイトを
+  `AccountKey` + `WrapAad { purpose: "identity_keypair", entity_id: account_id, key_version }` で暗号化する。
+- 公開鍵は平文でサーバー保存する（`identity_x25519_pub` / `identity_ed25519_pub`、各 32 バイト）。
+- X25519 共有秘密は HKDF-SHA256（salt = `"passwowld:v1:x25519-dh"`, info = `"passwowld:v1:vault-share-key"`）で
+  32 バイト鍵に展開し、全ゼロ共有秘密（低位点）は拒否する。
+
+## 9. 緊急キット (Emergency Kit)
 
 アカウント作成時にクライアントローカルで以下を含む Emergency Kit（PDF / 印刷用画面）を生成する。
-- サーバー URL
-- アカウントメールアドレス
+- サーバー URL（`http://` / `https://` のみ許可）
+- アカウントメールアドレス（正規化済み）
 - Secret Key (`PW1-...`)
 - セットアップ用 QR コード（サーバー URL + Email + Secret Key のみ。**Master Password は絶対に含めない**）
+- セットアップ URI 形式（Phase 1A 確定）:
+  `passwowld://setup?v=1&server={pct(server_url)}&email={pct(email)}&secret_key={pct(secret_key)}`
+  （`pct` は RFC 3986 unreserved `A-Za-z0-9-._~` 以外を大文字 16 進でパーセントエンコード）
 
 ---
 
-## 8. サーバー側補助暗号（アカウント 2FA シークレット）
+## 10. サーバー側補助暗号（アカウント 2FA シークレット）
 
 - アカウント自体のログイン用 2FA（TOTP）シークレットはサーバーで検証する必要があるため、`accounts.totp_2fa_secret_enc` にサーバー専用の `SERVER_KMS_KEY_B64`（32 bytes、`XChaCha20-Poly1305`）で保存時暗号化して格納する。
 - この鍵は **アカウント 2FA シークレット保護専用** であり、ユーザーの Vault 暗号階層（`MK` / `AK` / `VK` / `IK`）とは完全に独立している。
 
 ---
 
-## 9. 凍結テストベクター (Golden Vectors v1)
+## 11. 凍結テストベクター (Golden Vectors v1)
 
 `crates/core-crypto/src/golden_tests.rs` にて常時検証される不変ベクター。既存 Vault との互換性を守るため、v1 においてこれらの期待値を書き換えることは禁止する。
 

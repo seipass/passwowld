@@ -4,20 +4,35 @@
 //! - 1Password-style 2-Secret Key Derivation (Master Password + 128-bit Secret Key)
 //! - Argon2id + HKDF-SHA256
 //! - XChaCha20-Poly1305 AEAD with canonical AAD
+//! - OPAQUE zero-knowledge authentication (`opaque-ke`, Ristretto255)
+//! - X25519 + Ed25519 identity keypairs for vault sharing and signatures
+//! - Emergency Kit payloads (never containing the Master Password)
 //! - Automatic zeroization of secret material on drop
 
 pub mod aad;
 pub mod aead;
+pub mod emergency_kit;
 pub mod error;
+pub mod identity;
 pub mod kdf;
 pub mod keys;
+pub mod opaque;
 pub mod secret_key;
 
 pub use aad::{ItemAad, VaultAad, WrapAad};
 pub use aead::{ENVELOPE_VERSION_V1, decrypt, encrypt, unwrap_key, wrap_key};
+pub use emergency_kit::{EmergencyKitPayload, build_emergency_kit};
 pub use error::{CryptoError, Result};
-pub use kdf::{Argon2Params, DerivedRootSecrets, derive_root_secrets};
+pub use identity::{
+    IdentityKeypair, unwrap_identity_keypair, verify_ed25519, wrap_identity_keypair,
+};
+pub use kdf::{Argon2Params, DerivedRootSecrets, derive_root_secrets, normalize_email};
 pub use keys::{AccountKey, ItemKey, MasterKey, OpaquePasswordKey, SymmetricKey, VaultKey};
+pub use opaque::{
+    ClientLoginState, ClientRegistrationState, OpaqueServerSetup, OpaqueSessionKey,
+    ServerLoginState, client_login_start, client_register_start, server_login_start,
+    server_register_finish, server_register_start,
+};
 pub use secret_key::SecretKey;
 
 #[cfg(test)]

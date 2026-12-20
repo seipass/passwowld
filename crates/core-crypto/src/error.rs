@@ -27,4 +27,16 @@ pub enum CryptoError {
 
     #[error("aad field too long")]
     AadFieldTooLong,
+
+    #[error("opaque protocol failed")]
+    OpaqueProtocolFailed,
+
+    #[error("invalid emergency kit input: {0}")]
+    InvalidEmergencyKitInput(String),
+
+    #[error("invalid public key")]
+    InvalidPublicKey,
+
+    #[error("signature verification failed")]
+    InvalidSignature,
 }

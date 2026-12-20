@@ -37,6 +37,13 @@ pub struct DerivedRootSecrets {
     pub opaque_password_key: OpaquePasswordKey,
 }
 
+/// Normalizes an email address for use as an account identifier:
+/// trim, Unicode NFKC, then ASCII lowercase (`SPEC/CRYPTO_SPEC.md` §4).
+#[must_use]
+pub fn normalize_email(email: &str) -> String {
+    email.trim().nfkc().collect::<String>().to_ascii_lowercase()
+}
+
 /// Derives `MasterKey` and `OpaquePasswordKey` using 1Password-style 2SKD:
 /// Argon2id(NFKC(password), HKDF(account_salt, email)) combined with 128-bit `SecretKey`.
 pub fn derive_root_secrets(
@@ -46,7 +53,7 @@ pub fn derive_root_secrets(
     account_salt: &[u8; 16],
     params: Argon2Params,
 ) -> Result<DerivedRootSecrets> {
-    let email_norm: String = email.trim().nfkc().collect::<String>().to_ascii_lowercase();
+    let email_norm = normalize_email(email);
     let mut password_norm: String = master_password.nfkc().collect();
 
     // Step 1: Domain-separated Argon2 salt bound to account_salt + normalized email.
