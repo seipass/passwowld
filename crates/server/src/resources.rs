@@ -558,6 +558,10 @@ pub(crate) async fn delete_item(
     require_member(member, true)?;
 
     if query.permanent {
+        let _vault = fetch_vault(pool, vault_id)
+            .await?
+            .filter(|v| v.deleted_at.is_none())
+            .ok_or_else(ApiError::not_found)?;
         let deleted = sqlx::query("DELETE FROM items WHERE id = $1 AND vault_id = $2")
             .bind(item_id)
             .bind(vault_id)

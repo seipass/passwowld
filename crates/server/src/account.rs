@@ -411,6 +411,11 @@ pub(crate) async fn password_finish(
         &req.wrapped_account_key_b64,
         MAX_WRAPPED_KEY_LEN,
     )?;
+    let wrapped_identity_priv = decode_b64(
+        "wrapped_identity_priv_b64",
+        &req.wrapped_identity_priv_b64,
+        MAX_WRAPPED_KEY_LEN,
+    )?;
     let new_key_version_i32 = validate_key_version(req.account_key_version)?;
     let pool = state.require_db()?;
     let now = OffsetDateTime::now_utc();
@@ -463,8 +468,9 @@ pub(crate) async fn password_finish(
              argon2_parallelism = $5,
              opaque_password_file = $6,
              wrapped_account_key = $7,
-             account_key_version = $8,
-             updated_at = $9
+             wrapped_identity_priv = $8,
+             account_key_version = $9,
+             updated_at = $10
          WHERE id = $1",
     )
     .bind(user.account_id)
@@ -474,6 +480,7 @@ pub(crate) async fn password_finish(
     .bind(argon2_parallelism)
     .bind(&new_password_file)
     .bind(&wrapped_account_key)
+    .bind(&wrapped_identity_priv)
     .bind(new_key_version_i32)
     .bind(now)
     .execute(&mut *tx)
@@ -490,6 +497,11 @@ pub(crate) async fn password_finish(
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
+
+    // Drop any in-flight login handshakes / 2FA challenges created before the
+    // password change so they cannot complete with stale credentials or keys.
+    lock(&state.pending_logins).retain(|_, l| l.account_id != Some(user.account_id));
+    lock(&state.pending_2fa_challenges).retain(|_, c| c.account_id != user.account_id);
 
     Ok(Json(PasswordChangeFinishResponse {
         account_key_version: req.account_key_version,

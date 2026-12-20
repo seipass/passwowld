@@ -124,11 +124,12 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
    - 現行 salt / Argon2 パラメータと、新規 16 バイト `new_account_salt` / サーバーデフォルト `new_argon2` を返す（TTL 10 分）。
 2. `POST /v1/auth/password/start` — `PasswordChangeStartRequest { password_change_id, current_credential_request_b64, new_registration_request_b64 }`
    → `PasswordChangeStartResponse { current_credential_response_b64, new_registration_response_b64 }`
-3. `POST /v1/auth/password/finish` — `PasswordChangeFinishRequest { password_change_id, current_credential_finalization_b64, new_registration_upload_b64, wrapped_account_key_b64, account_key_version }`
+3. `POST /v1/auth/password/finish` — `PasswordChangeFinishRequest { password_change_id, current_credential_finalization_b64, new_registration_upload_b64, wrapped_account_key_b64, wrapped_identity_priv_b64, account_key_version }`
    → `PasswordChangeFinishResponse { account_key_version, revoked_sessions }`
    - 現行 OPAQUE 最終化を検証（誤りなら `401 invalid_credentials`）。
    - `account_key_version == current_version + 1` を検証。
-   - 1 トランザクションで `accounts` の salt / Argon2 / OPAQUE password file / `wrapped_account_key` / `account_key_version` を更新し、**現在セッション以外の全アクティブセッションを失効**する。
+   - `wrapped_identity_priv_b64` は新 `account_key_version` の `WrapAad { purpose: "identity_keypair", entity_id: account_id, key_version }` で再ラップした値を送る（`account_key_version` との AAD 整合性維持）。
+   - 1 トランザクションで `accounts` の salt / Argon2 / OPAQUE password file / `wrapped_account_key` / `wrapped_identity_priv` / `account_key_version` を更新し、**現在セッション以外の全アクティブセッションを失効**し、未完了の `pending_logins` / `pending_2fa_challenges` も破棄する。
 
 #### デバイス / セッション管理（Bearer 必須）
 - `GET /v1/sessions` → `SessionsListResponse { sessions: SessionInfo[] }`
