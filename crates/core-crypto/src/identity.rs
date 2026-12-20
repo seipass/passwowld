@@ -14,7 +14,7 @@ use rand_core::{OsRng, RngCore};
 use sha2::Sha256;
 use uuid::Uuid;
 use x25519_dalek::{PublicKey as X25519PublicKey, StaticSecret};
-use zeroize::{Zeroize, ZeroizeOnDrop};
+use zeroize::{Zeroize, ZeroizeOnDrop, Zeroizing};
 
 use crate::aad::WrapAad;
 use crate::aead::{decrypt, encrypt};
@@ -81,6 +81,21 @@ impl IdentityKeypair {
             .to_bytes()
     }
 
+    /// Computes a raw contributory X25519 shared secret with `peer_x25519_public`.
+    /// Rejects small-order (all-zero) peer public keys.
+    pub(crate) fn raw_x25519_dh(
+        &self,
+        peer_x25519_public: &[u8; 32],
+    ) -> Result<Zeroizing<[u8; 32]>> {
+        let secret = StaticSecret::from(self.x25519_secret);
+        let peer = X25519PublicKey::from(*peer_x25519_public);
+        let shared = secret.diffie_hellman(&peer);
+        if !shared.was_contributory() {
+            return Err(CryptoError::InvalidPublicKey);
+        }
+        Ok(Zeroizing::new(*shared.as_bytes()))
+    }
+
     /// X25519 Diffie-Hellman with a peer's public key, expanded through
     /// HKDF-SHA256 (domain-separated salt/info) into a symmetric key
     /// suitable for wrapping a Vault Key to that peer.
@@ -88,13 +103,8 @@ impl IdentityKeypair {
     /// Rejects non-contributory (small-order) peer public keys, which
     /// would otherwise force a known all-zero shared secret.
     pub fn diffie_hellman(&self, peer_x25519_public: &[u8; 32]) -> Result<SymmetricKey> {
-        let secret = StaticSecret::from(self.x25519_secret);
-        let peer = X25519PublicKey::from(*peer_x25519_public);
-        let shared = secret.diffie_hellman(&peer);
-        if !shared.was_contributory() {
-            return Err(CryptoError::InvalidPublicKey);
-        }
-        let hkdf = Hkdf::<Sha256>::new(Some(DH_SALT), shared.as_bytes());
+        let shared = self.raw_x25519_dh(peer_x25519_public)?;
+        let hkdf = Hkdf::<Sha256>::new(Some(DH_SALT), shared.as_slice());
         let mut key_bytes = [0u8; KEY_LEN];
         hkdf.expand(DH_INFO, &mut key_bytes)
             .map_err(|e| CryptoError::KdfFailed(e.to_string()))?;
