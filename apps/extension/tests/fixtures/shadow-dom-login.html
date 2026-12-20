@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Shadow DOM Login Fixture</title>
+    <style>
+      body { font-family: sans-serif; padding: 48px; background: #f8fafc; }
+    </style>
+  </head>
+  <body>
+    <custom-login-widget id="widget"></custom-login-widget>
+    <script>
+      class CustomLoginWidget extends HTMLElement {
+        constructor() {
+          super();
+          const root = this.attachShadow({ mode: "open" });
+          root.innerHTML = `
+            <style>
+              form { max-width: 360px; background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); display: flex; flex-direction: column; gap: 12px; }
+              input { padding: 10px 36px 10px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; width: 100%; box-sizing: border-box; }
+              button { padding: 10px; background: #0f172a; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+            </style>
+            <form id="shadow-form" action="/login">
+              <h2>Member Sign In</h2>
+              <input id="shadow-user" name="username" type="text" autocomplete="username" placeholder="Username" />
+              <input id="shadow-pass" name="password" type="password" autocomplete="current-password" placeholder="Password" />
+              <button type="submit">Log in</button>
+            </form>
+          `;
+          root.getElementById("shadow-form").addEventListener("submit", (e) => e.preventDefault());
+        }
+      }
+      customElements.define("custom-login-widget", CustomLoginWidget);
+    </script>
+  </body>
+</html>

@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>False Positives Fixture</title>
+    <style>
+      body { font-family: sans-serif; padding: 32px; background: #f8fafc; display: flex; flex-direction: column; gap: 24px; max-width: 560px; }
+      form { background: #fff; padding: 20px; border-radius: 10px; box-shadow: 0 1px 6px rgba(0,0,0,0.06); display: flex; flex-direction: column; gap: 10px; }
+      input { padding: 9px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; }
+      button { padding: 9px 12px; background: #334155; color: #fff; border: none; border-radius: 6px; }
+    </style>
+  </head>
+  <body>
+    <form role="search" action="/search">
+      <label for="site-search">Search products</label>
+      <input id="site-search" name="q" type="search" role="searchbox" placeholder="Search catalog..." />
+      <button type="submit">Search</button>
+    </form>
+
+    <form id="newsletter-form" action="/newsletter">
+      <h2>Subscribe to our newsletter</h2>
+      <label for="news-email">Email for updates</label>
+      <input id="news-email" name="newsletter_email" type="email" placeholder="Get weekly updates" />
+      <button type="submit">Subscribe</button>
+    </form>
+
+    <form id="promo-form" action="/apply-coupon">
+      <label for="promo-code">Promo code</label>
+      <input id="promo-code" name="promo" type="text" placeholder="Enter coupon code" />
+      <button type="submit">Apply</button>
+    </form>
+
+    <form id="checkout-form" action="/checkout">
+      <h2>Shipping &amp; Payment</h2>
+      <input id="full-name" name="full_name" type="text" autocomplete="name" placeholder="Full name" />
+      <input id="address" name="address_line1" type="text" autocomplete="street-address" placeholder="Street address" />
+      <input id="postal" name="postal_code" type="text" autocomplete="postal-code" placeholder="Postal code" />
+      <input id="card-number" name="cardnumber" type="text" autocomplete="cc-number" placeholder="Card number" />
+      <input id="card-cvv" name="cvv" type="password" autocomplete="cc-csc" placeholder="CVV" />
+      <button type="submit">Place order</button>
+    </form>
+  </body>
+</html>
