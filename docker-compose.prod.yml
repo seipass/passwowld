@@ -1,0 +1,119 @@
+# Production Docker Compose stack for Passwowld (PostgreSQL 17 + Server + Caddy 2).
+#
+# Quick start:
+#   1. Copy `.env.example` -> `.env.prod` and populate all required secrets
+#      (see `docs/SELF_HOSTING.md`).
+#   2. Launch:
+#      docker compose --env-file .env.prod -f docker-compose.prod.yml up -d
+#
+# Note: Neither PostgreSQL (5432) nor passwowld-server (8080) is published to
+# the host. Only Caddy (ports 80/443) is externally reachable.
+
+name: passwowld
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-passwowld}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set (use a URL-safe random string)}
+      POSTGRES_DB: ${POSTGRES_DB:-passwowld}
+    volumes:
+      - passwowld_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-passwowld} -d ${POSTGRES_DB:-passwowld}"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 10s
+    security_opt:
+      - no-new-privileges:true
+    networks:
+      - backend
+
+  server:
+    image: ${PASSWOWLD_SERVER_IMAGE:-ghcr.io/seipass/passwowld-server:latest}
+    build:
+      context: .
+      target: server
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+    environment:
+      BIND_ADDR: "0.0.0.0:8080"
+      DATABASE_URL: "postgres://${POSTGRES_USER:-passwowld}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set}@postgres:5432/${POSTGRES_DB:-passwowld}"
+      JWT_SECRET: ${JWT_SECRET:?JWT_SECRET must be set (32+ random bytes)}
+      OPAQUE_SERVER_SETUP_B64: ${OPAQUE_SERVER_SETUP_B64:?OPAQUE_SERVER_SETUP_B64 must be set and persisted permanently}
+      SERVER_KMS_KEY_B64: ${SERVER_KMS_KEY_B64:?SERVER_KMS_KEY_B64 must be set (32 random bytes base64)}
+      CORS_ALLOWED_ORIGINS: ${CORS_ALLOWED_ORIGINS:-https://${PASSWOWLD_DOMAIN:?PASSWOWLD_DOMAIN must be set}}
+      # Fail closed by default; temporarily set to true to create your first account.
+      REGISTRATION_ENABLED: ${REGISTRATION_ENABLED:-false}
+      ATTACHMENT_MAX_BYTES: ${ATTACHMENT_MAX_BYTES:-10485760}
+      AUTH_RATE_LIMIT_PER_MINUTE: ${AUTH_RATE_LIMIT_PER_MINUTE:-60}
+      ARGON2_MEMORY_KIB: ${ARGON2_MEMORY_KIB:-65536}
+      ARGON2_ITERATIONS: ${ARGON2_ITERATIONS:-3}
+      ARGON2_PARALLELISM: ${ARGON2_PARALLELISM:-4}
+      RUST_LOG: ${RUST_LOG:-passwowld_server=info,tower_http=info}
+    read_only: true
+    tmpfs:
+      - /tmp
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "http://127.0.0.1:8080/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
+    networks:
+      - backend
+      - frontend
+
+  proxy:
+    image: ${PASSWOWLD_WEB_IMAGE:-ghcr.io/seipass/passwowld-web:latest}
+    build:
+      context: .
+      target: web
+    restart: unless-stopped
+    depends_on:
+      server:
+        condition: service_healthy
+    environment:
+      PASSWOWLD_DOMAIN: ${PASSWOWLD_DOMAIN:?PASSWOWLD_DOMAIN must be set (e.g. vault.example.com)}
+      PASSWOWLD_SERVER_UPSTREAM: server:8080
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    volumes:
+      - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
+      - passwowld_caddy_data:/data
+      - passwowld_caddy_config:/config
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      # Probes Caddy's local admin API (enabled on loopback 127.0.0.1:2019 by default)
+      # so health passes regardless of HTTP->HTTPS redirect configuration.
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:2019/config/ >/dev/null 2>&1 || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks:
+      - frontend
+
+volumes:
+  passwowld_pgdata:
+  passwowld_caddy_data:
+  passwowld_caddy_config:
+
+networks:
+  backend:
+    driver: bridge
+    internal: true
+  frontend:
+    driver: bridge

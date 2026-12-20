@@ -1,0 +1,81 @@
+# Passwowld Production Caddyfile (Caddy 2)
+#
+# Provides:
+#   - Automatic HTTPS (Let's Encrypt / ZeroSSL) for {$PASSWOWLD_DOMAIN}
+#   - Strict security headers including CSP allowing WASM ('wasm-unsafe-eval')
+#   - Zero-latency SSE streaming on /v1/events (flush_interval -1)
+#   - Reverse proxy for /v1/* and /healthz to server:8080
+#   - Static Web Vault SPA fallback from /usr/share/caddy
+#
+# Environment variables:
+#   PASSWOWLD_DOMAIN          Public domain (e.g. vault.example.com). Defaults to localhost.
+#   PASSWOWLD_SERVER_UPSTREAM Backend host:port. Defaults to server:8080.
+
+{
+    # Optional: set an ACME account email for certificate expiry notifications.
+    # email admin@example.com
+}
+
+{$PASSWOWLD_DOMAIN:localhost} {
+    # Enforce a 16 MiB body limit (10 MiB encrypted attachments + base64/JSON overhead).
+    request_body {
+        max_size 16MB
+    }
+
+    # Compress static assets & JSON responses (Caddy skips text/event-stream automatically).
+    encode zstd gzip
+
+    # Strict security headers applied to all responses.
+    # - 'wasm-unsafe-eval' is required for WebAssembly instantiation of passwowld-bindings-wasm.
+    # - 'data:' in img-src is required for local Emergency Kit & 2FA QR code data URLs.
+    # - 'unsafe-inline' in style-src supports dynamic React width styles (e.g. strength meter).
+    # - If you connect to a separate API origin or enable client-side HIBP k-Anonymity checks
+    #   against https://api.pwnedpasswords.com, append those origins to connect-src.
+    header {
+        Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+        X-Content-Type-Options "nosniff"
+        X-Frame-Options "DENY"
+        Referrer-Policy "no-referrer"
+        Permissions-Policy "accelerometer=(), camera=(), geolocation=(), gyroscope=(), magnetometer=(), microphone=(), payment=(), usb=()"
+        Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
+        -Server
+    }
+
+    # Real-time sync notifications (Server-Sent Events).
+    # WARNING: Response buffering MUST stay disabled (flush_interval -1), otherwise
+    # sync_available events stall in the proxy until the connection closes.
+    handle /v1/events {
+        reverse_proxy {$PASSWOWLD_SERVER_UPSTREAM:server:8080} {
+            flush_interval -1
+            header_up -Connection
+            transport http {
+                read_timeout 1h
+                write_timeout 1h
+            }
+        }
+    }
+
+    # REST API endpoints.
+    handle /v1/* {
+        reverse_proxy {$PASSWOWLD_SERVER_UPSTREAM:server:8080}
+    }
+
+    # Health check endpoint (includes PostgreSQL SELECT 1 probe).
+    handle /healthz {
+        reverse_proxy {$PASSWOWLD_SERVER_UPSTREAM:server:8080}
+    }
+
+    # Static Web Vault bundle with SPA fallback.
+    handle {
+        root * /usr/share/caddy
+
+        @immutable path /assets/*
+        header @immutable Cache-Control "public, max-age=31536000, immutable"
+
+        @index path / /index.html
+        header @index Cache-Control "no-cache"
+
+        try_files {path} /index.html
+        file_server
+    }
+}
