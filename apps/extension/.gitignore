@@ -1,0 +1,9 @@
+node_modules/
+.output/
+.wxt/
+pkg/
+test-results/
+playwright-report/
+blob-report/
+*.log
+.DS_Store

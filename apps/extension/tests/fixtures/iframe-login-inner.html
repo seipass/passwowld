@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Iframe Login Inner Fixture</title>
+    <style>
+      body { font-family: sans-serif; padding: 20px; margin: 0; background: #fff; }
+      form { display: flex; flex-direction: column; gap: 10px; }
+      input { padding: 10px 36px 10px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; width: 100%; box-sizing: border-box; }
+      button { padding: 10px; background: #0f172a; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <form id="iframe-form" action="/sso/login" method="post">
+      <h2>SSO Login</h2>
+      <input id="iframe-email" name="email" type="email" autocomplete="username" placeholder="user@example.com" />
+      <input id="iframe-password" name="password" type="password" autocomplete="current-password" placeholder="Password" />
+      <button type="submit">Sign in</button>
+    </form>
+    <script>
+      document.getElementById("iframe-form").addEventListener("submit", (e) => e.preventDefault());
+    </script>
+  </body>
+</html>

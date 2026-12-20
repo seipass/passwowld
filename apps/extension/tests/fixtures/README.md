@@ -1,8 +1,10 @@
 # Form Detection DOM Fixtures
 
-匿名化した実サイトのログインフォーム HTML スナップショットをここに配置する。
-例:
-- `001-standard-login.html`
-- `002-two-step-email-then-password.html`
-- `003-shadow-dom-login.html`
-- `004-iframe-login.html`
+Anonymized HTML login/non-login snapshots used by Playwright (`tests/e2e/autofill.spec.ts`) to verify Passwowld's form detection, Closed Shadow DOM isolation, autofill event dispatch, and false-positive rejection.
+
+Fixtures:
+- `standard-login.html` — Standard email/username + password login form
+- `two-step-login.html` — 2-step flow (step 1 email → click Next → dynamically rendered step 2 password)
+- `shadow-dom-login.html` — Login form rendered inside a custom element's open Shadow DOM
+- `iframe-login.html` + `iframe-login-inner.html` — Login form embedded inside an `<iframe>`
+- `false-positives.html` — Site search bar, newsletter signup, promo code, and checkout/credit-card/address form (must trigger ZERO autofill UI)

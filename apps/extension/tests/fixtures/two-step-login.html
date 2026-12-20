@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Two-Step Login Fixture</title>
+    <style>
+      body { font-family: sans-serif; padding: 48px; background: #f8fafc; }
+      form { max-width: 360px; background: #fff; padding: 24px; border-radius: 10px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); display: flex; flex-direction: column; gap: 12px; }
+      input { padding: 10px 36px 10px 10px; border: 1px solid #cbd5e1; border-radius: 6px; font-size: 14px; width: 100%; box-sizing: border-box; }
+      button { padding: 10px; background: #0f172a; color: #fff; border: none; border-radius: 6px; cursor: pointer; }
+    </style>
+  </head>
+  <body>
+    <form id="two-step-form" action="/signin">
+      <h1>Sign in to Example Cloud</h1>
+      <div id="step-container">
+        <label for="step1-email">Email</label>
+        <input id="step1-email" name="identifier" type="email" autocomplete="username" placeholder="you@example.com" />
+        <button id="next-btn" type="button">Next</button>
+      </div>
+    </form>
+    <script>
+      window.__events = [];
+      document.getElementById("step1-email").addEventListener("input", () => window.__events.push("input:email"));
+      document.getElementById("step1-email").addEventListener("change", () => window.__events.push("change:email"));
+
+      document.getElementById("next-btn").addEventListener("click", () => {
+        const container = document.getElementById("step-container");
+        container.innerHTML = `
+          <label for="step2-password">Password</label>
+          <input id="step2-password" name="password" type="password" autocomplete="current-password" placeholder="Enter your password" />
+          <button id="submit-btn" type="submit">Sign in</button>
+        `;
+        const pw = document.getElementById("step2-password");
+        pw.addEventListener("input", () => window.__events.push("input:password"));
+        pw.addEventListener("change", () => window.__events.push("change:password"));
+      });
+      document.getElementById("two-step-form").addEventListener("submit", (e) => e.preventDefault());
+    </script>
+  </body>
+</html>
