@@ -5,7 +5,7 @@
 
 ---
 
-## Phase 1A: 暗号コア & 最小 E2E 垂直スライス（現在着手）
+## Phase 1A: 暗号コア & 最小 E2E 垂直スライス（完了）
 
 最短で「登録 → Emergency Kit → ログイン → 暗号化保存 → 差分同期 → Web 表示」まで一気通貫させる。
 
@@ -34,20 +34,20 @@
 
 日常のパスワードマネージャーとして安心して移行・運用できる機能を揃える。
 
-- [ ] **アカウント防御・管理**:
+- [x] **アカウント防御・管理**:
   - アカウント 2FA（TOTP 設定・ログイン時検証・リカバリーコード）
-  - マスターパスワード変更（`AccountKey` 再ラップ + OPAQUE 再登録 + 他セッション失効）
+  - マスターパスワード変更（`AccountKey` / `IdentityKeypair` 再ラップ + OPAQUE 再登録 + 他セッション失効）
   - デバイス/セッション一覧と遠隔ログアウト（`GET/DELETE /v1/sessions`）
   - 自動ロック（アイドルタイマー + クイック PIN ロック解除）
-- [ ] **`core-vault` 実用エンジン**:
+- [x] **`core-vault` 実用エンジン**:
   - TOTP (RFC 6238: SHA1/SHA256/SHA512) 生成 & `otpauth://` URI パーサー
   - パスワード／パスフレーズ生成器 & リアルタイムエントロピー算出
   - PSL 内蔵 URL マッチャー（`base_domain` / `host` / `starts_with` / `exact` / `regex` / `androidapp://`）
   - 高速あいまい検索（Fuzzy Search インデックス）
-- [ ] **ゴミ箱 & 変更履歴**:
+- [x] **ゴミ箱 & 変更履歴**:
   - ゴミ箱一覧・復元 (`POST .../restore`)・完全削除 (`?permanent=true`)
   - `item_revisions` の履歴閲覧・ロールバック復元 UI
-- [ ] **他社インポート & バックアップエクスポート**:
+- [x] **他社インポート & バックアップエクスポート**:
   - インポート: Passwowld `.pwld` / `.json`、ブラウザ標準 `.csv`、1Password `.1pux`、Bitwarden `.json`
   - エクスポート: Passwowld `.pwld`（暗号化バックアップ）/ `.json` / `.csv`
 

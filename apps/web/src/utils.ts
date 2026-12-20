@@ -1,0 +1,280 @@
+/**
+ * Shared non-crypto UI helpers for Passwowld Web Vault.
+ */
+import { ApiError } from "./api";
+import type {
+  ItemData,
+  ItemKind,
+  ItemKindType,
+  StrengthTier,
+} from "./types";
+
+export const CLIPBOARD_CLEAR_MS = 30_000;
+
+export const inputClass =
+  "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm " +
+  "focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 " +
+  "disabled:bg-neutral-100 disabled:text-neutral-500";
+
+export const primaryButtonClass =
+  "rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white " +
+  "hover:bg-neutral-700 disabled:cursor-not-allowed disabled:bg-neutral-400";
+
+export const secondaryButtonClass =
+  "rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm " +
+  "text-neutral-700 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:text-neutral-400";
+
+export const dangerButtonClass =
+  "rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm " +
+  "text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-neutral-400";
+
+export function errorMessage(err: unknown): string {
+  if (err instanceof ApiError) return err.message;
+  if (err instanceof Error) return err.message;
+  return String(err);
+}
+
+export function downloadText(filename: string, text: string, mime: string): void {
+  const blob = new Blob([text], { type: mime });
+  downloadBlob(filename, blob);
+}
+
+export function downloadBytes(
+  filename: string,
+  bytes: Uint8Array,
+  mime: string,
+): void {
+  const copy = new Uint8Array(bytes.byteLength);
+  copy.set(bytes);
+  downloadBlob(filename, new Blob([copy], { type: mime }));
+}
+
+function downloadBlob(filename: string, blob: Blob): void {
+  const url = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = url;
+  anchor.download = filename;
+  anchor.click();
+  URL.revokeObjectURL(url);
+}
+
+let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
+
+/**
+ * Copies text to clipboard and optionally schedules a 30-second auto-clear
+ * for sensitive secrets (passwords, TOTP codes, CVV, PIN, API secrets, keys).
+ */
+export async function copyToClipboard(
+  value: string,
+  sensitive = false,
+): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(value);
+  } catch {
+    return false;
+  }
+  if (clipboardClearTimer !== null) {
+    clearTimeout(clipboardClearTimer);
+    clipboardClearTimer = null;
+  }
+  if (sensitive) {
+    const copied = value;
+    clipboardClearTimer = setTimeout(() => {
+      clipboardClearTimer = null;
+      void (async () => {
+        try {
+          if (navigator.clipboard.readText) {
+            const current = await navigator.clipboard.readText();
+            if (current === copied) {
+              await navigator.clipboard.writeText("");
+            }
+          } else {
+            await navigator.clipboard.writeText("");
+          }
+        } catch {
+          // Best-effort clipboard clear; browser may deny unfocused read/write.
+        }
+      })();
+    }, CLIPBOARD_CLEAR_MS);
+  }
+  return true;
+}
+
+export function itemKindLabel(kind: ItemKindType): string {
+  switch (kind) {
+    case "login":
+      return "Login";
+    case "secure_note":
+      return "Note";
+    case "card":
+      return "Card";
+    case "identity":
+      return "Identity";
+    case "ssh_key":
+      return "SSH Key";
+    case "api_credential":
+      return "API Key";
+  }
+}
+
+export function itemSummary(item: ItemData): string {
+  switch (item.kind.type) {
+    case "login": {
+      const parts = [
+        item.kind.username || item.kind.email || "",
+        item.kind.urls[0]?.uri ?? "",
+      ].filter(Boolean);
+      return parts.join(" · ") || "Login";
+    }
+    case "secure_note":
+      return item.kind.body_markdown.slice(0, 60).replace(/\s+/g, " ") || "Secure note";
+    case "card": {
+      const digits = (item.kind.number ?? "").replace(/\D/g, "");
+      const last4 = digits.length >= 4 ? `•••• ${digits.slice(-4)}` : "";
+      return [item.kind.brand || item.kind.cardholder_name || "", last4]
+        .filter(Boolean)
+        .join(" · ") || "Card";
+    }
+    case "identity":
+      return [item.kind.full_name, item.kind.email].filter(Boolean).join(" · ") || "Identity";
+    case "ssh_key":
+      return item.kind.fingerprint || "SSH Key";
+    case "api_credential":
+      return [item.kind.service, item.kind.endpoint].filter(Boolean).join(" · ") || "API Credential";
+  }
+}
+
+export function defaultKindData(type: ItemKindType): ItemKind {
+  switch (type) {
+    case "login":
+      return {
+        type: "login",
+        username: null,
+        email: null,
+        password: null,
+        urls: [],
+        totp: null,
+        passkeys: [],
+      };
+    case "secure_note":
+      return {
+        type: "secure_note",
+        body_markdown: "",
+      };
+    case "card":
+      return {
+        type: "card",
+        cardholder_name: null,
+        number: null,
+        exp_month: null,
+        exp_year: null,
+        cvv: null,
+        brand: null,
+        pin: null,
+      };
+    case "identity":
+      return {
+        type: "identity",
+        full_name: null,
+        email: null,
+        phone: null,
+        company: null,
+        birth_date: null,
+        address_line1: null,
+        address_line2: null,
+        city: null,
+        state: null,
+        postal_code: null,
+        country: null,
+        passport_number: null,
+        license_number: null,
+      };
+    case "ssh_key":
+      return {
+        type: "ssh_key",
+        private_key_pem: "",
+        public_key: "",
+        fingerprint: null,
+        passphrase: null,
+      };
+    case "api_credential":
+      return {
+        type: "api_credential",
+        service: null,
+        key: "",
+        secret: null,
+        endpoint: null,
+      };
+  }
+}
+
+export function createEmptyItem(vaultId: string, kindType: ItemKindType): ItemData {
+  const now = new Date().toISOString();
+  return {
+    schema_version: 1,
+    id: "00000000-0000-0000-0000-000000000000",
+    vault_id: vaultId,
+    title: "",
+    favorite: false,
+    tags: [],
+    notes: null,
+    custom_fields: [],
+    kind: defaultKindData(kindType),
+    password_history: [],
+    attachments: [],
+    created_at: now,
+    updated_at: now,
+  };
+}
+
+export function strengthMeta(tier: StrengthTier): {
+  label: string;
+  barClass: string;
+  textClass: string;
+  widthPct: number;
+} {
+  switch (tier) {
+    case "weak":
+      return {
+        label: "Weak",
+        barClass: "bg-red-500",
+        textClass: "text-red-700",
+        widthPct: 25,
+      };
+    case "fair":
+      return {
+        label: "Fair",
+        barClass: "bg-amber-500",
+        textClass: "text-amber-700",
+        widthPct: 50,
+      };
+    case "strong":
+      return {
+        label: "Strong",
+        barClass: "bg-emerald-500",
+        textClass: "text-emerald-700",
+        widthPct: 75,
+      };
+    case "very_strong":
+      return {
+        label: "Very Strong",
+        barClass: "bg-emerald-700",
+        textClass: "text-emerald-800",
+        widthPct: 100,
+      };
+  }
+}
+
+export function formatTotpCode(code: string): string {
+  if (code.length === 6) return `${code.slice(0, 3)} ${code.slice(3)}`;
+  if (code.length === 8) return `${code.slice(0, 4)} ${code.slice(4)}`;
+  return code;
+}
+
+export function maskSecret(value: string, visibleTail = 0): string {
+  if (!value) return "";
+  if (visibleTail > 0 && value.length > visibleTail) {
+    return `${"•".repeat(Math.min(12, value.length - visibleTail))}${value.slice(-visibleTail)}`;
+  }
+  return "•".repeat(Math.min(14, Math.max(6, value.length)));
+}
