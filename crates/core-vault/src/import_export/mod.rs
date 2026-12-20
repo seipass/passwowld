@@ -1,6 +1,7 @@
 pub mod bitwarden;
 pub mod csv;
 pub mod onepassword;
+pub mod protonpass;
 pub mod pwld;
 
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use crate::model::{ImportFormat, Item, VaultMetadata};
 pub use bitwarden::import_bitwarden_json;
 pub use csv::{export_browser_csv, import_browser_csv};
 pub use onepassword::import_onepassword_1pux;
+pub use protonpass::import_proton_pass;
 pub use pwld::{
     PWLD_AAD, PWLD_FORMAT_VERSION, PWLD_MAGIC, PwldBackupParams, export_passwowld_json,
     export_pwld, import_passwowld_json, import_pwld,
@@ -55,9 +57,7 @@ pub fn import_bytes(
         ImportFormat::BrowserCsv => import_browser_csv(data),
         ImportFormat::OnePassword1pux => import_onepassword_1pux(data),
         ImportFormat::BitwardenJson => import_bitwarden_json(data),
-        ImportFormat::ProtonPassJson => Err(VaultError::ImportError(
-            "Proton Pass import is scheduled for Phase 2".to_owned(),
-        )),
+        ImportFormat::ProtonPassJson => import_proton_pass(data),
         ImportFormat::KeePassKdbx => Err(VaultError::ImportError(
             "KeePass KDBX import is scheduled for Phase 3".to_owned(),
         )),

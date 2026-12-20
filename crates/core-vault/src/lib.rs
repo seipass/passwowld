@@ -25,7 +25,8 @@ pub use generator::{
 pub use import_export::{
     ExportBundle, ImportResult, PWLD_AAD, PWLD_FORMAT_VERSION, PWLD_MAGIC, PwldBackupParams,
     export_browser_csv, export_passwowld_json, export_pwld, import_bitwarden_json,
-    import_browser_csv, import_bytes, import_onepassword_1pux, import_passwowld_json, import_pwld,
+    import_browser_csv, import_bytes, import_onepassword_1pux, import_passwowld_json,
+    import_proton_pass, import_pwld,
 };
 pub use model::{
     ApiCredentialData, AttachmentRef, CardData, CustomField, CustomFieldKind, IdentityData,
