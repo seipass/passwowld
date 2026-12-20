@@ -12,6 +12,11 @@ import type {
   EncryptedVaultEnvelope,
   GeneratedSecretResult,
   ItemData,
+  PasskeyAssertionRequest,
+  PasskeyAssertionResult,
+  PasskeyCreateRequest,
+  PasskeyCreateResult,
+  PasskeyCredential,
   PassphraseOptions,
   PasswordOptions,
   SearchHit,
@@ -136,6 +141,42 @@ export function decryptItem(
   return JSON.parse(
     client.decrypt_item(JSON.stringify(envelope), wrappedVaultKeyB64),
   ) as ItemData;
+}
+
+export async function createPasskey(
+  request: PasskeyCreateRequest,
+): Promise<PasskeyCreateResult> {
+  const mod = await loadModule();
+  return JSON.parse(
+    mod.create_passkey(JSON.stringify(request)),
+  ) as PasskeyCreateResult;
+}
+
+export async function signPasskeyAssertion(
+  passkey: PasskeyCredential,
+  request: PasskeyAssertionRequest,
+): Promise<PasskeyAssertionResult> {
+  const mod = await loadModule();
+  return JSON.parse(
+    mod.sign_passkey_assertion(JSON.stringify(passkey), JSON.stringify(request)),
+  ) as PasskeyAssertionResult;
+}
+
+export async function verifyPasskeyAssertion(
+  publicKeyOrAttestationB64Url: string,
+  rpId: string,
+  challengeB64Url: string,
+  origin: string,
+  assertion: PasskeyAssertionResult,
+): Promise<void> {
+  const mod = await loadModule();
+  mod.verify_passkey_assertion(
+    publicKeyOrAttestationB64Url,
+    rpId,
+    challengeB64Url,
+    origin,
+    JSON.stringify(assertion),
+  );
 }
 
 export function nowRfc3339(): string {

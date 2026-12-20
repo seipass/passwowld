@@ -9,6 +9,10 @@ const CONTENT_BUNDLE_PATH = resolve(
   import.meta.dirname,
   "../../.output/chrome-mv3/content-scripts/content.js",
 );
+const WEBAUTHN_HOOK_BUNDLE_PATH = resolve(
+  import.meta.dirname,
+  "../../.output/chrome-mv3/content-scripts/webauthn-hook.js",
+);
 
 const TEST_USER = "alice@example.com";
 const TEST_PASS = "Correct-Horse-Battery-99!";
@@ -22,6 +26,7 @@ const MIME: Record<string, string> = {
 let server: Server;
 let baseUrl = "";
 let contentScriptBundle = "";
+let webauthnHookBundle = "";
 
 test.beforeAll(async () => {
   if (!existsSync(CONTENT_BUNDLE_PATH)) {
@@ -29,7 +34,13 @@ test.beforeAll(async () => {
       `Compiled content script not found at ${CONTENT_BUNDLE_PATH}. Run \`bun run build\` first.`,
     );
   }
+  if (!existsSync(WEBAUTHN_HOOK_BUNDLE_PATH)) {
+    throw new Error(
+      `Compiled WebAuthn hook not found at ${WEBAUTHN_HOOK_BUNDLE_PATH}. Run \`bun run build\` first.`,
+    );
+  }
   contentScriptBundle = readFileSync(CONTENT_BUNDLE_PATH, "utf8");
+  webauthnHookBundle = readFileSync(WEBAUTHN_HOOK_BUNDLE_PATH, "utf8");
 
   server = createServer((req, res) => {
     const reqPath = (req.url ?? "/").split("?")[0] ?? "/";
@@ -175,6 +186,101 @@ async function installRuntimeBridge(page: Page, origin: string): Promise<void> {
           return { ok: true, candidate: { action: "save" } };
         }
 
+        const isRpValid = (rpId: string): boolean => {
+          const host = window.location.hostname.toLowerCase();
+          const norm = rpId.trim().replace(/\.+$/, "").toLowerCase();
+          if (host === "127.0.0.1" || host === "localhost") {
+            return host === norm;
+          }
+          return host === norm || host.endsWith(`.${norm}`);
+        };
+
+        if (msg.type === "PASSKEY_LIST_FOR_RP") {
+          const rpId = String(msg.rpId ?? "");
+          if (!isRpValid(rpId)) {
+            return {
+              ok: false,
+              code: "RP_ID_MISMATCH",
+              error: "Origin is not valid for the requested Passkey RP ID.",
+            };
+          }
+          return {
+            ok: true,
+            passkeys: [
+              {
+                itemId: "item-local-1",
+                credentialId: "Y3JlZC1sb2NhbC1wYXNza2V5LTAx",
+                rpId,
+                rpName: "Fixture Site",
+                userName: user,
+                title: "Fixture Passkey",
+              },
+            ],
+          };
+        }
+
+        if (msg.type === "PASSKEY_CREATE") {
+          const rpId = String(msg.rpId ?? "");
+          if (!isRpValid(rpId)) {
+            return {
+              ok: false,
+              code: "RP_ID_MISMATCH",
+              error: "Origin is not valid for the requested Passkey RP ID.",
+            };
+          }
+          return {
+            ok: true,
+            created: {
+              credentialIdB64Url: "Y3JlZC1jcmVhdGVkLTAwMDE",
+              clientDataJsonB64Url: btoa(
+                JSON.stringify({
+                  type: "webauthn.create",
+                  challenge: msg.challengeB64Url,
+                  origin: callerOrigin,
+                  crossOrigin: false,
+                }),
+              )
+                .replace(/\+/g, "-")
+                .replace(/\//g, "_")
+                .replace(/=+$/, ""),
+              attestationObjectB64Url: "o2NmbXRkbm9uZWdhdHRTdG10oA",
+              publicKeySpkiB64Url: "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE",
+              coseAlgorithm: -7,
+            },
+          };
+        }
+
+        if (msg.type === "PASSKEY_GET") {
+          const rpId = String(msg.rpId ?? "");
+          if (!isRpValid(rpId)) {
+            return {
+              ok: false,
+              code: "RP_ID_MISMATCH",
+              error: "Origin is not valid for the requested Passkey RP ID.",
+            };
+          }
+          return {
+            ok: true,
+            assertion: {
+              credentialIdB64Url: String(msg.credentialId ?? ""),
+              clientDataJsonB64Url: btoa(
+                JSON.stringify({
+                  type: "webauthn.get",
+                  challenge: msg.challengeB64Url,
+                  origin: callerOrigin,
+                  crossOrigin: false,
+                }),
+              )
+                .replace(/\+/g, "-")
+                .replace(/\//g, "_")
+                .replace(/=+$/, ""),
+              authenticatorDataB64Url: "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+              signatureB64Url: "MEQCID1234567890abcdef",
+              userHandleB64Url: "dXNlci1oYW5kbGUtYWxpY2UtMTIz",
+            },
+          };
+        }
+
         return { ok: false, code: "INVALID_REQUEST", error: "Unsupported" };
       };
 
@@ -202,6 +308,11 @@ async function installRuntimeBridge(page: Page, origin: string): Promise<void> {
 
 async function injectContentScript(target: Page | Frame): Promise<void> {
   await target.addScriptTag({ content: contentScriptBundle });
+}
+
+async function injectPasskeyScripts(page: Page): Promise<void> {
+  await page.addScriptTag({ content: webauthnHookBundle });
+  await page.addScriptTag({ content: contentScriptBundle });
 }
 
 test.describe("Passwowld Extension Content Script E2E", () => {
@@ -342,5 +453,114 @@ test.describe("Passwowld Extension Content Script E2E", () => {
     await expect(page.locator('[data-passwowld-ui="autofill-popover"]')).toHaveCount(
       0,
     );
+  });
+
+  test("6. Passkey create: Closed Shadow DOM confirmation resolves PublicKeyCredential", async ({
+    page,
+  }) => {
+    await installRuntimeBridge(page, baseUrl);
+    await page.goto(`${baseUrl}/passkey-login.html`);
+    await injectPasskeyScripts(page);
+
+    await page.locator("#create-passkey-btn").click();
+
+    const promptHost = page.locator('[data-passwowld-ui="passkey-prompt"]');
+    await expect(promptHost).toBeVisible();
+
+    // Closed Shadow DOM MUST be opaque to page JavaScript.
+    const isShadowNull = await page.evaluate(() => {
+      const el = document.querySelector('[data-passwowld-ui="passkey-prompt"]');
+      return el !== null && el.shadowRoot === null;
+    });
+    expect(isShadowNull).toBe(true);
+
+    // Approve via Enter (focus defaults to the primary "Use Passwowld" button).
+    await page.keyboard.press("Enter");
+    await expect(promptHost).toHaveCount(0);
+
+    await page.evaluate(
+      () =>
+        (window as unknown as { __passkeyCreatePromise: Promise<unknown> })
+          .__passkeyCreatePromise,
+    );
+    const result = await page.evaluate(
+      () =>
+        (window as unknown as { __passkeyCreateResult: Record<string, unknown> })
+          .__passkeyCreateResult,
+    );
+    expect(result).toEqual({
+      id: "Y3JlZC1jcmVhdGVkLTAwMDE",
+      type: "public-key",
+      rawIdIsArrayBuffer: true,
+      rawIdByteLength: 17,
+      clientDataIsArrayBuffer: true,
+      clientDataByteLength: expect.any(Number),
+      attestationIsArrayBuffer: true,
+      attestationByteLength: expect.any(Number),
+      publicKeyIsArrayBuffer: true,
+      publicKeyAlgorithm: -7,
+      hasPrivateKeyLeak: false,
+    });
+  });
+
+  test("7. Passkey get: Closed Shadow DOM picker resolves valid assertion & rejects spoofed RP ID", async ({
+    page,
+  }) => {
+    await installRuntimeBridge(page, baseUrl);
+    await page.goto(`${baseUrl}/passkey-login.html`);
+    await injectPasskeyScripts(page);
+
+    await page.locator("#get-passkey-btn").click();
+
+    const promptHost = page.locator('[data-passwowld-ui="passkey-prompt"]');
+    await expect(promptHost).toBeVisible();
+
+    const isShadowNull = await page.evaluate(() => {
+      const el = document.querySelector('[data-passwowld-ui="passkey-prompt"]');
+      return el !== null && el.shadowRoot === null;
+    });
+    expect(isShadowNull).toBe(true);
+
+    // Approve selected passkey with Enter.
+    await page.keyboard.press("Enter");
+    await expect(promptHost).toHaveCount(0);
+
+    await page.evaluate(
+      () =>
+        (window as unknown as { __passkeyGetPromise: Promise<unknown> })
+          .__passkeyGetPromise,
+    );
+    const result = await page.evaluate(
+      () =>
+        (window as unknown as { __passkeyGetResult: Record<string, unknown> })
+          .__passkeyGetResult,
+    );
+    expect(result).toEqual({
+      id: "Y3JlZC1sb2NhbC1wYXNza2V5LTAx",
+      type: "public-key",
+      rawIdIsArrayBuffer: true,
+      clientDataIsArrayBuffer: true,
+      authDataIsArrayBuffer: true,
+      signatureIsArrayBuffer: true,
+      userHandleIsArrayBuffer: true,
+      rawIdByteLength: 21,
+      signatureByteLength: expect.any(Number),
+      hasPrivateKeyLeak: false,
+    });
+
+    // Cross-origin RP ID spoofing MUST be rejected with NotAllowedError without showing a prompt.
+    await page.locator("#spoof-rp-btn").click();
+    await page.evaluate(
+      () =>
+        (window as unknown as { __passkeyGetPromise: Promise<unknown> })
+          .__passkeyGetPromise,
+    );
+    await expect(promptHost).toHaveCount(0);
+    const err = await page.evaluate(
+      () =>
+        (window as unknown as { __passkeyError: { name: string; message: string } })
+          .__passkeyError,
+    );
+    expect(err?.name).toBe("NotAllowedError");
   });
 });

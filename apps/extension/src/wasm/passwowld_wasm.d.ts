@@ -50,6 +50,21 @@ export function export_vault_data(
   password?: string | null,
 ): Uint8Array;
 
+export function create_passkey(request_json: string): string;
+
+export function sign_passkey_assertion(
+  passkey_json: string,
+  request_json: string,
+): string;
+
+export function verify_passkey_assertion(
+  public_key_or_attestation_b64url: string,
+  rp_id: string,
+  challenge_b64url: string,
+  origin: string,
+  assertion_json: string,
+): void;
+
 export class PasswowldClient {
   constructor();
 

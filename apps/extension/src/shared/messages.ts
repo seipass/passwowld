@@ -11,6 +11,7 @@
  */
 import type {
   GeneratedSecretResult,
+  PasskeyAlgorithm,
   PasswordOptions,
   SyncStatus,
 } from "./types";
@@ -48,6 +49,37 @@ export interface SaveCandidateResult {
   action: "save" | "update" | "unchanged";
   existingItemId?: string;
   existingTitle?: string;
+}
+
+/**
+ * Sanitized Passkey summary returned to content scripts for RP matching.
+ * NEVER contains `private_key_pkcs8` or any key material.
+ */
+export interface PasskeySummary {
+  itemId: string;
+  credentialId: string;
+  rpId: string;
+  rpName: string;
+  userName: string;
+  title: string;
+}
+
+/** Public-only WebAuthn creation response returned to content scripts. */
+export interface PasskeyCreatePublicResponse {
+  credentialIdB64Url: string;
+  clientDataJsonB64Url: string;
+  attestationObjectB64Url: string;
+  publicKeySpkiB64Url: string;
+  coseAlgorithm: number;
+}
+
+/** Public-only WebAuthn assertion response returned to content scripts. */
+export interface PasskeyGetPublicResponse {
+  credentialIdB64Url: string;
+  clientDataJsonB64Url: string;
+  authenticatorDataB64Url: string;
+  signatureB64Url: string;
+  userHandleB64Url: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -88,11 +120,38 @@ export type ContentMessage =
       title?: string;
       existingItemId?: string;
       origin?: string;
+    }
+  | {
+      type: "PASSKEY_LIST_FOR_RP";
+      rpId: string;
+      allowCredentialIds?: string[];
+      origin?: string;
+    }
+  | {
+      type: "PASSKEY_CREATE";
+      rpId: string;
+      rpName?: string;
+      userHandleB64Url: string;
+      userName?: string;
+      challengeB64Url: string;
+      algorithm?: PasskeyAlgorithm;
+      userVerified?: boolean;
+      origin?: string;
+    }
+  | {
+      type: "PASSKEY_GET";
+      itemId: string;
+      credentialId: string;
+      rpId: string;
+      challengeB64Url: string;
+      userVerified?: boolean;
+      origin?: string;
     };
 
 export type MessageErrorCode =
   | "VAULT_LOCKED"
   | "ORIGIN_MISMATCH"
+  | "RP_ID_MISMATCH"
   | "INVALID_ORIGIN"
   | "INVALID_REQUEST"
   | "NOT_FOUND"
@@ -133,6 +192,18 @@ export type ContentResponse =
   | {
       ok: true;
       savedItemId: string;
+    }
+  | {
+      ok: true;
+      passkeys: PasskeySummary[];
+    }
+  | {
+      ok: true;
+      created: PasskeyCreatePublicResponse;
+    }
+  | {
+      ok: true;
+      assertion: PasskeyGetPublicResponse;
     }
   | ErrorResponse;
 

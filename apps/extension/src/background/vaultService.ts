@@ -15,6 +15,9 @@ import type {
   FillCredential,
   OriginMatchSummary,
   PaletteSearchSummary,
+  PasskeyCreatePublicResponse,
+  PasskeyGetPublicResponse,
+  PasskeySummary,
   SaveCandidateResult,
 } from "../shared/messages";
 import type {
@@ -24,12 +27,14 @@ import type {
   GeneratedSecretResult,
   ItemData,
   LoginItemKind,
+  PasskeyAlgorithm,
   PasswordOptions,
   QuickPinEnvelope,
   SyncStatus,
   VaultMetadata,
 } from "../shared/types";
 import {
+  createPasskey as wasmCreatePasskey,
   decryptItem,
   decryptVault,
   generatePassword as wasmGeneratePassword,
@@ -38,6 +43,7 @@ import {
   matchItemsForUri as wasmMatchItemsForUri,
   nowRfc3339,
   searchItems as wasmSearchItems,
+  signPasskeyAssertion as wasmSignPasskeyAssertion,
 } from "../wasm";
 import { ExtensionApiClient } from "./api";
 import {
@@ -53,7 +59,11 @@ import {
   saveCache,
   saveQuickPin,
 } from "./db";
-import type { VaultBackend } from "./protocol";
+import {
+  isOriginValidForRpId,
+  normalizeRpId,
+  type VaultBackend,
+} from "./protocol";
 
 const DEFAULT_AUTO_LOCK_MS = 15 * 60 * 1000;
 
@@ -690,9 +700,260 @@ export class VaultService implements VaultBackend {
     return savedEnv.id;
   }
 
+  async listPasskeysForRp(
+    rpId: string,
+    origin: string,
+    allowCredentialIds?: string[],
+  ): Promise<PasskeySummary[]> {
+    if (!this.isUnlocked()) return [];
+    const normRpId = normalizeRpId(rpId);
+    if (!isOriginValidForRpId(origin, normRpId)) return [];
+
+    const allowSet =
+      allowCredentialIds && allowCredentialIds.length > 0
+        ? new Set(allowCredentialIds.map(canonicalizeB64Url))
+        : null;
+
+    const results: PasskeySummary[] = [];
+    for (const item of this.decryptedItems.values()) {
+      if (item.kind.type !== "login" || !Array.isArray(item.kind.passkeys)) {
+        continue;
+      }
+      for (const pk of item.kind.passkeys) {
+        if (normalizeRpId(pk.rp_id) !== normRpId) continue;
+        if (allowSet && !allowSet.has(canonicalizeB64Url(pk.credential_id))) {
+          continue;
+        }
+        results.push({
+          itemId: item.id,
+          credentialId: pk.credential_id,
+          rpId: normalizeRpId(pk.rp_id),
+          rpName: pk.rp_name ?? "",
+          userName: pk.user_name || item.kind.username || item.kind.email || "",
+          title: item.title,
+        });
+      }
+    }
+    return results;
+  }
+
+  async createPasskey(params: {
+    origin: string;
+    rpId: string;
+    rpName?: string;
+    userHandleB64Url: string;
+    userName?: string;
+    challengeB64Url: string;
+    algorithm?: PasskeyAlgorithm;
+    userVerified?: boolean;
+  }): Promise<PasskeyCreatePublicResponse> {
+    if (!this.isUnlocked() || !this.client) {
+      throw new Error("Vault is locked.");
+    }
+    const normRpId = normalizeRpId(params.rpId);
+    if (!isOriginValidForRpId(params.origin, normRpId)) {
+      throw new Error("Origin is not valid for the requested Passkey RP ID.");
+    }
+    if (!this.api?.hasTokens) {
+      throw new Error("Vault must be unlocked and online to create passkeys.");
+    }
+
+    const result = await wasmCreatePasskey({
+      rp_id: normRpId,
+      rp_name: params.rpName ?? null,
+      user_handle_b64url: params.userHandleB64Url,
+      user_name: params.userName ?? null,
+      challenge_b64url: params.challengeB64Url,
+      origin: params.origin,
+      algorithm: params.algorithm ?? "ES256",
+      user_verified: params.userVerified ?? true,
+    });
+
+    const now = nowRfc3339();
+    const logins = this.listActiveLoginItems();
+    const matched = await wasmMatchItemsForUri(logins, params.origin);
+    const existingItem = matched.find((item) => item.kind.type === "login");
+
+    if (existingItem && existingItem.kind.type === "login") {
+      const existingEnv = this.itemEnvelopes.get(existingItem.id);
+      const parentVault = existingEnv
+        ? this.vaultEnvelopes.get(existingEnv.vault_id)
+        : undefined;
+      if (!existingEnv || !parentVault) {
+        throw new Error("Parent vault envelope is missing.");
+      }
+      const updated: ItemData = {
+        ...existingItem,
+        kind: {
+          ...existingItem.kind,
+          passkeys: [...(existingItem.kind.passkeys ?? []), result.passkey],
+        },
+      };
+      const body = JSON.parse(
+        this.client.update_login_item(
+          JSON.stringify(updated),
+          parentVault.wrapped_vault_key_b64,
+          existingEnv.revision,
+          now,
+        ),
+      ) as Record<string, unknown>;
+      const savedEnv = await this.api.updateItem(
+        existingEnv.vault_id,
+        existingEnv.id,
+        body,
+      );
+      this.applyDelta([], [savedEnv]);
+      this.rebuildDecryptedView();
+    } else {
+      const firstVault = Array.from(this.vaultEnvelopes.values()).find(
+        (v) => v.deleted_at === null,
+      );
+      if (!firstVault) {
+        throw new Error("No vault available.");
+      }
+      const itemPayload: ItemData = {
+        schema_version: 1,
+        id: "00000000-0000-0000-0000-000000000000",
+        vault_id: firstVault.id,
+        title: params.rpName?.trim() || normRpId,
+        favorite: false,
+        tags: [],
+        notes: null,
+        custom_fields: [],
+        kind: {
+          type: "login",
+          username: params.userName ?? "",
+          email: null,
+          password: null,
+          urls: [{ uri: params.origin, match_mode: "base_domain" }],
+          totp: null,
+          passkeys: [result.passkey],
+        },
+        password_history: [],
+        attachments: [],
+        created_at: now,
+        updated_at: now,
+      };
+      const body = JSON.parse(
+        this.client.create_item(
+          JSON.stringify(itemPayload),
+          firstVault.wrapped_vault_key_b64,
+          now,
+        ),
+      ) as Record<string, unknown>;
+      const savedEnv = await this.api.createItem(firstVault.id, body);
+      this.applyDelta([], [savedEnv]);
+      this.rebuildDecryptedView();
+    }
+
+    // NEVER return `result.passkey` or `private_key_pkcs8`!
+    return {
+      credentialIdB64Url: result.credential_id_b64url,
+      clientDataJsonB64Url: result.client_data_json_b64url,
+      attestationObjectB64Url: result.attestation_object_b64url,
+      publicKeySpkiB64Url: result.public_key_spki_b64url,
+      coseAlgorithm: result.cose_algorithm,
+    };
+  }
+
+  async getPasskeyAssertion(params: {
+    origin: string;
+    itemId: string;
+    credentialId: string;
+    rpId: string;
+    challengeB64Url: string;
+    userVerified?: boolean;
+  }): Promise<PasskeyGetPublicResponse> {
+    if (!this.isUnlocked() || !this.client) {
+      throw new Error("Vault is locked.");
+    }
+    const normRpId = normalizeRpId(params.rpId);
+    if (!isOriginValidForRpId(params.origin, normRpId)) {
+      throw new Error("Origin is not valid for the requested Passkey RP ID.");
+    }
+
+    const item = this.decryptedItems.get(params.itemId);
+    if (!item || item.kind.type !== "login") {
+      throw new Error("Passkey item not found.");
+    }
+
+    const targetId = canonicalizeB64Url(params.credentialId);
+    const pkIndex = (item.kind.passkeys ?? []).findIndex(
+      (pk) =>
+        canonicalizeB64Url(pk.credential_id) === targetId &&
+        normalizeRpId(pk.rp_id) === normRpId,
+    );
+    if (pkIndex < 0) {
+      throw new Error("Passkey credential not found for this RP ID.");
+    }
+    const targetPasskey = item.kind.passkeys[pkIndex]!;
+
+    const assertion = await wasmSignPasskeyAssertion(
+      { ...targetPasskey },
+      {
+        rp_id: normRpId,
+        challenge_b64url: params.challengeB64Url,
+        origin: params.origin,
+        user_verified: params.userVerified ?? true,
+      },
+    );
+
+    const updatedPasskeys = item.kind.passkeys.map((pk, idx) =>
+      idx === pkIndex ? { ...pk, sign_count: assertion.new_sign_count } : pk,
+    );
+    const updatedItem: ItemData = {
+      ...item,
+      kind: {
+        ...item.kind,
+        passkeys: updatedPasskeys,
+      },
+    };
+    this.decryptedItems.set(item.id, updatedItem);
+
+    if (this.api?.hasTokens) {
+      const existingEnv = this.itemEnvelopes.get(item.id);
+      const parentVault = existingEnv
+        ? this.vaultEnvelopes.get(existingEnv.vault_id)
+        : undefined;
+      if (existingEnv && parentVault) {
+        try {
+          const body = JSON.parse(
+            this.client.update_login_item(
+              JSON.stringify(updatedItem),
+              parentVault.wrapped_vault_key_b64,
+              existingEnv.revision,
+              nowRfc3339(),
+            ),
+          ) as Record<string, unknown>;
+          const savedEnv = await this.api.updateItem(
+            existingEnv.vault_id,
+            existingEnv.id,
+            body,
+          );
+          this.applyDelta([], [savedEnv]);
+          this.rebuildDecryptedView();
+        } catch {
+          // Keep the incremented in-memory sign_count even if background sync fails.
+        }
+      }
+    }
+
+    return {
+      credentialIdB64Url: assertion.credential_id_b64url,
+      clientDataJsonB64Url: assertion.client_data_json_b64url,
+      authenticatorDataB64Url: assertion.authenticator_data_b64url,
+      signatureB64Url: assertion.signature_b64url,
+      userHandleB64Url: assertion.user_handle_b64url,
+    };
+  }
+
   generatePassword(options: PasswordOptions): Promise<GeneratedSecretResult> {
     return wasmGeneratePassword(options);
   }
+}
+
+function canonicalizeB64Url(value: string): string {
+  return value.trim().replace(/=+$/, "");
 }
 
 function safeHost(rawUrl: string): string {
