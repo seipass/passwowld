@@ -419,7 +419,8 @@ export type ImportFormatId =
   | "passwowld_json"
   | "browser_csv"
   | "onepassword_1pux"
-  | "bitwarden_json";
+  | "bitwarden_json"
+  | "proton_pass_json";
 
 export type ExportFormatId =
   | "passwowld_encrypted"

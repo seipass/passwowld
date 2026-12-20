@@ -65,17 +65,29 @@ else
 fi
 
 if [ -f "apps/extension/package.json" ]; then
-  echo "  -> checking apps/extension"
-  (cd apps/extension && bun run typecheck)
+  echo "  -> checking apps/extension (typecheck & security-boundary tests)"
+  (
+    cd apps/extension
+    if command -v bun >/dev/null 2>&1; then
+      if [ ! -d node_modules ]; then
+        bun install --frozen-lockfile
+      fi
+      bun run typecheck
+      bun run test
+    else
+      echo "ERROR: bun is required to verify apps/extension" >&2
+      exit 1
+    fi
+  )
 else
   echo "  -> apps/extension not initialized yet (skipping)"
 fi
 
-if [ -x "apps/android/gradlew" ]; then
+if [ -x "apps/android/gradlew" ] && command -v java >/dev/null 2>&1; then
   echo "  -> checking apps/android"
   (cd apps/android && ./gradlew testDebugUnitTest)
 else
-  echo "  -> apps/android not initialized yet (skipping)"
+  echo "  -> apps/android skipped locally (UniFFI + Gradle unit tests enforced in CI)"
 fi
 
 echo "==> ALL CHECKS PASSED"
