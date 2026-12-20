@@ -8,7 +8,7 @@
 use std::collections::HashMap;
 use std::sync::{Mutex, MutexGuard};
 
-use passwowld_core_crypto::{Argon2Params, OpaqueServerSetup, ServerLoginState};
+use passwowld_core_crypto::{Argon2Params, OpaqueServerSetup, ServerLoginState, SymmetricKey};
 use rand_core::{OsRng, RngCore};
 use sqlx::PgPool;
 use time::OffsetDateTime;
@@ -17,9 +17,25 @@ use uuid::Uuid;
 
 use crate::error::ApiError;
 use crate::rate_limit::RateLimiter;
+use crate::totp::TotpSecret;
 
 /// Default `/v1/auth/*` budget per IP and per email, per minute.
 pub(crate) const DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE: u32 = 60;
+
+/// Maximum number of live entries retained in each in-memory pending map
+/// after pruning expired entries. Exceeding this cap returns `429 rate_limited`.
+pub(crate) const MAX_PENDING_ENTRIES: usize = 10_000;
+
+/// Guards an in-memory pending handshake map against unbounded growth.
+pub(crate) fn ensure_pending_capacity<K, V>(
+    map: &HashMap<K, V>,
+    max_entries: usize,
+) -> Result<(), ApiError> {
+    if map.len() >= max_entries {
+        return Err(ApiError::rate_limited());
+    }
+    Ok(())
+}
 
 /// Locks a mutex, recovering the guard if a previous holder panicked.
 /// Production code must not panic on a poisoned lock.
@@ -50,6 +66,39 @@ pub(crate) struct PendingLogin {
     pub expires_at: OffsetDateTime,
 }
 
+/// Pending TOTP 2FA enrollment between `totp/setup` and `totp/confirm` (10-minute TTL).
+pub(crate) struct Pending2faSetup {
+    pub account_id: Uuid,
+    pub secret: TotpSecret,
+    pub attempts: u8,
+    pub expires_at: OffsetDateTime,
+}
+
+/// Pending login 2FA challenge between `login/finish` and `login/2fa` (5-minute TTL,
+/// max 5 failed attempts). Stores only already-encrypted wrapped keys.
+pub(crate) struct Pending2faChallenge {
+    pub account_id: Uuid,
+    pub device_name: String,
+    pub wrapped_account_key: Vec<u8>,
+    pub account_key_version: i32,
+    pub wrapped_identity_priv: Vec<u8>,
+    pub identity_x25519_pub: Vec<u8>,
+    pub identity_ed25519_pub: Vec<u8>,
+    pub attempts: u8,
+    pub expires_at: OffsetDateTime,
+}
+
+/// Pending zero-knowledge master password change between `prepare` and `finish`
+/// (10-minute TTL, bound to the initiating account).
+pub(crate) struct PendingPasswordChange {
+    pub account_id: Uuid,
+    pub email_normalized: String,
+    pub new_account_salt: [u8; 16],
+    pub new_argon2: Argon2Params,
+    pub current_server_login: Option<ServerLoginState>,
+    pub expires_at: OffsetDateTime,
+}
+
 /// One committed change, addressed to the accounts allowed to see it.
 #[derive(Debug, Clone)]
 pub(crate) struct SyncEvent {
@@ -74,11 +123,18 @@ pub struct AppState {
     /// `/v1/auth/*` fixed-window budget per IP and per email, per minute.
     /// `0` disables rate limiting.
     pub auth_rate_limit_per_minute: u32,
+    /// Optional explicit CORS allowed origins. Empty falls back to permissive
+    /// CORS with a warning (local dev only).
+    pub cors_allowed_origins: Vec<String>,
 
     pub(crate) jwt_secret: Vec<u8>,
     pub(crate) opaque_setup: OpaqueServerSetup,
+    pub(crate) kms_key: SymmetricKey,
     pub(crate) pending_registrations: Mutex<HashMap<Uuid, PendingRegistration>>,
     pub(crate) pending_logins: Mutex<HashMap<Uuid, PendingLogin>>,
+    pub(crate) pending_2fa_setups: Mutex<HashMap<Uuid, Pending2faSetup>>,
+    pub(crate) pending_2fa_challenges: Mutex<HashMap<Uuid, Pending2faChallenge>>,
+    pub(crate) pending_password_changes: Mutex<HashMap<Uuid, PendingPasswordChange>>,
     pub(crate) rate_limiter: RateLimiter,
     /// Broadcast of committed sync notifications for SSE. Carries the
     /// `sync_seq` and the account ids allowed to see it (vault members)
@@ -95,16 +151,39 @@ impl AppState {
         jwt_secret: Vec<u8>,
         opaque_setup: OpaqueServerSetup,
     ) -> Self {
+        Self::with_kms_key(
+            db,
+            registration_enabled,
+            jwt_secret,
+            opaque_setup,
+            SymmetricKey::generate(),
+        )
+    }
+
+    /// Production constructor accepting an explicit server KMS key (used to
+    /// encrypt `accounts.totp_2fa_secret_enc` only).
+    pub fn with_kms_key(
+        db: Option<PgPool>,
+        registration_enabled: bool,
+        jwt_secret: Vec<u8>,
+        opaque_setup: OpaqueServerSetup,
+        kms_key: SymmetricKey,
+    ) -> Self {
         let (sync_events, _) = broadcast::channel(256);
         Self {
             db,
             registration_enabled,
             argon2_params: Argon2Params::default(),
             auth_rate_limit_per_minute: DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE,
+            cors_allowed_origins: Vec::new(),
             jwt_secret,
             opaque_setup,
+            kms_key,
             pending_registrations: Mutex::new(HashMap::new()),
             pending_logins: Mutex::new(HashMap::new()),
+            pending_2fa_setups: Mutex::new(HashMap::new()),
+            pending_2fa_challenges: Mutex::new(HashMap::new()),
+            pending_password_changes: Mutex::new(HashMap::new()),
             rate_limiter: RateLimiter::new(),
             sync_events,
         }
@@ -148,5 +227,25 @@ impl AppState {
     pub(crate) fn prune_pending(&self, now: OffsetDateTime) {
         lock(&self.pending_registrations).retain(|_, p| p.expires_at > now);
         lock(&self.pending_logins).retain(|_, p| p.expires_at > now);
+        lock(&self.pending_2fa_setups).retain(|_, p| p.expires_at > now);
+        lock(&self.pending_2fa_challenges).retain(|_, p| p.expires_at > now);
+        lock(&self.pending_password_changes).retain(|_, p| p.expires_at > now);
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn ensure_pending_capacity_rejects_at_cap() {
+        let mut map: HashMap<u32, u32> = HashMap::new();
+        map.insert(1, 10);
+        map.insert(2, 20);
+        assert!(ensure_pending_capacity(&map, 3).is_ok());
+        let err = ensure_pending_capacity(&map, 2).unwrap_err();
+        assert_eq!(err.code(), "rate_limited");
+        assert_eq!(err.status(), axum::http::StatusCode::TOO_MANY_REQUESTS);
     }
 }

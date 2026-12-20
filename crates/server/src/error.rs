@@ -67,6 +67,14 @@ impl ApiError {
         )
     }
 
+    pub fn invalid_2fa_code() -> Self {
+        Self::new(
+            StatusCode::UNAUTHORIZED,
+            error_codes::INVALID_2FA_CODE,
+            "invalid or expired two-factor code",
+        )
+    }
+
     pub fn invalid_refresh_token() -> Self {
         Self::new(
             StatusCode::UNAUTHORIZED,

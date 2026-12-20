@@ -24,10 +24,11 @@ use passwowld_core_crypto::{
     server_register_start,
 };
 use passwowld_core_sync::{
-    Argon2ParamsDto, LoginFinishRequest, LoginFinishResponse, LoginPrepareRequest,
-    LoginPrepareResponse, LoginStartRequest, LoginStartResponse, LogoutRequest, RefreshRequest,
-    RefreshResponse, RegisterFinishRequest, RegisterFinishResponse, RegisterPrepareRequest,
-    RegisterPrepareResponse, RegisterStartRequest, RegisterStartResponse,
+    Argon2ParamsDto, AuthenticatedLoginResponse, Login2faRequest, LoginFinishRequest,
+    LoginFinishResponse, LoginPrepareRequest, LoginPrepareResponse, LoginStartRequest,
+    LoginStartResponse, LogoutRequest, RefreshRequest, RefreshResponse, RegisterFinishRequest,
+    RegisterFinishResponse, RegisterPrepareRequest, RegisterPrepareResponse, RegisterStartRequest,
+    RegisterStartResponse,
 };
 use rand_core::{OsRng, RngCore};
 use sha2::{Digest, Sha256};
@@ -40,14 +41,20 @@ use crate::error::{
     decode_b64_exact, encode_b64, is_unique_violation, validate_email, validate_key_version,
 };
 use crate::jwt;
-use crate::state::{AppState, PendingLogin, PendingRegistration, lock};
+use crate::state::{
+    AppState, MAX_PENDING_ENTRIES, Pending2faChallenge, PendingLogin, PendingRegistration,
+    ensure_pending_capacity, lock,
+};
+use crate::totp::{ct_eq, decrypt_totp_secret, hash_recovery_code, verify_totp_code};
 
 const REGISTER_TTL: Duration = Duration::minutes(10);
 const LOGIN_TTL: Duration = Duration::minutes(5);
+const TWO_FA_CHALLENGE_TTL: Duration = Duration::minutes(5);
+pub(crate) const MAX_2FA_ATTEMPTS: u8 = 5;
 const REFRESH_TOKEN_TTL: Duration = Duration::days(30);
 const FAKE_SALT_DOMAIN: &[u8] = b"passwowld:v1:fake-account-salt";
 
-fn argon2_dto(params: Argon2Params) -> Argon2ParamsDto {
+pub(crate) fn argon2_dto(params: Argon2Params) -> Argon2ParamsDto {
     Argon2ParamsDto {
         memory_kib: params.memory_kib,
         iterations: params.iterations,
@@ -190,17 +197,21 @@ pub(crate) async fn register_prepare(
     let account_id = Uuid::now_v7();
     let mut account_salt = [0u8; 16];
     OsRng.fill_bytes(&mut account_salt);
-    lock(&state.pending_registrations).insert(
-        registration_id,
-        PendingRegistration {
-            email_normalized: email,
-            account_id,
-            account_salt,
-            argon2: state.argon2_params,
-            started: false,
-            expires_at: now + REGISTER_TTL,
-        },
-    );
+    {
+        let mut pending = lock(&state.pending_registrations);
+        ensure_pending_capacity(&pending, MAX_PENDING_ENTRIES)?;
+        pending.insert(
+            registration_id,
+            PendingRegistration {
+                email_normalized: email,
+                account_id,
+                account_salt,
+                argon2: state.argon2_params,
+                started: false,
+                expires_at: now + REGISTER_TTL,
+            },
+        );
+    }
     Ok(Json(RegisterPrepareResponse {
         registration_id,
         account_id,
@@ -466,14 +477,18 @@ pub(crate) async fn login_start(
     let now = OffsetDateTime::now_utc();
     state.prune_pending(now);
     let login_id = Uuid::now_v7();
-    lock(&state.pending_logins).insert(
-        login_id,
-        PendingLogin {
-            account_id,
-            server_state,
-            expires_at: now + LOGIN_TTL,
-        },
-    );
+    {
+        let mut pending = lock(&state.pending_logins);
+        ensure_pending_capacity(&pending, MAX_PENDING_ENTRIES)?;
+        pending.insert(
+            login_id,
+            PendingLogin {
+                account_id,
+                server_state,
+                expires_at: now + LOGIN_TTL,
+            },
+        );
+    }
     Ok(Json(LoginStartResponse {
         login_id,
         credential_response_b64: encode_b64(&credential_response),
@@ -487,6 +502,7 @@ struct AccountBundleRow {
     wrapped_identity_priv: Vec<u8>,
     identity_x25519_pub: Vec<u8>,
     identity_ed25519_pub: Vec<u8>,
+    totp_2fa_enabled: bool,
 }
 
 struct IssuedSession {
@@ -576,7 +592,7 @@ pub(crate) async fn login_finish(
 
     let bundle: Option<AccountBundleRow> = sqlx::query_as(
         "SELECT wrapped_account_key, account_key_version, wrapped_identity_priv,
-                identity_x25519_pub, identity_ed25519_pub
+                identity_x25519_pub, identity_ed25519_pub, totp_2fa_enabled
          FROM accounts WHERE id = $1",
     )
     .bind(account_id)
@@ -584,21 +600,221 @@ pub(crate) async fn login_finish(
     .await?;
     let bundle = bundle.ok_or_else(ApiError::invalid_credentials)?;
 
+    if bundle.totp_2fa_enabled {
+        state.prune_pending(now);
+        let challenge_id = Uuid::now_v7();
+        {
+            let mut challenges = lock(&state.pending_2fa_challenges);
+            ensure_pending_capacity(&challenges, MAX_PENDING_ENTRIES)?;
+            challenges.insert(
+                challenge_id,
+                Pending2faChallenge {
+                    account_id,
+                    device_name,
+                    wrapped_account_key: bundle.wrapped_account_key,
+                    account_key_version: bundle.account_key_version,
+                    wrapped_identity_priv: bundle.wrapped_identity_priv,
+                    identity_x25519_pub: bundle.identity_x25519_pub,
+                    identity_ed25519_pub: bundle.identity_ed25519_pub,
+                    attempts: 0,
+                    expires_at: now + TWO_FA_CHALLENGE_TTL,
+                },
+            );
+        }
+        return Ok(Json(LoginFinishResponse::Requires2fa {
+            challenge_id,
+            methods: vec!["totp".to_owned(), "recovery_code".to_owned()],
+        }));
+    }
+
     let issued = insert_session(pool, account_id, Uuid::now_v7(), &device_name, now).await?;
     let (access_token, access_expires_at) =
         jwt::issue_access_token(&state.jwt_secret, account_id, issued.session_id, now)?;
 
-    Ok(Json(LoginFinishResponse {
-        account_id,
+    Ok(Json(LoginFinishResponse::Authenticated(
+        AuthenticatedLoginResponse {
+            account_id,
+            access_token,
+            refresh_token: issued.refresh_token,
+            access_token_expires_at: access_expires_at,
+            refresh_token_expires_at: issued.refresh_expires_at,
+            wrapped_account_key_b64: encode_b64(&bundle.wrapped_account_key),
+            account_key_version: u32::try_from(bundle.account_key_version).unwrap_or_default(),
+            wrapped_identity_priv_b64: encode_b64(&bundle.wrapped_identity_priv),
+            identity_x25519_pub_b64: encode_b64(&bundle.identity_x25519_pub),
+            identity_ed25519_pub_b64: encode_b64(&bundle.identity_ed25519_pub),
+        },
+    )))
+}
+
+#[derive(sqlx::FromRow)]
+struct Account2faVerifyRow {
+    totp_2fa_enabled: bool,
+    totp_2fa_secret_enc: Option<Vec<u8>>,
+    totp_2fa_last_step: Option<i64>,
+}
+
+#[derive(sqlx::FromRow)]
+struct RecoveryCodeRow {
+    id: Uuid,
+    code_hash: Vec<u8>,
+}
+
+/// Verifies `code` as either a valid non-replayed TOTP code (atomically
+/// advancing `totp_2fa_last_step`) or a valid unused recovery code (atomically
+/// marking `used_at`). Returns `Ok(true)` on match, `Ok(false)` on mismatch.
+pub(crate) async fn verify_and_consume_2fa_code(
+    state: &AppState,
+    pool: &PgPool,
+    account_id: Uuid,
+    code: &str,
+    now: OffsetDateTime,
+) -> Result<bool, ApiError> {
+    let row: Option<Account2faVerifyRow> = sqlx::query_as(
+        "SELECT totp_2fa_enabled, totp_2fa_secret_enc, totp_2fa_last_step
+         FROM accounts WHERE id = $1",
+    )
+    .bind(account_id)
+    .fetch_optional(pool)
+    .await?;
+    let Some(row) = row.filter(|r| r.totp_2fa_enabled) else {
+        return Ok(false);
+    };
+
+    // 1. Try TOTP if secret is present.
+    if let Some(secret_enc) = row.totp_2fa_secret_enc.as_deref() {
+        let secret = decrypt_totp_secret(&state.kms_key, account_id, secret_enc)?;
+        if let Some(matched_step) =
+            verify_totp_code(&secret, code, now.unix_timestamp(), row.totp_2fa_last_step)
+        {
+            let updated = sqlx::query(
+                "UPDATE accounts
+                 SET totp_2fa_last_step = $2, updated_at = $3
+                 WHERE id = $1 AND (totp_2fa_last_step IS NULL OR totp_2fa_last_step < $2)",
+            )
+            .bind(account_id)
+            .bind(matched_step)
+            .bind(now)
+            .execute(pool)
+            .await?;
+            if updated.rows_affected() == 1 {
+                return Ok(true);
+            }
+            // Concurrent replay of the same step.
+            return Ok(false);
+        }
+    }
+
+    // 2. Fallback: single-use recovery code (constant-time scan over all unused rows).
+    let candidate_hash = hash_recovery_code(account_id, code);
+    let unused_codes: Vec<RecoveryCodeRow> = sqlx::query_as(
+        "SELECT id, code_hash FROM account_recovery_codes
+         WHERE account_id = $1 AND used_at IS NULL",
+    )
+    .bind(account_id)
+    .fetch_all(pool)
+    .await?;
+
+    let mut matched_id: Option<Uuid> = None;
+    for rc in unused_codes {
+        if ct_eq(&rc.code_hash, &candidate_hash) {
+            matched_id = Some(rc.id);
+        }
+    }
+    if let Some(code_id) = matched_id {
+        let updated = sqlx::query(
+            "UPDATE account_recovery_codes
+             SET used_at = $2
+             WHERE id = $1 AND used_at IS NULL",
+        )
+        .bind(code_id)
+        .bind(now)
+        .execute(pool)
+        .await?;
+        if updated.rows_affected() == 1 {
+            return Ok(true);
+        }
+    }
+    Ok(false)
+}
+
+pub(crate) async fn login_2fa(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<Login2faRequest>,
+) -> Result<Json<AuthenticatedLoginResponse>, ApiError> {
+    if req.code.trim().is_empty() || req.code.len() > 64 {
+        return Err(ApiError::invalid_2fa_code());
+    }
+    let pool = state.require_db()?;
+    let now = OffsetDateTime::now_utc();
+
+    // Reserve an attempt slot under the mutex so concurrent guesses cannot
+    // exceed MAX_2FA_ATTEMPTS.
+    let account_id = {
+        let mut challenges = lock(&state.pending_2fa_challenges);
+        let Some(entry) = challenges.get_mut(&req.challenge_id) else {
+            return Err(ApiError::invalid_2fa_code());
+        };
+        if entry.expires_at <= now || entry.attempts >= MAX_2FA_ATTEMPTS {
+            challenges.remove(&req.challenge_id);
+            return Err(ApiError::invalid_2fa_code());
+        }
+        entry.attempts += 1;
+        entry.account_id
+    };
+
+    if !state.rate_limiter.check(
+        &format!("2fa:{account_id}"),
+        state.auth_rate_limit_per_minute,
+    ) {
+        return Err(ApiError::rate_limited());
+    }
+
+    let ok = verify_and_consume_2fa_code(&state, pool, account_id, &req.code, now).await?;
+    if !ok {
+        let mut challenges = lock(&state.pending_2fa_challenges);
+        if challenges
+            .get(&req.challenge_id)
+            .is_some_and(|e| e.attempts >= MAX_2FA_ATTEMPTS)
+        {
+            challenges.remove(&req.challenge_id);
+        }
+        return Err(ApiError::invalid_2fa_code());
+    }
+
+    // Consume the challenge once on success; if a concurrent valid call won,
+    // fail closed.
+    let challenge = lock(&state.pending_2fa_challenges)
+        .remove(&req.challenge_id)
+        .filter(|e| e.expires_at > now)
+        .ok_or_else(ApiError::invalid_2fa_code)?;
+
+    let issued = insert_session(
+        pool,
+        challenge.account_id,
+        Uuid::now_v7(),
+        &challenge.device_name,
+        now,
+    )
+    .await?;
+    let (access_token, access_expires_at) = jwt::issue_access_token(
+        &state.jwt_secret,
+        challenge.account_id,
+        issued.session_id,
+        now,
+    )?;
+
+    Ok(Json(AuthenticatedLoginResponse {
+        account_id: challenge.account_id,
         access_token,
         refresh_token: issued.refresh_token,
         access_token_expires_at: access_expires_at,
         refresh_token_expires_at: issued.refresh_expires_at,
-        wrapped_account_key_b64: encode_b64(&bundle.wrapped_account_key),
-        account_key_version: u32::try_from(bundle.account_key_version).unwrap_or_default(),
-        wrapped_identity_priv_b64: encode_b64(&bundle.wrapped_identity_priv),
-        identity_x25519_pub_b64: encode_b64(&bundle.identity_x25519_pub),
-        identity_ed25519_pub_b64: encode_b64(&bundle.identity_ed25519_pub),
+        wrapped_account_key_b64: encode_b64(&challenge.wrapped_account_key),
+        account_key_version: u32::try_from(challenge.account_key_version).unwrap_or_default(),
+        wrapped_identity_priv_b64: encode_b64(&challenge.wrapped_identity_priv),
+        identity_x25519_pub_b64: encode_b64(&challenge.identity_x25519_pub),
+        identity_ed25519_pub_b64: encode_b64(&challenge.identity_ed25519_pub),
     }))
 }
 

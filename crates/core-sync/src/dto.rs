@@ -18,6 +18,8 @@ pub mod error_codes {
     pub const INVALID_REQUEST: &str = "invalid_request";
     /// OPAQUE login failed (also used for unknown accounts; no enumeration).
     pub const INVALID_CREDENTIALS: &str = "invalid_credentials";
+    /// TOTP or recovery code invalid/replayed, or 2FA challenge expired/exhausted.
+    pub const INVALID_2FA_CODE: &str = "invalid_2fa_code";
     /// Registration attempted while `REGISTRATION_ENABLED=false`.
     pub const REGISTRATION_DISABLED: &str = "registration_disabled";
     /// Registration attempted for an email that already has an account.
@@ -183,10 +185,11 @@ pub struct LoginFinishRequest {
     pub device_name: String,
 }
 
-/// `POST /v1/auth/login/finish` response: session tokens plus the wrapped
-/// key bundle the client needs to unlock locally.
+/// Authenticated session tokens plus the wrapped key bundle the client needs
+/// to unlock locally. Returned directly from `POST /v1/auth/login/finish`
+/// (when 2FA is disabled) and from `POST /v1/auth/login/2fa`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct LoginFinishResponse {
+pub struct AuthenticatedLoginResponse {
     pub account_id: Uuid,
     pub access_token: String,
     pub refresh_token: String,
@@ -199,6 +202,143 @@ pub struct LoginFinishResponse {
     pub wrapped_identity_priv_b64: String,
     pub identity_x25519_pub_b64: String,
     pub identity_ed25519_pub_b64: String,
+}
+
+/// `POST /v1/auth/login/finish` response: either immediately authenticated
+/// (`status = "authenticated"`) or challenged for 2FA (`status = "requires_2fa"`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "status", rename_all = "snake_case")]
+pub enum LoginFinishResponse {
+    Authenticated(AuthenticatedLoginResponse),
+    #[serde(rename = "requires_2fa")]
+    Requires2fa {
+        challenge_id: Uuid,
+        methods: Vec<String>,
+    },
+}
+
+/// `POST /v1/auth/login/2fa` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Login2faRequest {
+    pub challenge_id: Uuid,
+    pub code: String,
+}
+
+// ---------------------------------------------------------------------------
+// Account 2FA (TOTP + recovery codes)
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/auth/2fa/status` response (Bearer required).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TwoFactorStatusResponse {
+    pub totp_enabled: bool,
+    pub recovery_codes_remaining: usize,
+}
+
+/// `POST /v1/auth/2fa/totp/setup` response (Bearer required).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotpSetupResponse {
+    pub setup_id: Uuid,
+    pub secret_base32: String,
+    pub otpauth_uri: String,
+}
+
+/// `POST /v1/auth/2fa/totp/confirm` request (Bearer required).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotpConfirmRequest {
+    pub setup_id: Uuid,
+    pub totp_code: String,
+}
+
+/// `POST /v1/auth/2fa/totp/confirm` response (Bearer required).
+/// Recovery codes are shown once and never stored in plaintext.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotpConfirmResponse {
+    pub recovery_codes: Vec<String>,
+}
+
+/// `POST /v1/auth/2fa/totp/disable` request (Bearer required).
+/// Accepts either a valid TOTP code or a valid unused recovery code.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TotpDisableRequest {
+    pub code: String,
+}
+
+// ---------------------------------------------------------------------------
+// Master Password Change (zero-knowledge, Bearer required)
+// ---------------------------------------------------------------------------
+
+/// `POST /v1/auth/password/prepare` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordChangePrepareResponse {
+    pub password_change_id: Uuid,
+    pub account_id: Uuid,
+    pub current_account_salt_b64: String,
+    pub current_argon2: Argon2ParamsDto,
+    pub new_account_salt_b64: String,
+    pub new_argon2: Argon2ParamsDto,
+}
+
+/// `POST /v1/auth/password/start` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordChangeStartRequest {
+    pub password_change_id: Uuid,
+    pub current_credential_request_b64: String,
+    pub new_registration_request_b64: String,
+}
+
+/// `POST /v1/auth/password/start` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordChangeStartResponse {
+    pub current_credential_response_b64: String,
+    pub new_registration_response_b64: String,
+}
+
+/// `POST /v1/auth/password/finish` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordChangeFinishRequest {
+    pub password_change_id: Uuid,
+    pub current_credential_finalization_b64: String,
+    pub new_registration_upload_b64: String,
+    pub wrapped_account_key_b64: String,
+    pub account_key_version: u32,
+}
+
+/// `POST /v1/auth/password/finish` response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PasswordChangeFinishResponse {
+    pub account_key_version: u32,
+    pub revoked_sessions: usize,
+}
+
+// ---------------------------------------------------------------------------
+// Device / Session management
+// ---------------------------------------------------------------------------
+
+/// One active session belonging to the authenticated account.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionInfo {
+    pub id: Uuid,
+    pub device_name: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub created_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub last_used_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub expires_at: OffsetDateTime,
+    pub is_current: bool,
+}
+
+/// `GET /v1/sessions` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SessionsListResponse {
+    pub sessions: Vec<SessionInfo>,
+}
+
+/// `DELETE /v1/sessions` response (revokes all other active sessions).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RevokeSessionsResponse {
+    pub revoked_sessions: usize,
 }
 
 /// `POST /v1/auth/refresh` request. Refresh tokens are one-time: each use
@@ -345,6 +485,37 @@ pub struct SseSyncAvailableEvent {
     pub sync_seq: i64,
 }
 
+// ---------------------------------------------------------------------------
+// Trash & Item revision history
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/trash` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TrashListResponse {
+    pub items: Vec<EncryptedItemEnvelope>,
+}
+
+/// One archived item revision returned by
+/// `GET /v1/vaults/{vault_id}/items/{item_id}/revisions`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemRevisionEnvelope {
+    pub id: Uuid,
+    pub item_id: Uuid,
+    pub vault_id: Uuid,
+    pub revision: u64,
+    pub key_version: u32,
+    pub wrapped_item_key_b64: String,
+    pub ciphertext_b64: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub archived_at: OffsetDateTime,
+}
+
+/// `GET /v1/vaults/{vault_id}/items/{item_id}/revisions` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct ItemRevisionsResponse {
+    pub revisions: Vec<ItemRevisionEnvelope>,
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -466,7 +637,7 @@ mod tests {
             credential_finalization_b64: "Zmlu".to_owned(),
             device_name: "test device".to_owned(),
         });
-        roundtrip(&LoginFinishResponse {
+        let auth_payload = AuthenticatedLoginResponse {
             account_id: Uuid::from_u128(2),
             access_token: "access".to_owned(),
             refresh_token: "refresh".to_owned(),
@@ -477,6 +648,76 @@ mod tests {
             wrapped_identity_priv_b64: "d3JhcHBlZA==".to_owned(),
             identity_x25519_pub_b64: "eDI1NTE5".to_owned(),
             identity_ed25519_pub_b64: "ZWQyNTUxOQ==".to_owned(),
+        };
+        roundtrip(&auth_payload);
+        roundtrip(&LoginFinishResponse::Authenticated(auth_payload));
+        roundtrip(&LoginFinishResponse::Requires2fa {
+            challenge_id: Uuid::from_u128(5),
+            methods: vec!["totp".to_owned(), "recovery_code".to_owned()],
+        });
+        roundtrip(&Login2faRequest {
+            challenge_id: Uuid::from_u128(5),
+            code: "123456".to_owned(),
+        });
+        roundtrip(&TwoFactorStatusResponse {
+            totp_enabled: true,
+            recovery_codes_remaining: 10,
+        });
+        roundtrip(&TotpSetupResponse {
+            setup_id: Uuid::from_u128(6),
+            secret_base32: "JBSWY3DPEHPK3PXP".to_owned(),
+            otpauth_uri: "otpauth://totp/Passwowld:alice%40example.com?secret=JBSWY3DPEHPK3PXP&issuer=Passwowld&algorithm=SHA1&digits=6&period=30".to_owned(),
+        });
+        roundtrip(&TotpConfirmRequest {
+            setup_id: Uuid::from_u128(6),
+            totp_code: "123456".to_owned(),
+        });
+        roundtrip(&TotpConfirmResponse {
+            recovery_codes: vec!["ABCD-EFGH-JKLM".to_owned()],
+        });
+        roundtrip(&TotpDisableRequest {
+            code: "123456".to_owned(),
+        });
+        roundtrip(&PasswordChangePrepareResponse {
+            password_change_id: Uuid::from_u128(7),
+            account_id: Uuid::from_u128(2),
+            current_account_salt_b64: "c2FsdDE=".to_owned(),
+            current_argon2: argon2,
+            new_account_salt_b64: "c2FsdDI=".to_owned(),
+            new_argon2: argon2,
+        });
+        roundtrip(&PasswordChangeStartRequest {
+            password_change_id: Uuid::from_u128(7),
+            current_credential_request_b64: "cmVxMQ==".to_owned(),
+            new_registration_request_b64: "cmVxMg==".to_owned(),
+        });
+        roundtrip(&PasswordChangeStartResponse {
+            current_credential_response_b64: "cmVzMQ==".to_owned(),
+            new_registration_response_b64: "cmVzMg==".to_owned(),
+        });
+        roundtrip(&PasswordChangeFinishRequest {
+            password_change_id: Uuid::from_u128(7),
+            current_credential_finalization_b64: "Zmlu".to_owned(),
+            new_registration_upload_b64: "dXBsb2Fk".to_owned(),
+            wrapped_account_key_b64: "d3JhcHBlZA==".to_owned(),
+            account_key_version: 2,
+        });
+        roundtrip(&PasswordChangeFinishResponse {
+            account_key_version: 2,
+            revoked_sessions: 1,
+        });
+        roundtrip(&SessionsListResponse {
+            sessions: vec![SessionInfo {
+                id: Uuid::from_u128(8),
+                device_name: "laptop".to_owned(),
+                created_at: ts(),
+                last_used_at: ts(),
+                expires_at: ts(),
+                is_current: true,
+            }],
+        });
+        roundtrip(&RevokeSessionsResponse {
+            revoked_sessions: 2,
         });
         roundtrip(&RefreshRequest {
             refresh_token: "refresh".to_owned(),
@@ -546,6 +787,21 @@ mod tests {
             vaults: vec![vault_envelope()],
             items: vec![item_envelope()],
         });
+        roundtrip(&TrashListResponse {
+            items: vec![item_envelope()],
+        });
+        roundtrip(&ItemRevisionsResponse {
+            revisions: vec![ItemRevisionEnvelope {
+                id: Uuid::from_u128(0x33),
+                item_id: Uuid::from_u128(0x22),
+                vault_id: Uuid::from_u128(0x11),
+                revision: 1,
+                key_version: 1,
+                wrapped_item_key_b64: "d3JhcHBlZA==".to_owned(),
+                ciphertext_b64: "Y2lwaGVy".to_owned(),
+                archived_at: ts(),
+            }],
+        });
     }
 
     #[test]
@@ -570,8 +826,8 @@ mod tests {
         assert!(json.get("registration_id").is_some());
         assert!(json.get("account_id").is_some());
 
-        // Login finish: expiry timestamps are RFC 3339 strings, not numbers.
-        let finish = LoginFinishResponse {
+        // Login finish: tagged enum with RFC 3339 timestamps on authenticated branch.
+        let finish = LoginFinishResponse::Authenticated(AuthenticatedLoginResponse {
             account_id: Uuid::from_u128(2),
             access_token: "access".to_owned(),
             refresh_token: "refresh".to_owned(),
@@ -582,12 +838,25 @@ mod tests {
             wrapped_identity_priv_b64: "d3JhcHBlZA==".to_owned(),
             identity_x25519_pub_b64: "eDI1NTE5".to_owned(),
             identity_ed25519_pub_b64: "ZWQyNTUxOQ==".to_owned(),
-        };
+        });
         let json: serde_json::Value =
             serde_json::from_str(&serde_json::to_string(&finish).unwrap()).unwrap();
+        assert_eq!(json["status"], "authenticated");
         assert_eq!(json["access_token_expires_at"], "2023-11-14T22:13:20Z");
         assert_eq!(json["refresh_token_expires_at"], "2023-11-14T22:13:20Z");
         assert_eq!(json["account_key_version"], 1);
+
+        let challenge = LoginFinishResponse::Requires2fa {
+            challenge_id: Uuid::from_u128(9),
+            methods: vec!["totp".to_owned(), "recovery_code".to_owned()],
+        };
+        let json: serde_json::Value =
+            serde_json::from_str(&serde_json::to_string(&challenge).unwrap()).unwrap();
+        assert_eq!(json["status"], "requires_2fa");
+        assert_eq!(json["challenge_id"], "00000000-0000-0000-0000-000000000009");
+        assert_eq!(json["methods"][0], "totp");
+        assert!(json.get("access_token").is_none());
+        assert!(json.get("wrapped_account_key_b64").is_none());
 
         // Item upsert carries the client-generated id.
         let upsert = ItemUpsertRequest {
@@ -643,6 +912,7 @@ mod tests {
         let all = [
             error_codes::INVALID_REQUEST,
             error_codes::INVALID_CREDENTIALS,
+            error_codes::INVALID_2FA_CODE,
             error_codes::REGISTRATION_DISABLED,
             error_codes::EMAIL_ALREADY_REGISTERED,
             error_codes::UNAUTHORIZED,
@@ -661,6 +931,7 @@ mod tests {
             [
                 "invalid_request",
                 "invalid_credentials",
+                "invalid_2fa_code",
                 "registration_disabled",
                 "email_already_registered",
                 "unauthorized",
