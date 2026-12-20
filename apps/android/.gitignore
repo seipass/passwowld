@@ -1,0 +1,18 @@
+# Gradle / Android build outputs
+.gradle/
+build/
+app/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+
+# Keystores / secrets
+*.jks
+*.keystore
+
+# Generated UniFFI Kotlin bindings & native libraries (built by CI / cargo)
+app/src/main/java/uniffi/
+app/src/main/jniLibs/

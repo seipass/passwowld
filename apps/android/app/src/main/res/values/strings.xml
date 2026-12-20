@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Passwowld</string>
+    <string name="autofill_service_label">Passwowld Autofill</string>
+    <string name="autofill_unlock_title">Unlock Passwowld</string>
+    <string name="autofill_unlock_subtitle">Tap to authenticate and fill credentials</string>
+    <string name="biometric_prompt_title">Unlock Passwowld</string>
+    <string name="biometric_prompt_subtitle">Verify your identity to access your vault</string>
+    <string name="biometric_prompt_negative">Use Master Password</string>
+</resources>
