@@ -176,7 +176,7 @@ class SqliteEncryptedCacheStore(context: Context) :
                     put("revision", env.revision)
                     put("sync_seq", env.syncSeq)
                     put("updated_at", env.updatedAt)
-                    put("deleted_at", env.deletedAt)
+                    putNull("deleted_at")
                 }
                 db.insertWithOnConflict(TABLE_VAULTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -193,7 +193,7 @@ class SqliteEncryptedCacheStore(context: Context) :
                     put("revision", env.revision)
                     put("sync_seq", env.syncSeq)
                     put("updated_at", env.updatedAt)
-                    put("deleted_at", env.deletedAt)
+                    putNull("deleted_at")
                 }
                 db.insertWithOnConflict(TABLE_ITEMS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }

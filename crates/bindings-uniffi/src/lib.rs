@@ -61,52 +61,52 @@ const QUICK_PIN_MAX_PARALLELISM: u32 = 8;
 /// Error type exported to Kotlin via UniFFI.
 #[derive(Debug, thiserror::Error, uniffi::Error)]
 pub enum PasswowldUniffiError {
-    #[error("invalid request: {message}")]
-    InvalidRequest { message: String },
+    #[error("invalid request: {detail}")]
+    InvalidRequest { detail: String },
 
-    #[error("invalid secret key: {message}")]
-    InvalidSecretKey { message: String },
+    #[error("invalid secret key: {detail}")]
+    InvalidSecretKey { detail: String },
 
-    #[error("invalid credentials: {message}")]
-    InvalidCredentials { message: String },
+    #[error("invalid credentials: {detail}")]
+    InvalidCredentials { detail: String },
 
-    #[error("invalid PIN: {message}")]
-    InvalidPin { message: String },
+    #[error("invalid PIN: {detail}")]
+    InvalidPin { detail: String },
 
-    #[error("locked: {message}")]
-    Locked { message: String },
+    #[error("locked: {detail}")]
+    Locked { detail: String },
 
-    #[error("invalid state: {message}")]
-    InvalidState { message: String },
+    #[error("invalid state: {detail}")]
+    InvalidState { detail: String },
 
-    #[error("crypto error: {message}")]
-    CryptoError { message: String },
+    #[error("crypto error: {detail}")]
+    CryptoError { detail: String },
 
-    #[error("unsupported format: {message}")]
-    UnsupportedFormat { message: String },
+    #[error("unsupported format: {detail}")]
+    UnsupportedFormat { detail: String },
 
-    #[error("import/export error: {message}")]
-    ImportExportError { message: String },
+    #[error("import/export error: {detail}")]
+    ImportExportError { detail: String },
 
-    #[error("internal error: {message}")]
-    InternalError { message: String },
+    #[error("internal error: {detail}")]
+    InternalError { detail: String },
 }
 
 fn invalid_request(detail: impl fmt::Display) -> PasswowldUniffiError {
     PasswowldUniffiError::InvalidRequest {
-        message: detail.to_string(),
+        detail: detail.to_string(),
     }
 }
 
 fn crypto_err(detail: impl fmt::Display) -> PasswowldUniffiError {
     PasswowldUniffiError::CryptoError {
-        message: detail.to_string(),
+        detail: detail.to_string(),
     }
 }
 
 fn internal_err(detail: impl fmt::Display) -> PasswowldUniffiError {
     PasswowldUniffiError::InternalError {
-        message: detail.to_string(),
+        detail: detail.to_string(),
     }
 }
 
@@ -129,7 +129,7 @@ fn validate_pin(pin: &str) -> Result<(), PasswowldUniffiError> {
     let len = pin.chars().count();
     if !(QUICK_PIN_MIN_LEN..=QUICK_PIN_MAX_LEN).contains(&len) {
         return Err(PasswowldUniffiError::InvalidPin {
-            message: format!(
+            detail: format!(
                 "PIN must be between {QUICK_PIN_MIN_LEN} and {QUICK_PIN_MAX_LEN} characters"
             ),
         });
@@ -315,7 +315,7 @@ impl ClientInner {
     ) -> Result<(), PasswowldUniffiError> {
         let parsed_secret =
             SecretKey::parse(secret_key).map_err(|_| PasswowldUniffiError::InvalidSecretKey {
-                message: "Secret Key format or checksum is invalid".to_owned(),
+                detail: "Secret Key format or checksum is invalid".to_owned(),
             })?;
         let salt = parse_salt(account_salt_b64)?;
         let derived = derive_root_secrets(
@@ -335,7 +335,7 @@ impl ClientInner {
         self.account_key
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "vault is locked".to_owned(),
+                detail: "vault is locked".to_owned(),
             })
     }
 
@@ -474,13 +474,13 @@ impl ClientInner {
         let account_id = self
             .account_id
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "account id missing".to_owned(),
+                detail: "account id missing".to_owned(),
             })?;
         let identity = self
             .identity
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "identity keypair missing".to_owned(),
+                detail: "identity keypair missing".to_owned(),
             })?;
         let account_key_version = self.account_key_version.unwrap_or(1);
 
@@ -571,7 +571,7 @@ impl PasswowldNativeClient {
             .opaque_key
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "opaque key missing after derive".to_owned(),
+                detail: "opaque key missing after derive".to_owned(),
             })?;
         let (state, request) = client_register_start(opaque_key).map_err(crypto_err)?;
         inner.pending_registration = Some(PendingRegistration {
@@ -605,20 +605,20 @@ impl PasswowldNativeClient {
         let mut inner = self.lock_inner()?;
         let pending = inner.pending_registration.take().ok_or_else(|| {
             PasswowldUniffiError::InvalidState {
-                message: "no pending registration".to_owned(),
+                detail: "no pending registration".to_owned(),
             }
         })?;
         let master_key = inner
             .master_key
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "master key missing".to_owned(),
+                detail: "master key missing".to_owned(),
             })?;
         let opaque_key = inner
             .opaque_key
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "opaque key missing".to_owned(),
+                detail: "opaque key missing".to_owned(),
             })?;
 
         let upload = pending
@@ -691,7 +691,7 @@ impl PasswowldNativeClient {
             .opaque_key
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "opaque key missing after derive".to_owned(),
+                detail: "opaque key missing after derive".to_owned(),
             })?;
         let (state, request) = client_login_start(opaque_key).map_err(crypto_err)?;
         inner.pending_login = Some(state);
@@ -720,17 +720,17 @@ impl PasswowldNativeClient {
                 .pending_login
                 .take()
                 .ok_or_else(|| PasswowldUniffiError::InvalidState {
-                    message: "no pending login".to_owned(),
+                    detail: "no pending login".to_owned(),
                 })?;
         let opaque_key = inner
             .opaque_key
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "opaque key missing".to_owned(),
+                detail: "opaque key missing".to_owned(),
             })?;
         let (finalization, _session_key) = state.finish(opaque_key, &response).map_err(|_| {
             PasswowldUniffiError::InvalidCredentials {
-                message: "Master Password or Secret Key is incorrect".to_owned(),
+                detail: "Master Password or Secret Key is incorrect".to_owned(),
             }
         })?;
         let payload = LoginFinishRequest {
@@ -753,7 +753,7 @@ impl PasswowldNativeClient {
             .master_key
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "master key missing; call login_start first".to_owned(),
+                detail: "master key missing; call login_start first".to_owned(),
             })?;
         let wrapped_ak = B64
             .decode(&bundle.wrapped_account_key_b64)
@@ -768,11 +768,11 @@ impl PasswowldNativeClient {
             },
         )
         .map_err(|_| PasswowldUniffiError::InvalidCredentials {
-            message: "could not unwrap account key".to_owned(),
+            detail: "could not unwrap account key".to_owned(),
         })?;
         let account_key = AccountKey::try_from_slice(raw_ak.as_bytes()).map_err(|e| {
             PasswowldUniffiError::InvalidCredentials {
-                message: e.to_string(),
+                detail: e.to_string(),
             }
         })?;
         let wrapped_identity = B64
@@ -785,7 +785,7 @@ impl PasswowldNativeClient {
             bundle.account_key_version,
         )
         .map_err(|_| PasswowldUniffiError::InvalidCredentials {
-            message: "could not unwrap identity keypair".to_owned(),
+            detail: "could not unwrap identity keypair".to_owned(),
         })?;
 
         inner.account_key = Some(account_key);
@@ -873,11 +873,11 @@ impl PasswowldNativeClient {
             },
         )
         .map_err(|_| PasswowldUniffiError::InvalidPin {
-            message: "incorrect PIN or corrupted Quick PIN envelope".to_owned(),
+            detail: "incorrect PIN or corrupted Quick PIN envelope".to_owned(),
         })?;
         let account_key = AccountKey::try_from_slice(raw_ak.as_bytes()).map_err(|e| {
             PasswowldUniffiError::InvalidPin {
-                message: e.to_string(),
+                detail: e.to_string(),
             }
         })?;
         let wrapped_identity = B64
@@ -890,7 +890,7 @@ impl PasswowldNativeClient {
             envelope.account_key_version,
         )
         .map_err(|_| PasswowldUniffiError::InvalidPin {
-            message: "could not unwrap identity keypair".to_owned(),
+            detail: "could not unwrap identity keypair".to_owned(),
         })?;
 
         let mut inner = self.lock_inner()?;
@@ -917,7 +917,7 @@ impl PasswowldNativeClient {
             serde_json::from_str(&prepare_json).map_err(invalid_request)?;
         let parsed_secret =
             SecretKey::parse(&secret_key).map_err(|_| PasswowldUniffiError::InvalidSecretKey {
-                message: "Secret Key format or checksum is invalid".to_owned(),
+                detail: "Secret Key format or checksum is invalid".to_owned(),
             })?;
         let current_salt = parse_salt(&prepare.current_account_salt_b64)?;
         let new_salt = parse_salt(&prepare.new_account_salt_b64)?;
@@ -984,7 +984,7 @@ impl PasswowldNativeClient {
         let mut inner = self.lock_inner()?;
         let pending = inner.pending_password_change.take().ok_or_else(|| {
             PasswowldUniffiError::InvalidState {
-                message: "no pending password change".to_owned(),
+                detail: "no pending password change".to_owned(),
             }
         })?;
         let account_key = inner.account_key()?;
@@ -992,14 +992,14 @@ impl PasswowldNativeClient {
             .identity
             .as_ref()
             .ok_or_else(|| PasswowldUniffiError::Locked {
-                message: "identity keypair missing".to_owned(),
+                detail: "identity keypair missing".to_owned(),
             })?;
 
         let (current_finalization, _session_key) = pending
             .current_login_state
             .finish(&pending.current_opaque_key, &current_response)
             .map_err(|_| PasswowldUniffiError::InvalidCredentials {
-                message: "current Master Password or Secret Key is incorrect".to_owned(),
+                detail: "current Master Password or Secret Key is incorrect".to_owned(),
             })?;
         let new_upload = pending
             .new_registration_state
@@ -1240,7 +1240,7 @@ pub fn build_emergency_kit(
 ) -> Result<String, PasswowldUniffiError> {
     let parsed =
         SecretKey::parse(&secret_key).map_err(|_| PasswowldUniffiError::InvalidSecretKey {
-            message: "Secret Key format or checksum is invalid".to_owned(),
+            detail: "Secret Key format or checksum is invalid".to_owned(),
         })?;
     let kit = core_build_emergency_kit(&server_url, &email, &parsed).map_err(invalid_request)?;
     let json = serde_json::json!({
@@ -1362,7 +1362,7 @@ fn parse_import_format(format: &str) -> Result<ImportFormat, PasswowldUniffiErro
         "bitwarden_json" => Ok(ImportFormat::BitwardenJson),
         "proton_pass" | "proton_pass_json" => Ok(ImportFormat::ProtonPassJson),
         other => Err(PasswowldUniffiError::UnsupportedFormat {
-            message: format!("unsupported import format '{other}'"),
+            detail: format!("unsupported import format '{other}'"),
         }),
     }
 }
@@ -1379,7 +1379,7 @@ pub fn import_vault_data(
     let parsed_format = parse_import_format(&format)?;
     let result = import_bytes(parsed_format, &data, password.as_deref()).map_err(|e| {
         PasswowldUniffiError::ImportExportError {
-            message: e.to_string(),
+            detail: e.to_string(),
         }
     })?;
     serde_json::to_string(&result).map_err(internal_err)
@@ -1406,22 +1406,22 @@ pub fn export_vault_data(
                 })?;
             export_pwld(&vaults, &items, pw, PwldBackupParams::default()).map_err(|e| {
                 PasswowldUniffiError::ImportExportError {
-                    message: e.to_string(),
+                    detail: e.to_string(),
                 }
             })
         }
         "passwowld_json" => export_passwowld_json(&vaults, &items).map_err(|e| {
             PasswowldUniffiError::ImportExportError {
-                message: e.to_string(),
+                detail: e.to_string(),
             }
         }),
         "browser_csv" => {
             export_browser_csv(&items).map_err(|e| PasswowldUniffiError::ImportExportError {
-                message: e.to_string(),
+                detail: e.to_string(),
             })
         }
         other => Err(PasswowldUniffiError::UnsupportedFormat {
-            message: format!("unsupported export format '{other}'"),
+            detail: format!("unsupported export format '{other}'"),
         }),
     }
 }
