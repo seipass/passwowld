@@ -28,14 +28,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     tracing::info!("running PostgreSQL migrations...");
     sqlx::migrate!("./migrations").run(&pool).await?;
 
-    let mut state = AppState::new(
+    let mut state = AppState::with_kms_key(
         Some(pool),
         cfg.registration_enabled,
         cfg.jwt_secret,
         cfg.opaque_server_setup,
+        cfg.server_kms_key,
     );
     state.argon2_params = cfg.argon2_params;
     state.auth_rate_limit_per_minute = cfg.auth_rate_limit_per_minute;
+    state.cors_allowed_origins = cfg.cors_allowed_origins;
     let app = build_router(Arc::new(state));
 
     let listener = TcpListener::bind(cfg.bind_addr).await?;

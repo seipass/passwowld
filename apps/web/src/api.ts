@@ -7,16 +7,28 @@
  */
 import type {
   ApiErrorBody,
+  AuthenticatedLoginResponse,
   EncryptedItemEnvelope,
   EncryptedVaultEnvelope,
+  ItemRevisionsResponse,
   LoginFinishResponse,
   LoginPrepareResponse,
   LoginStartResponse,
+  PasswordChangeFinishRequest,
+  PasswordChangeFinishResponse,
+  PasswordChangePrepareResponse,
+  PasswordChangeStartResponse,
   RefreshResponse,
   RegisterFinishResponse,
   RegisterPrepareResponse,
   RegisterStartResponse,
+  RevokeSessionsResponse,
+  SessionsListResponse,
   SyncPullResponse,
+  TotpConfirmResponse,
+  TotpSetupResponse,
+  TrashListResponse,
+  TwoFactorStatusResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -228,6 +240,17 @@ export class ApiClient {
     );
   }
 
+  login2fa(
+    challengeId: string,
+    code: string,
+  ): Promise<AuthenticatedLoginResponse> {
+    return this.post(
+      "/v1/auth/login/2fa",
+      { challenge_id: challengeId, code },
+      false,
+    );
+  }
+
   async logout(): Promise<void> {
     const refreshToken = this.refreshToken;
     try {
@@ -243,7 +266,90 @@ export class ApiClient {
   }
 
   // -------------------------------------------------------------------------
-  // Vault / item / sync endpoints
+  // Account 2FA endpoints
+  // -------------------------------------------------------------------------
+
+  get2faStatus(): Promise<TwoFactorStatusResponse> {
+    return this.request<TwoFactorStatusResponse>("/v1/auth/2fa/status");
+  }
+
+  setupTotp2fa(): Promise<TotpSetupResponse> {
+    return this.request<TotpSetupResponse>("/v1/auth/2fa/totp/setup", {
+      method: "POST",
+    });
+  }
+
+  confirmTotp2fa(
+    setupId: string,
+    totpCode: string,
+  ): Promise<TotpConfirmResponse> {
+    return this.post(
+      "/v1/auth/2fa/totp/confirm",
+      { setup_id: setupId, totp_code: totpCode },
+      true,
+    );
+  }
+
+  disableTotp2fa(code: string): Promise<void> {
+    return this.post("/v1/auth/2fa/totp/disable", { code }, true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Master Password change endpoints (zero-knowledge)
+  // -------------------------------------------------------------------------
+
+  passwordChangePrepare(): Promise<PasswordChangePrepareResponse> {
+    return this.request<PasswordChangePrepareResponse>(
+      "/v1/auth/password/prepare",
+      { method: "POST" },
+    );
+  }
+
+  passwordChangeStart(
+    passwordChangeId: string,
+    currentCredentialRequestB64: string,
+    newRegistrationRequestB64: string,
+  ): Promise<PasswordChangeStartResponse> {
+    return this.post(
+      "/v1/auth/password/start",
+      {
+        password_change_id: passwordChangeId,
+        current_credential_request_b64: currentCredentialRequestB64,
+        new_registration_request_b64: newRegistrationRequestB64,
+      },
+      true,
+    );
+  }
+
+  passwordChangeFinish(
+    body: PasswordChangeFinishRequest,
+  ): Promise<PasswordChangeFinishResponse> {
+    return this.post("/v1/auth/password/finish", body, true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Sessions endpoints
+  // -------------------------------------------------------------------------
+
+  listSessions(): Promise<SessionsListResponse> {
+    return this.request<SessionsListResponse>("/v1/sessions");
+  }
+
+  revokeSession(sessionId: string): Promise<void> {
+    return this.request<void>(
+      `/v1/sessions/${encodeURIComponent(sessionId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  revokeOtherSessions(): Promise<RevokeSessionsResponse> {
+    return this.request<RevokeSessionsResponse>("/v1/sessions", {
+      method: "DELETE",
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // Vault / item / trash / revisions / sync endpoints
   // -------------------------------------------------------------------------
 
   sync(since: number, limit = 500): Promise<SyncPullResponse> {
@@ -305,15 +411,40 @@ export class ApiClient {
     );
   }
 
+  deleteItemPermanently(vaultId: string, itemId: string): Promise<void> {
+    return this.request<void>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}?permanent=true`,
+      { method: "DELETE" },
+    );
+  }
+
+  restoreItem(
+    vaultId: string,
+    itemId: string,
+  ): Promise<EncryptedItemEnvelope> {
+    return this.request<EncryptedItemEnvelope>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}/restore`,
+      { method: "POST" },
+    );
+  }
+
+  listTrash(): Promise<TrashListResponse> {
+    return this.request<TrashListResponse>("/v1/trash");
+  }
+
+  listItemRevisions(
+    vaultId: string,
+    itemId: string,
+  ): Promise<ItemRevisionsResponse> {
+    return this.request<ItemRevisionsResponse>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}/revisions`,
+    );
+  }
+
   // -------------------------------------------------------------------------
   // SSE: GET /v1/events (fetch-based so we can send the Authorization header)
   // -------------------------------------------------------------------------
 
-  /**
-   * Subscribe to sync_available events until `signal` aborts.
-   * Reconnects with exponential backoff (1s -> 30s cap); on 401 it tries
-   * one token refresh before reconnecting.
-   */
   async subscribeEvents(
     onSyncAvailable: (syncSeq: number) => void,
     signal: AbortSignal,
@@ -327,7 +458,7 @@ export class ApiClient {
         if (signal.aborted) return;
         if (err instanceof ApiError && err.status === 401) {
           const refreshed = await this.refresh();
-          if (!refreshed) return; // session is gone; stop subscribing
+          if (!refreshed) return;
         }
       }
       if (signal.aborted) return;
@@ -394,7 +525,6 @@ function handleSseEvent(
     } else if (trimmed.startsWith("data:")) {
       dataLines.push(trimmed.slice("data:".length).trim());
     }
-    // Lines starting with ":" are keepalive comments; ignore them.
   }
   if (eventName !== "sync_available" || dataLines.length === 0) return;
   try {

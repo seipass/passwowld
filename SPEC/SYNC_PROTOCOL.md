@@ -25,6 +25,7 @@ DTO の正本は `crates/core-sync`（`dto.rs` / `state.rs`）であり、本書
 | `invalid_request` | 400 | JSON / Base64 / フィールド検証エラー |
 | `unauthorized` | 401 | Access Token 欠落・不正・期限切れ・セッション失効 |
 | `invalid_credentials` | 401 | OPAQUE ログイン失敗（未登録メール含む。区別しない） |
+| `invalid_2fa_code` | 401 | TOTP / リカバリーコード不正・リプレイ・2FA チャレンジ期限切れ/試行上限超過 |
 | `invalid_refresh_token` | 401 | Refresh Token 不正・期限切れ・失効済み |
 | `refresh_token_reuse_detected` | 401 | ローテーション済み Refresh Token の再利用検知（同一 `token_family_id` 全失効） |
 | `registration_disabled` | 403 | `REGISTRATION_ENABLED=false` |
@@ -74,9 +75,17 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
    - 未登録メールでは OPAQUE サーバーを password file なし（`None`）で開始し、応答構造・タイミングを揃える。
    - サーバー側 OPAQUE 状態は `login_id` に紐付けてメモリ保持（TTL 5 分・1 回限り）。
 3. `POST /v1/auth/login/finish` — `LoginFinishRequest { login_id, credential_finalization_b64, device_name }`
-   → `LoginFinishResponse { account_id, access_token, refresh_token, access_token_expires_at, refresh_token_expires_at, wrapped_account_key_b64, account_key_version, wrapped_identity_priv_b64, identity_x25519_pub_b64, identity_ed25519_pub_b64 }`
+   → `LoginFinishResponse`（`status` タグ付き enum）:
+   - 2FA 無効時: `{"status":"authenticated", ...AuthenticatedLoginResponse}`
+     （`AuthenticatedLoginResponse { account_id, access_token, refresh_token, access_token_expires_at, refresh_token_expires_at, wrapped_account_key_b64, account_key_version, wrapped_identity_priv_b64, identity_x25519_pub_b64, identity_ed25519_pub_b64 }`）
+   - 2FA 有効時: `{"status":"requires_2fa", "challenge_id": "...", "methods": ["totp", "recovery_code"]}`
+     （JWT / Refresh Token / `wrapped_account_key_b64` は返さない。サーバーは TTL 5 分・最大 5 回試行の一時チャレンジを保持）
    - 失敗（未登録・パスワード誤り・状態期限切れ）はすべて `401 invalid_credentials`。
    - クライアントは `MasterKey` で `wrapped_account_key` をアンラップしてアンロックする。
+4. `POST /v1/auth/login/2fa` — `Login2faRequest { challenge_id, code }`
+   → `200 AuthenticatedLoginResponse`
+   - TOTP コード（±1 ステップ、`totp_2fa_last_step` でリプレイ防止）または未使用リカバリーコードを検証する。
+   - 失敗時は試行回数を加算（5 回でチャレンジ破棄）し `401 invalid_2fa_code`。
 
 ### 2.4 トークン
 
@@ -98,10 +107,39 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
 `/v1/auth/*` に固定ウィンドウ（60 秒）レート制限を適用する。キー: 送信元 IP と正規化メール
 （メールを含むリクエスト）。上限は `AUTH_RATE_LIMIT_PER_MINUTE`（デフォルト 60）。超過は `429 rate_limited`。
 
-### 2.6 Phase 1B 以降
+### 2.6 アカウント 2FA・マスターパスワード変更・セッション管理（Phase 1B）
 
-- アカウント 2FA（TOTP）・マスターパスワード変更・セッション一覧（`GET/DELETE /v1/sessions`）は Phase 1B。
-  Phase 1A のログインに `totp_code` は含まない。
+#### アカウント 2FA（すべて Bearer 必須）
+- `GET /v1/auth/2fa/status` → `TwoFactorStatusResponse { totp_enabled, recovery_codes_remaining }`
+- `POST /v1/auth/2fa/totp/setup` → `TotpSetupResponse { setup_id, secret_base32, otpauth_uri }`
+  - 20 バイト TOTP シークレットを生成し、メモリ上（TTL 10 分・最大 5 回確認試行）に保持する。既に有効な場合は `409 already_exists`。
+- `POST /v1/auth/2fa/totp/confirm` — `TotpConfirmRequest { setup_id, totp_code }`
+  → `TotpConfirmResponse { recovery_codes: string[] }`
+  - TOTP 検証成功後、1 トランザクションで `SERVER_KMS_KEY_B64` 暗号化済みシークレット・`totp_2fa_last_step`・10 個のリカバリーコードハッシュ（`account_recovery_codes`）を保存する。リカバリーコードは 1 度だけ返却される。
+- `POST /v1/auth/2fa/totp/disable` — `TotpDisableRequest { code }` → `204 No Content`
+  - 有効な TOTP コードまたは未使用リカバリーコードで検証し、2FA を無効化してシークレットとリカバリーコードを削除する。
+
+#### マスターパスワード変更（ゼロ知識、Bearer 必須）
+1. `POST /v1/auth/password/prepare` → `PasswordChangePrepareResponse { password_change_id, account_id, current_account_salt_b64, current_argon2, new_account_salt_b64, new_argon2 }`
+   - 現行 salt / Argon2 パラメータと、新規 16 バイト `new_account_salt` / サーバーデフォルト `new_argon2` を返す（TTL 10 分）。
+2. `POST /v1/auth/password/start` — `PasswordChangeStartRequest { password_change_id, current_credential_request_b64, new_registration_request_b64 }`
+   → `PasswordChangeStartResponse { current_credential_response_b64, new_registration_response_b64 }`
+3. `POST /v1/auth/password/finish` — `PasswordChangeFinishRequest { password_change_id, current_credential_finalization_b64, new_registration_upload_b64, wrapped_account_key_b64, wrapped_identity_priv_b64, account_key_version }`
+   → `PasswordChangeFinishResponse { account_key_version, revoked_sessions }`
+   - 現行 OPAQUE 最終化を検証（誤りなら `401 invalid_credentials`）。
+   - `account_key_version == current_version + 1` を検証。
+   - `wrapped_identity_priv_b64` は新 `account_key_version` の `WrapAad { purpose: "identity_keypair", entity_id: account_id, key_version }` で再ラップした値を送る（`account_key_version` との AAD 整合性維持）。
+   - 1 トランザクションで `accounts` の salt / Argon2 / OPAQUE password file / `wrapped_account_key` / `wrapped_identity_priv` / `account_key_version` を更新し、**現在セッション以外の全アクティブセッションを失効**し、未完了の `pending_logins` / `pending_2fa_challenges` も破棄する。
+
+#### デバイス / セッション管理（Bearer 必須）
+- `GET /v1/sessions` → `SessionsListResponse { sessions: SessionInfo[] }`
+  - `SessionInfo { id, device_name, created_at, last_used_at, expires_at, is_current }`
+  - アクティブ（`revoked_at IS NULL AND expires_at > NOW()`）なセッションを `last_used_at DESC` で返す。
+- `DELETE /v1/sessions/{session_id}` → `204 No Content`（所有セッションを即時失効。不存在・他アカウントは `404 not_found`）
+- `DELETE /v1/sessions` → `RevokeSessionsResponse { revoked_sessions }`（現在セッション以外の全アクティブセッションを即時失効）
+
+#### インメモリ一時状態の保護
+- `pending_registrations`, `pending_logins`, `pending_2fa_setups`, `pending_2fa_challenges`, `pending_password_changes` は期限切れ掃除後に上限（10,000 件）を超えた場合 `429 rate_limited` を返す。
 
 ---
 
@@ -165,7 +203,11 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
   - 不一致の場合: **`409 Conflict`** + `ConflictResponse { code: "revision_conflict", message, current_item }`。
     クライアントはローカル未同期版を `SyncState::stash_conflict` で Conflict Copy として退避し、ユーザーに通知する。
 - `DELETE /v1/vaults/{vault_id}/items/{item_id}` → `200 EncryptedItemEnvelope`（Tombstone、ソフトデリート）。
-- 履歴閲覧（`GET .../revisions`）・復元（`POST .../restore`）・完全削除（`?permanent=true`）は Phase 1B。
+- `DELETE /v1/vaults/{vault_id}/items/{item_id}?permanent=true` → `204 No Content`（editor / owner のみ。`items` 行を物理削除し `item_revisions` をカスケード削除）。
+- `POST /v1/vaults/{vault_id}/items/{item_id}/restore` → `200 EncryptedItemEnvelope`（editor / owner のみ。`deleted_at = NULL`、`revision` 不変、`sync_seq` 更新、SSE 通知。未削除の場合は `400 invalid_request`）。
+- `GET /v1/trash` → `TrashListResponse { items: EncryptedItemEnvelope[] }`（未削除 Vault 内で呼び出しユーザーがメンバーのソフトデリート済み Item を `deleted_at DESC` で返す）。
+- `GET /v1/vaults/{vault_id}/items/{item_id}/revisions` → `ItemRevisionsResponse { revisions: ItemRevisionEnvelope[] }`（viewer / editor / owner。`revision DESC` で履歴を返す）。
+  - `ItemRevisionEnvelope { id, item_id, vault_id, revision, key_version, wrapped_item_key_b64, ciphertext_b64, archived_at }`
 
 ### 認可
 - メンバーでない Vault / Item へのアクセスは `404 not_found`（存在秘匿）。
@@ -181,7 +223,8 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
 ## 6. サーバー環境変数
 
 `.env.example` が正本。`BIND_ADDR`, `DATABASE_URL`, `REGISTRATION_ENABLED`, `JWT_SECRET`,
-`OPAQUE_SERVER_SETUP_B64`, `SERVER_KMS_KEY_B64`（Phase 1B）, `ARGON2_MEMORY_KIB` /
+`OPAQUE_SERVER_SETUP_B64`, `SERVER_KMS_KEY_B64`, `CORS_ALLOWED_ORIGINS`, `ARGON2_MEMORY_KIB` /
 `ARGON2_ITERATIONS` / `ARGON2_PARALLELISM`, `AUTH_RATE_LIMIT_PER_MINUTE`, `RUST_LOG`。
-`JWT_SECRET` / `OPAQUE_SERVER_SETUP_B64` 未設定時は起動時に一時生成して警告ログを出す
-（開発用。特に OPAQUE setup を変えると既存アカウントはログインできなくなる）。
+`JWT_SECRET` / `OPAQUE_SERVER_SETUP_B64` / `SERVER_KMS_KEY_B64` 未設定時は起動時に一時生成して警告ログを出す
+（開発用。特に OPAQUE setup を変えると既存アカウントはログインできなくなり、`SERVER_KMS_KEY_B64` を変えると既存の 2FA シークレットを復号できなくなる）。
+`CORS_ALLOWED_ORIGINS`（カンマ区切り）未設定時は開発用に permissive CORS を警告ログ付きで使用する。

@@ -6,8 +6,9 @@
  * Vite aliases the specifier "@passwowld/wasm" to
  * `pkg/passwowld_bindings_wasm.js`; tsconfig maps the same specifier to
  * this file. The Rust side implements exactly this API; keys never leave
- * the WASM module — only JSON strings and base64 blobs cross the boundary.
- * There is intentionally NO crypto logic on the TypeScript side.
+ * the WASM module — only JSON strings, bytes, and base64 blobs cross the
+ * boundary. There is intentionally NO crypto, TOTP, generator, URL-matching,
+ * fuzzy-search, or import/export parsing logic on the TypeScript side.
  */
 
 export default function init(): Promise<unknown>;
@@ -30,6 +31,55 @@ export function emergency_kit_json(
   email: string,
   secret_key: string,
 ): string;
+
+/** Generate an RFC 6238 TOTP code. Returns JSON `{ code, remaining_seconds, period }`. */
+export function generate_totp(config_json: string, unix_seconds: number): string;
+
+/** Parse an `otpauth://totp/...` URI. Returns JSON `{ config, issuer, account_name, label }`. */
+export function parse_otpauth_uri(input: string): string;
+
+/** Parse either an `otpauth://` URI or raw Base32 secret. Returns JSON `TotpConfig`. */
+export function parse_totp_input(input: string): string;
+
+/** Generate a CSPRNG password. Returns JSON `{ secret, entropy }`. */
+export function generate_password(options_json: string): string;
+
+/** Generate a diceware passphrase. Returns JSON `{ secret, entropy }`. */
+export function generate_passphrase(options_json: string): string;
+
+/** Estimate password/passphrase entropy. Returns JSON `EntropyReport`. */
+export function estimate_entropy(password: string): string;
+
+/** Match decrypted login items for `target_uri` via embedded PSL matcher. Returns JSON `Item[]`. */
+export function match_items_for_uri(items_json: string, target_uri: string): string;
+
+/** Ranked fuzzy search over decrypted items. Secrets excluded unless `include_secrets` is true. */
+export function search_items(
+  items_json: string,
+  query: string,
+  include_secrets: boolean,
+): string;
+
+/**
+ * Import vault data (`passwowld_encrypted`, `passwowld_json`, `browser_csv`,
+ * `onepassword_1pux`, `bitwarden_json`). Returns JSON `ImportResult`.
+ */
+export function import_vault_data(
+  format: string,
+  bytes: Uint8Array,
+  password?: string | null,
+): string;
+
+/**
+ * Export vault data (`passwowld_encrypted`, `passwowld_json`, `browser_csv`).
+ * Returns raw file bytes.
+ */
+export function export_vault_data(
+  format: string,
+  vaults_json: string,
+  items_json: string,
+  password?: string | null,
+): Uint8Array;
 
 export class PasswowldClient {
   constructor();
@@ -85,9 +135,45 @@ export class PasswowldClient {
     wrapped_identity_priv_b64: string,
   ): void;
 
+  /**
+   * Start zero-knowledge Master Password change.
+   * Returns JSON `{ current_credential_request_b64, new_registration_request_b64 }`.
+   */
+  password_change_start(
+    email: string,
+    current_password: string,
+    new_password: string,
+    secret_key: string,
+    prepare_json: string,
+  ): string;
+
+  /**
+   * Finish zero-knowledge Master Password change and re-wrap `AccountKey` and
+   * `IdentityKeypair` under `new_account_key_version`.
+   * Returns JSON `{ current_credential_finalization_b64, new_registration_upload_b64, wrapped_account_key_b64, wrapped_identity_priv_b64, account_key_version }`.
+   */
+  password_change_finish(
+    start_response_json: string,
+    new_account_key_version: number,
+  ): string;
+
+  /**
+   * Advance the in-WASM `account_key_version` only after the server confirms
+   * `POST /v1/auth/password/finish`.
+   */
+  confirm_password_change(new_account_key_version: number): void;
+
+  /** Create a Quick PIN-wrapped key envelope (only while unlocked). Returns JSON envelope. */
+  create_quick_pin_envelope(pin: string): string;
+
+  /** Unlock the in-WASM key store from a Quick PIN-wrapped envelope. */
+  unlock_with_quick_pin(pin: string, envelope_json: string): void;
+
   /** Drop all key material held inside the WASM module. */
   lock(): void;
   is_unlocked(): boolean;
+  /** Returns active `account_key_version` when unlocked, or `0` when locked. */
+  account_key_version(): number;
 
   /** Create a vault. Returns a JSON string: VaultCreateRequest. */
   create_vault(name: string, now_rfc3339: string): string;
@@ -126,6 +212,16 @@ export class PasswowldClient {
   ): string;
 
   /**
+   * Create any item kind (`login`, `secure_note`, `card`, `identity`, `ssh_key`,
+   * `api_credential`) from a full Item JSON payload. Returns JSON `ItemUpsertRequest`.
+   */
+  create_item(
+    item_json: string,
+    wrapped_vault_key_b64: string,
+    now_rfc3339: string,
+  ): string;
+
+  /**
    * Re-encrypt an edited item. `item_json` is the full decrypted Item JSON
    * (as returned by decrypt_item) with the user's edits applied.
    * Returns a JSON string: ItemUpsertRequest.
@@ -142,4 +238,14 @@ export class PasswowldClient {
    * vault's wrapped key. Returns the Item JSON string.
    */
   decrypt_item(envelope_json: string, wrapped_vault_key_b64: string): string;
+
+  /**
+   * Decrypt an archived `ItemRevisionEnvelope` JSON using either the cached
+   * vault key or an optional `wrapped_vault_key_b64`. Returns the Item JSON string.
+   */
+  decrypt_item_revision(
+    vault_id: string,
+    revision_envelope_json: string,
+    wrapped_vault_key_b64?: string | null,
+  ): string;
 }

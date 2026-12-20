@@ -13,18 +13,23 @@ use axum::{
     http::{Request, StatusCode},
 };
 use base64::{Engine, engine::general_purpose::STANDARD};
+use hmac::{Hmac, Mac};
 use passwowld_core_crypto::{
     AccountKey, Argon2Params, IdentityKeypair, ItemAad, ItemKey, SecretKey, VaultAad, VaultKey,
     WrapAad, client_login_start, client_register_start, derive_root_secrets,
     unwrap_identity_keypair, unwrap_key, wrap_identity_keypair, wrap_key,
 };
 use passwowld_core_sync::{
-    ApiErrorResponse, ConflictResponse, EncryptedItemEnvelope, EncryptedVaultEnvelope,
-    InitialVaultRequest, ItemUpsertRequest, LoginFinishRequest, LoginFinishResponse,
-    LoginPrepareRequest, LoginPrepareResponse, LoginStartRequest, LoginStartResponse,
-    LogoutRequest, RefreshRequest, RefreshResponse, RegisterFinishRequest, RegisterFinishResponse,
-    RegisterPrepareRequest, RegisterPrepareResponse, RegisterStartRequest, RegisterStartResponse,
-    SyncPullResponse, VaultCreateRequest,
+    ApiErrorResponse, AuthenticatedLoginResponse, ConflictResponse, EncryptedItemEnvelope,
+    EncryptedVaultEnvelope, InitialVaultRequest, ItemRevisionsResponse, ItemUpsertRequest,
+    Login2faRequest, LoginFinishRequest, LoginFinishResponse, LoginPrepareRequest,
+    LoginPrepareResponse, LoginStartRequest, LoginStartResponse, LogoutRequest,
+    PasswordChangeFinishRequest, PasswordChangeFinishResponse, PasswordChangePrepareResponse,
+    PasswordChangeStartRequest, PasswordChangeStartResponse, RefreshRequest, RefreshResponse,
+    RegisterFinishRequest, RegisterFinishResponse, RegisterPrepareRequest, RegisterPrepareResponse,
+    RegisterStartRequest, RegisterStartResponse, RevokeSessionsResponse, SessionsListResponse,
+    SyncPullResponse, TotpConfirmRequest, TotpConfirmResponse, TotpDisableRequest,
+    TotpSetupResponse, TrashListResponse, TwoFactorStatusResponse, VaultCreateRequest,
 };
 use passwowld_core_vault::{
     Item, ItemKind, LoginData, SCHEMA_VERSION_V1, VaultMetadata, decrypt_item,
@@ -32,6 +37,7 @@ use passwowld_core_vault::{
 };
 use passwowld_server::{AppState, build_router};
 use serde::{Serialize, de::DeserializeOwned};
+use sha1::Sha1;
 use sqlx::{PgPool, Row, postgres::PgPoolOptions};
 use time::OffsetDateTime;
 use tower::ServiceExt;
@@ -325,6 +331,12 @@ async fn login_client(
     )
     .await;
     assert_eq!(status, StatusCode::OK);
+    let finish = match finish {
+        LoginFinishResponse::Authenticated(payload) => payload,
+        LoginFinishResponse::Requires2fa { .. } => {
+            unreachable!("login_client expects an account without 2FA enabled")
+        }
+    };
 
     let account_key = AccountKey::try_from_slice(
         unwrap_key(
@@ -1342,4 +1354,895 @@ async fn sse_sync_available_is_isolated_to_vault_members() {
             .await
             .expect("cleanup delete account");
     }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 1B end-to-end integration tests
+// ---------------------------------------------------------------------------
+
+fn decode_base32_rfc4648(input: &str) -> Vec<u8> {
+    let mut buffer: u32 = 0;
+    let mut bits: u32 = 0;
+    let mut out = Vec::new();
+    for ch in input.bytes() {
+        let val = match ch {
+            b'A'..=b'Z' => u32::from(ch - b'A'),
+            b'2'..=b'7' => u32::from(ch - b'2' + 26),
+            _ => continue,
+        };
+        buffer = (buffer << 5) | val;
+        bits += 5;
+        if bits >= 8 {
+            bits -= 8;
+            out.push(((buffer >> bits) & 0xFF) as u8);
+        }
+    }
+    out
+}
+
+fn totp_for_step(secret: &[u8], step: i64) -> String {
+    let mut mac = Hmac::<Sha1>::new_from_slice(secret).expect("hmac sha1 key");
+    mac.update(&(step as u64).to_be_bytes());
+    let digest = mac.finalize().into_bytes();
+    let offset = (digest[19] & 0x0F) as usize;
+    let bin = (u32::from(digest[offset] & 0x7F) << 24)
+        | (u32::from(digest[offset + 1]) << 16)
+        | (u32::from(digest[offset + 2]) << 8)
+        | u32::from(digest[offset + 3]);
+    format!("{:06}", bin % 1_000_000)
+}
+
+async fn opa_login_start_and_finish(
+    app: &axum::Router,
+    email: &str,
+    password: &str,
+    secret_key: &SecretKey,
+    device_name: &str,
+) -> (StatusCode, Vec<u8>) {
+    let (status, prepare): (StatusCode, LoginPrepareResponse) = request_json(
+        app,
+        "POST",
+        "/v1/auth/login/prepare",
+        None,
+        Some(&LoginPrepareRequest {
+            email: email.to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let root = derive(
+        email,
+        password,
+        secret_key,
+        &prepare.account_salt_b64,
+        &prepare.argon2,
+    );
+    let (login_state, credential_request) =
+        client_login_start(&root.opaque_password_key).expect("client login start");
+    let (status, start): (StatusCode, LoginStartResponse) = request_json(
+        app,
+        "POST",
+        "/v1/auth/login/start",
+        None,
+        Some(&LoginStartRequest {
+            email: email.to_owned(),
+            credential_request_b64: b64(&credential_request),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let (credential_finalization, _) = match login_state.finish(
+        &root.opaque_password_key,
+        &unb64(&start.credential_response_b64),
+    ) {
+        Ok(res) => res,
+        Err(_) => return (StatusCode::UNAUTHORIZED, Vec::new()),
+    };
+    request(
+        app,
+        "POST",
+        "/v1/auth/login/finish",
+        None,
+        Some(&LoginFinishRequest {
+            login_id: start.login_id,
+            credential_finalization_b64: b64(&credential_finalization),
+            device_name: device_name.to_owned(),
+        }),
+    )
+    .await
+}
+
+#[tokio::test]
+#[ignore = "requires live PostgreSQL instance via DATABASE_URL"]
+async fn phase1b_account_2fa_totp_recovery_and_disable() {
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for postgres integration");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to postgres");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run postgres migrations");
+
+    let app = build_router(Arc::new(AppState::for_test(Some(pool.clone()))));
+    let email = format!("2fa-{}@example.com", Uuid::now_v7().simple());
+    let password = "correct-horse-battery-staple";
+    let secret_key = SecretKey::generate();
+    let (client, _vault_id, _vault_key) =
+        register_and_login(&app, &email, password, &secret_key).await;
+
+    // 1. Initially disabled.
+    let (status, s0): (StatusCode, TwoFactorStatusResponse) = request_json(
+        &app,
+        "GET",
+        "/v1/auth/2fa/status",
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!s0.totp_enabled);
+    assert_eq!(s0.recovery_codes_remaining, 0);
+
+    // 2. Setup + confirm TOTP.
+    let (status, setup): (StatusCode, TotpSetupResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/2fa/totp/setup",
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(setup.otpauth_uri.starts_with("otpauth://totp/Passwowld:"));
+    let totp_secret = decode_base32_rfc4648(&setup.secret_base32);
+    assert_eq!(totp_secret.len(), 20);
+
+    let now_step = OffsetDateTime::now_utc().unix_timestamp().div_euclid(30);
+    // Use step - 1 to confirm so current step stays unused for login replay test.
+    let confirm_code = totp_for_step(&totp_secret, now_step - 1);
+    let (status, confirm): (StatusCode, TotpConfirmResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/2fa/totp/confirm",
+        Some(&client.access_token),
+        Some(&TotpConfirmRequest {
+            setup_id: setup.setup_id,
+            totp_code: confirm_code.clone(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(confirm.recovery_codes.len(), 10);
+
+    // 3. Login requires 2FA challenge without returning tokens or wrapped keys.
+    let (status, body) =
+        opa_login_start_and_finish(&app, &email, password, &secret_key, "2fa-device-1").await;
+    assert_eq!(status, StatusCode::OK);
+    let challenge_val: serde_json::Value = serde_json::from_slice(&body).unwrap();
+    assert_eq!(challenge_val["status"], "requires_2fa");
+    assert!(challenge_val.get("access_token").is_none());
+    assert!(challenge_val.get("wrapped_account_key_b64").is_none());
+    let challenge_id = Uuid::parse_str(challenge_val["challenge_id"].as_str().unwrap()).unwrap();
+
+    // 4. Wrong code and replayed confirm step are rejected with 401 invalid_2fa_code.
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/login/2fa",
+        None,
+        Some(&Login2faRequest {
+            challenge_id,
+            code: "000000".to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(err.code, "invalid_2fa_code");
+
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/login/2fa",
+        None,
+        Some(&Login2faRequest {
+            challenge_id,
+            code: confirm_code,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(err.code, "invalid_2fa_code");
+
+    // 5. Valid current-step TOTP login succeeds.
+    let login_totp = totp_for_step(&totp_secret, now_step);
+    let (status, auth_ok): (StatusCode, AuthenticatedLoginResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/login/2fa",
+        None,
+        Some(&Login2faRequest {
+            challenge_id,
+            code: login_totp,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(auth_ok.account_id, client.account_id);
+
+    // 6. Recovery code login succeeds once and fails on reuse.
+    let (status, body) =
+        opa_login_start_and_finish(&app, &email, password, &secret_key, "2fa-device-2").await;
+    assert_eq!(status, StatusCode::OK);
+    let LoginFinishResponse::Requires2fa { challenge_id, .. } =
+        serde_json::from_slice(&body).unwrap()
+    else {
+        unreachable!("expected requires_2fa");
+    };
+    let recovery = confirm.recovery_codes[0].clone();
+    let (status, _): (StatusCode, AuthenticatedLoginResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/login/2fa",
+        None,
+        Some(&Login2faRequest {
+            challenge_id,
+            code: recovery.to_lowercase(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, body) =
+        opa_login_start_and_finish(&app, &email, password, &secret_key, "2fa-device-3").await;
+    assert_eq!(status, StatusCode::OK);
+    let LoginFinishResponse::Requires2fa { challenge_id, .. } =
+        serde_json::from_slice(&body).unwrap()
+    else {
+        unreachable!("expected requires_2fa");
+    };
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/login/2fa",
+        None,
+        Some(&Login2faRequest {
+            challenge_id,
+            code: recovery,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(err.code, "invalid_2fa_code");
+
+    // 7. Status shows 9 remaining recovery codes.
+    let (status, s1): (StatusCode, TwoFactorStatusResponse) = request_json(
+        &app,
+        "GET",
+        "/v1/auth/2fa/status",
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(s1.totp_enabled);
+    assert_eq!(s1.recovery_codes_remaining, 9);
+
+    // 8. Disable 2FA using another unused recovery code.
+    let (status, _) = request(
+        &app,
+        "POST",
+        "/v1/auth/2fa/totp/disable",
+        Some(&client.access_token),
+        Some(&TotpDisableRequest {
+            code: confirm.recovery_codes[1].clone(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, s2): (StatusCode, TwoFactorStatusResponse) = request_json(
+        &app,
+        "GET",
+        "/v1/auth/2fa/status",
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(!s2.totp_enabled);
+    assert_eq!(s2.recovery_codes_remaining, 0);
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(client.account_id)
+        .execute(&pool)
+        .await
+        .expect("cleanup delete account");
+}
+
+#[tokio::test]
+#[ignore = "requires live PostgreSQL instance via DATABASE_URL"]
+async fn phase1b_master_password_change_revokes_other_sessions_and_preserves_vault() {
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for postgres integration");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to postgres");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run postgres migrations");
+
+    let app = build_router(Arc::new(AppState::for_test(Some(pool.clone()))));
+    let email = format!("pwchg-{}@example.com", Uuid::now_v7().simple());
+    let old_password = "old-master-password";
+    let new_password = "new-stronger-master-password";
+    let secret_key = SecretKey::generate();
+    let (session_1, vault_id, vault_key) =
+        register_and_login(&app, &email, old_password, &secret_key).await;
+    let session_2 = login_client(&app, &email, old_password, &secret_key).await;
+
+    // Create an item encrypted under the vault key before password change.
+    let item_id = Uuid::now_v7();
+    let item_key = ItemKey::generate();
+    let wrapped_item_key = wrap_key(
+        vault_key.as_symmetric(),
+        item_key.as_symmetric(),
+        &WrapAad {
+            purpose: "item_key",
+            entity_id: item_id,
+            key_version: 1,
+        },
+    )
+    .unwrap();
+    let (status, _): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/items"),
+        Some(&session_1.access_token),
+        Some(&ItemUpsertRequest {
+            id: item_id,
+            key_version: 1,
+            wrapped_item_key_b64: b64(&wrapped_item_key),
+            ciphertext_b64: b64(&encrypt_item(
+                &login_item(item_id, vault_id, "Before Change", "survives-pw-change"),
+                &item_key,
+                1,
+                1,
+            )
+            .unwrap()),
+            expected_revision: 0,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Wrong current password is rejected with 401 invalid_credentials.
+    let (status, prep_bad): (StatusCode, PasswordChangePrepareResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/password/prepare",
+        Some(&session_1.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let bad_root = derive(
+        &email,
+        "wrong-current-password",
+        &secret_key,
+        &prep_bad.current_account_salt_b64,
+        &prep_bad.current_argon2,
+    );
+    let new_root_bad = derive(
+        &email,
+        new_password,
+        &secret_key,
+        &prep_bad.new_account_salt_b64,
+        &prep_bad.new_argon2,
+    );
+    let (bad_login_state, bad_cred_req) =
+        client_login_start(&bad_root.opaque_password_key).unwrap();
+    let (_new_reg_state, new_reg_req) =
+        client_register_start(&new_root_bad.opaque_password_key).unwrap();
+    let (status, start_bad): (StatusCode, PasswordChangeStartResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/password/start",
+        Some(&session_1.access_token),
+        Some(&PasswordChangeStartRequest {
+            password_change_id: prep_bad.password_change_id,
+            current_credential_request_b64: b64(&bad_cred_req),
+            new_registration_request_b64: b64(&new_reg_req),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(
+        bad_login_state
+            .finish(
+                &bad_root.opaque_password_key,
+                &unb64(&start_bad.current_credential_response_b64),
+            )
+            .is_err()
+    );
+    // Server must also reject a bogus finalization with 401 invalid_credentials.
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/password/finish",
+        Some(&session_1.access_token),
+        Some(&PasswordChangeFinishRequest {
+            password_change_id: prep_bad.password_change_id,
+            current_credential_finalization_b64: b64(&[0u8; 64]),
+            new_registration_upload_b64: b64(&[0u8; 64]),
+            wrapped_account_key_b64: b64(&[0u8; 73]),
+            wrapped_identity_priv_b64: b64(&[0u8; 105]),
+            account_key_version: 2,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    assert_eq!(err.code, "invalid_credentials");
+
+    // Valid password change with re-wrapped AccountKey (version 2).
+    let (status, prep): (StatusCode, PasswordChangePrepareResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/password/prepare",
+        Some(&session_1.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let cur_root = derive(
+        &email,
+        old_password,
+        &secret_key,
+        &prep.current_account_salt_b64,
+        &prep.current_argon2,
+    );
+    let new_root = derive(
+        &email,
+        new_password,
+        &secret_key,
+        &prep.new_account_salt_b64,
+        &prep.new_argon2,
+    );
+    let (cur_login_state, cur_cred_req) =
+        client_login_start(&cur_root.opaque_password_key).unwrap();
+    let (new_reg_state, new_reg_req) =
+        client_register_start(&new_root.opaque_password_key).unwrap();
+    let (status, start): (StatusCode, PasswordChangeStartResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/password/start",
+        Some(&session_1.access_token),
+        Some(&PasswordChangeStartRequest {
+            password_change_id: prep.password_change_id,
+            current_credential_request_b64: b64(&cur_cred_req),
+            new_registration_request_b64: b64(&new_reg_req),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (cur_fin, _) = cur_login_state
+        .finish(
+            &cur_root.opaque_password_key,
+            &unb64(&start.current_credential_response_b64),
+        )
+        .expect("current opaque finish");
+    let new_upload = new_reg_state
+        .finish(
+            &new_root.opaque_password_key,
+            &unb64(&start.new_registration_response_b64),
+        )
+        .expect("new opaque register finish");
+    let rewrapped_ak = wrap_key(
+        new_root.master_key.as_symmetric(),
+        session_1.account_key.as_symmetric(),
+        &WrapAad {
+            purpose: "account_key",
+            entity_id: session_1.account_id,
+            key_version: 2,
+        },
+    )
+    .expect("rewrap account key");
+    let rewrapped_identity = wrap_identity_keypair(
+        &session_1.account_key,
+        &session_1.identity,
+        session_1.account_id,
+        2,
+    )
+    .expect("rewrap identity keypair");
+
+    let (status, fin): (StatusCode, PasswordChangeFinishResponse) = request_json(
+        &app,
+        "POST",
+        "/v1/auth/password/finish",
+        Some(&session_1.access_token),
+        Some(&PasswordChangeFinishRequest {
+            password_change_id: prep.password_change_id,
+            current_credential_finalization_b64: b64(&cur_fin),
+            new_registration_upload_b64: b64(&new_upload),
+            wrapped_account_key_b64: b64(&rewrapped_ak),
+            wrapped_identity_priv_b64: b64(&rewrapped_identity),
+            account_key_version: 2,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(fin.account_key_version, 2);
+    assert_eq!(fin.revoked_sessions, 1);
+
+    // Other session is immediately revoked (401).
+    let (status, _) = request(
+        &app,
+        "GET",
+        "/v1/sessions",
+        Some(&session_2.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // Old password login fails.
+    let (status, _) =
+        opa_login_start_and_finish(&app, &email, old_password, &secret_key, "old-pw-retry").await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    // New password + same Secret Key logs in and decrypts existing Vault & Item.
+    let (status, body) =
+        opa_login_start_and_finish(&app, &email, new_password, &secret_key, "new-pw-device").await;
+    assert_eq!(status, StatusCode::OK);
+    let LoginFinishResponse::Authenticated(login_ok) = serde_json::from_slice(&body).unwrap()
+    else {
+        unreachable!("expected authenticated");
+    };
+    assert_eq!(login_ok.account_key_version, 2);
+    let recovered_ak = AccountKey::try_from_slice(
+        unwrap_key(
+            new_root.master_key.as_symmetric(),
+            &unb64(&login_ok.wrapped_account_key_b64),
+            &WrapAad {
+                purpose: "account_key",
+                entity_id: login_ok.account_id,
+                key_version: 2,
+            },
+        )
+        .expect("unwrap rewrapped account key")
+        .as_bytes(),
+    )
+    .unwrap();
+    let recovered_identity = unwrap_identity_keypair(
+        &recovered_ak,
+        &unb64(&login_ok.wrapped_identity_priv_b64),
+        login_ok.account_id,
+        2,
+    )
+    .expect("unwrap rewrapped identity keypair with account_key_version 2");
+    assert_eq!(
+        recovered_identity.x25519_public_key(),
+        session_1.identity.x25519_public_key()
+    );
+    assert_eq!(
+        recovered_identity.ed25519_public_key(),
+        session_1.identity.ed25519_public_key()
+    );
+    let (status, pulled): (StatusCode, SyncPullResponse) = request_json(
+        &app,
+        "GET",
+        "/v1/sync?since=0",
+        Some(&login_ok.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let vault_env = pulled.vaults.iter().find(|v| v.id == vault_id).unwrap();
+    let _meta = decrypt_vault_envelope(vault_env, &recovered_ak);
+    let recovered_vk = VaultKey::try_from_slice(
+        unwrap_key(
+            recovered_ak.as_symmetric(),
+            &unb64(&vault_env.wrapped_vault_key_b64),
+            &WrapAad {
+                purpose: "vault_key",
+                entity_id: vault_id,
+                key_version: vault_env.key_version,
+            },
+        )
+        .unwrap()
+        .as_bytes(),
+    )
+    .unwrap();
+    let item_env = pulled.items.iter().find(|i| i.id == item_id).unwrap();
+    let decrypted = decrypt_item_envelope(item_env, &recovered_vk);
+    assert_eq!(decrypted.title, "Before Change");
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(session_1.account_id)
+        .execute(&pool)
+        .await
+        .expect("cleanup delete account");
+}
+
+#[tokio::test]
+#[ignore = "requires live PostgreSQL instance via DATABASE_URL"]
+async fn phase1b_sessions_list_and_revoke() {
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for postgres integration");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to postgres");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run postgres migrations");
+
+    let app = build_router(Arc::new(AppState::for_test(Some(pool.clone()))));
+    let email = format!("sess-{}@example.com", Uuid::now_v7().simple());
+    let password = "session-password-123";
+    let secret_key = SecretKey::generate();
+    let (s1, _, _) = register_and_login(&app, &email, password, &secret_key).await;
+    let s2 = login_client(&app, &email, password, &secret_key).await;
+    let s3 = login_client(&app, &email, password, &secret_key).await;
+
+    let (status, list): (StatusCode, SessionsListResponse) = request_json(
+        &app,
+        "GET",
+        "/v1/sessions",
+        Some(&s1.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.sessions.len(), 3);
+    assert_eq!(list.sessions.iter().filter(|s| s.is_current).count(), 1);
+
+    let other_id = list.sessions.iter().find(|s| !s.is_current).unwrap().id;
+    let (status, _) = request(
+        &app,
+        "DELETE",
+        &format!("/v1/sessions/{other_id}"),
+        Some(&s1.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    // Revoking remaining other sessions revokes exactly 1 (leaving s1).
+    let (status, revoked): (StatusCode, RevokeSessionsResponse) = request_json(
+        &app,
+        "DELETE",
+        "/v1/sessions",
+        Some(&s1.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(revoked.revoked_sessions, 1);
+
+    let (status, _) = request(
+        &app,
+        "GET",
+        "/v1/sessions",
+        Some(&s2.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+    let (status, _) = request(
+        &app,
+        "GET",
+        "/v1/sessions",
+        Some(&s3.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED);
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(s1.account_id)
+        .execute(&pool)
+        .await
+        .expect("cleanup delete account");
+}
+
+#[tokio::test]
+#[ignore = "requires live PostgreSQL instance via DATABASE_URL"]
+async fn phase1b_trash_restore_permanent_delete_and_revisions() {
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for postgres integration");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to postgres");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run postgres migrations");
+
+    let app = build_router(Arc::new(AppState::for_test(Some(pool.clone()))));
+    let email = format!("trash-{}@example.com", Uuid::now_v7().simple());
+    let password = "trash-password-123";
+    let secret_key = SecretKey::generate();
+    let (client, vault_id, vault_key) =
+        register_and_login(&app, &email, password, &secret_key).await;
+
+    let item_id = Uuid::now_v7();
+    let item_key = ItemKey::generate();
+    let wrapped_item_key = wrap_key(
+        vault_key.as_symmetric(),
+        item_key.as_symmetric(),
+        &WrapAad {
+            purpose: "item_key",
+            entity_id: item_id,
+            key_version: 1,
+        },
+    )
+    .unwrap();
+
+    // Create rev 1.
+    let (status, _): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/items"),
+        Some(&client.access_token),
+        Some(&ItemUpsertRequest {
+            id: item_id,
+            key_version: 1,
+            wrapped_item_key_b64: b64(&wrapped_item_key),
+            ciphertext_b64: b64(&encrypt_item(
+                &login_item(item_id, vault_id, "v1 title", "pw-1"),
+                &item_key,
+                1,
+                1,
+            )
+            .unwrap()),
+            expected_revision: 0,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Update to rev 2 and rev 3.
+    for (expected, title, pw) in [(1, "v2 title", "pw-2"), (2, "v3 title", "pw-3")] {
+        let (status, _): (StatusCode, EncryptedItemEnvelope) = request_json(
+            &app,
+            "PUT",
+            &format!("/v1/vaults/{vault_id}/items/{item_id}"),
+            Some(&client.access_token),
+            Some(&ItemUpsertRequest {
+                id: item_id,
+                key_version: 1,
+                wrapped_item_key_b64: b64(&wrapped_item_key),
+                ciphertext_b64: b64(&encrypt_item(
+                    &login_item(item_id, vault_id, title, pw),
+                    &item_key,
+                    1,
+                    expected + 1,
+                )
+                .unwrap()),
+                expected_revision: expected,
+            }),
+        )
+        .await;
+        assert_eq!(status, StatusCode::OK);
+    }
+
+    // Revisions returns rev 2 then rev 1, both decryptable with their ItemAad(revision).
+    let (status, revs): (StatusCode, ItemRevisionsResponse) = request_json(
+        &app,
+        "GET",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}/revisions"),
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(revs.revisions.len(), 2);
+    assert_eq!(revs.revisions[0].revision, 2);
+    assert_eq!(revs.revisions[1].revision, 1);
+    for (rev_env, expected_title) in revs.revisions.iter().zip(["v2 title", "v1 title"]) {
+        let dec = decrypt_item(
+            &unb64(&rev_env.ciphertext_b64),
+            &item_key,
+            ItemAad {
+                vault_id,
+                item_id,
+                key_version: rev_env.key_version,
+                revision: rev_env.revision,
+            },
+        )
+        .expect("decrypt archived revision");
+        assert_eq!(dec.title, expected_title);
+    }
+
+    // Soft-delete -> appears in /v1/trash.
+    let (status, deleted_env): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "DELETE",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}"),
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(deleted_env.deleted_at.is_some());
+
+    let (status, trash): (StatusCode, TrashListResponse) = request_json(
+        &app,
+        "GET",
+        "/v1/trash",
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(trash.items.iter().any(|i| i.id == item_id));
+
+    // Restore -> deleted_at cleared, revision unchanged, sync_seq increased, decryptable.
+    let (status, restored): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}/restore"),
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert!(restored.deleted_at.is_none());
+    assert_eq!(restored.revision, deleted_env.revision);
+    assert!(restored.sync_seq > deleted_env.sync_seq);
+    assert_eq!(
+        decrypt_item_envelope(&restored, &vault_key).title,
+        "v3 title"
+    );
+
+    // Restoring a live item fails with 400 invalid_request.
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}/restore"),
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err.code, "invalid_request");
+
+    // Permanent delete removes row and cascades item_revisions.
+    let (status, _) = request(
+        &app,
+        "DELETE",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}?permanent=true"),
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, _) = request(
+        &app,
+        "GET",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}/revisions"),
+        Some(&client.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    sqlx::query("DELETE FROM accounts WHERE id = $1")
+        .bind(client.account_id)
+        .execute(&pool)
+        .await
+        .expect("cleanup delete account");
 }
