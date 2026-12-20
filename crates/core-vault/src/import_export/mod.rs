@@ -1,5 +1,6 @@
 pub mod bitwarden;
 pub mod csv;
+pub mod keepass;
 pub mod onepassword;
 pub mod protonpass;
 pub mod pwld;
@@ -12,6 +13,7 @@ use crate::model::{ImportFormat, Item, VaultMetadata};
 
 pub use bitwarden::import_bitwarden_json;
 pub use csv::{export_browser_csv, import_browser_csv};
+pub use keepass::{KdbxExportParams, export_kdbx, export_kdbx_with_params, import_kdbx};
 pub use onepassword::import_onepassword_1pux;
 pub use protonpass::import_proton_pass;
 pub use pwld::{
@@ -58,8 +60,13 @@ pub fn import_bytes(
         ImportFormat::OnePassword1pux => import_onepassword_1pux(data),
         ImportFormat::BitwardenJson => import_bitwarden_json(data),
         ImportFormat::ProtonPassJson => import_proton_pass(data),
-        ImportFormat::KeePassKdbx => Err(VaultError::ImportError(
-            "KeePass KDBX import is scheduled for Phase 3".to_owned(),
-        )),
+        ImportFormat::KeePassKdbx => {
+            let pw = password.ok_or_else(|| {
+                VaultError::InvalidBackupFormat(
+                    "password is required to decrypt a KeePass .kdbx database".to_owned(),
+                )
+            })?;
+            import_kdbx(data, pw)
+        }
     }
 }
