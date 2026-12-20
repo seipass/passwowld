@@ -1171,6 +1171,9 @@ export default function App() {
                     };
                     sessionRef.current = updated;
                     setSession(updated);
+                    void clearQuickPin(session.api.baseUrl, session.accountId);
+                    setHasQuickPin(false);
+                    setRemainingPinAttempts(MAX_QUICK_PIN_ATTEMPTS);
                   }}
                 />
               ) : (

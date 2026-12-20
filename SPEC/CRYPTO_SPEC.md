@@ -113,6 +113,7 @@ Master Password + Secret Key
 - **鍵ラップ用 AAD (`WrapAad`)**:
   `b"passwowld:aad:v1:wrap"` || `purpose_len (u16 BE)` || `purpose_utf8` || `entity_id (16B UUID)` || `key_version (u32 BE)`
   - 規定 `purpose` 値（クライアント鍵階層）: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_keypair"`
+  - 規定 `purpose` 値（クライアントローカル Quick PIN ラップ専用）: `"quick_pin_account_key"`（Argon2id で PIN から導出した鍵で `AccountKey` をローカルラップし、IndexedDB にのみ保存）
   - 規定 `purpose` 値（サーバー側補助暗号専用）: `"totp_2fa_secret"`
 
 ---

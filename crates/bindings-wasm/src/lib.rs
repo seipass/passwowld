@@ -947,8 +947,6 @@ impl ClientCore {
         )
         .map_err(|e| err("encryption_failed", e))?;
 
-        self.account_key_version = Some(new_account_key_version);
-
         let payload = PasswordChangeFinishJson {
             current_credential_finalization_b64: B64.encode(current_finalization),
             new_registration_upload_b64: B64.encode(new_upload),
@@ -957,6 +955,17 @@ impl ClientCore {
             account_key_version: new_account_key_version,
         };
         serde_json::to_string(&payload).map_err(|e| err("internal_error", e))
+    }
+
+    fn confirm_password_change(&mut self, new_account_key_version: u32) -> CoreResult<()> {
+        if self.account_key.is_none() {
+            return Err("locked: vault is locked".to_owned());
+        }
+        if new_account_key_version == 0 {
+            return Err("invalid_request: account_key_version must be >= 1".to_owned());
+        }
+        self.account_key_version = Some(new_account_key_version);
+        Ok(())
     }
 
     fn create_quick_pin_envelope(&self, pin: &str) -> CoreResult<String> {
@@ -1479,6 +1488,7 @@ impl PasswowldClient {
     /// `AccountKey` under the new `MasterKey` and the `IdentityKeypair` under
     /// the new `account_key_version`. Returns JSON
     /// `{ current_credential_finalization_b64, new_registration_upload_b64, wrapped_account_key_b64, wrapped_identity_priv_b64, account_key_version }`.
+    /// Call `confirm_password_change` only after the server commits the change.
     pub fn password_change_finish(
         &mut self,
         start_response_json: &str,
@@ -1486,6 +1496,14 @@ impl PasswowldClient {
     ) -> Result<String, JsError> {
         self.core
             .password_change_finish(start_response_json, new_account_key_version)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Advances the in-WASM `account_key_version` after the server confirms
+    /// `POST /v1/auth/password/finish`.
+    pub fn confirm_password_change(&mut self, new_account_key_version: u32) -> Result<(), JsError> {
+        self.core
+            .confirm_password_change(new_account_key_version)
             .map_err(|e| JsError::new(&e))
     }
 
@@ -2060,6 +2078,11 @@ mod tests {
                 .unwrap(),
         )
         .unwrap();
+        // Version must NOT advance locally until server commit is confirmed.
+        assert_eq!(client.account_key_version, Some(1));
+        assert!(client.confirm_password_change(0).is_err());
+        client.confirm_password_change(2).unwrap();
+        assert_eq!(client.account_key_version, Some(2));
         server_login
             .finish(
                 &B64.decode(
