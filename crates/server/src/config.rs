@@ -7,6 +7,8 @@
 //! | `REGISTRATION_ENABLED` | `true` | allow new account registration |
 //! | `JWT_SECRET` | *(ephemeral, warned)* | HS256 signing secret, >= 16 bytes |
 //! | `OPAQUE_SERVER_SETUP_B64` | *(ephemeral, warned)* | base64 OPAQUE server setup |
+//! | `SERVER_KMS_KEY_B64` | *(ephemeral, warned)* | 32-byte base64 key for account 2FA TOTP secrets only |
+//! | `CORS_ALLOWED_ORIGINS` | *(permissive, warned)* | comma-separated allowed origins |
 //! | `ARGON2_MEMORY_KIB` | `65536` | Argon2id memory for new accounts |
 //! | `ARGON2_ITERATIONS` | `3` | Argon2id iterations for new accounts |
 //! | `ARGON2_PARALLELISM` | `4` | Argon2id parallelism for new accounts |
@@ -26,9 +28,10 @@ use base64::{
     Engine,
     engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD},
 };
-use passwowld_core_crypto::{Argon2Params, OpaqueServerSetup};
+use passwowld_core_crypto::{Argon2Params, OpaqueServerSetup, SymmetricKey};
 use rand_core::{OsRng, RngCore};
 use thiserror::Error;
+use zeroize::Zeroize;
 
 use crate::state::DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE;
 
@@ -52,6 +55,8 @@ pub struct ServerConfig {
     pub registration_enabled: bool,
     pub jwt_secret: Vec<u8>,
     pub opaque_server_setup: OpaqueServerSetup,
+    pub server_kms_key: SymmetricKey,
+    pub cors_allowed_origins: Vec<String>,
     pub argon2_params: Argon2Params,
     pub auth_rate_limit_per_minute: u32,
 }
@@ -64,6 +69,8 @@ impl fmt::Debug for ServerConfig {
             .field("registration_enabled", &self.registration_enabled)
             .field("jwt_secret", &"[REDACTED]")
             .field("opaque_server_setup", &"[REDACTED]")
+            .field("server_kms_key", &"[REDACTED]")
+            .field("cors_allowed_origins", &self.cors_allowed_origins)
             .field("argon2_params", &self.argon2_params)
             .field(
                 "auth_rate_limit_per_minute",
@@ -138,6 +145,58 @@ fn opaque_setup_from_env() -> Result<OpaqueServerSetup, ConfigError> {
     }
 }
 
+fn kms_key_from_env() -> Result<SymmetricKey, ConfigError> {
+    parse_kms_key(env::var("SERVER_KMS_KEY_B64").ok().as_deref())
+}
+
+pub(crate) fn parse_kms_key(raw: Option<&str>) -> Result<SymmetricKey, ConfigError> {
+    match raw {
+        Some(encoded) if !encoded.trim().is_empty() => {
+            let trimmed = encoded.trim();
+            let mut bytes = STANDARD
+                .decode(trimmed)
+                .or_else(|_| URL_SAFE_NO_PAD.decode(trimmed))
+                .map_err(|_| ConfigError::InvalidEnv {
+                    name: "SERVER_KMS_KEY_B64",
+                    reason: "is not valid base64".to_owned(),
+                })?;
+            let key = SymmetricKey::try_from_slice(&bytes).map_err(|_| ConfigError::InvalidEnv {
+                name: "SERVER_KMS_KEY_B64",
+                reason: "must decode to exactly 32 bytes".to_owned(),
+            });
+            bytes.zeroize();
+            key
+        }
+        _ => {
+            tracing::warn!(
+                "SERVER_KMS_KEY_B64 is not set; generating an ephemeral KMS key. \
+                 Encrypted account 2FA secrets will NOT be decryptable after restart. \
+                 Set SERVER_KMS_KEY_B64 in production."
+            );
+            Ok(SymmetricKey::generate())
+        }
+    }
+}
+
+pub(crate) fn parse_cors_allowed_origins(raw: Option<&str>) -> Result<Vec<String>, ConfigError> {
+    let Some(value) = raw else {
+        return Ok(Vec::new());
+    };
+    let mut origins = Vec::new();
+    for entry in value.split(',') {
+        let trimmed = entry.trim();
+        if trimmed.is_empty() {
+            continue;
+        }
+        axum::http::HeaderValue::from_str(trimmed).map_err(|_| ConfigError::InvalidEnv {
+            name: "CORS_ALLOWED_ORIGINS",
+            reason: format!("contains an invalid origin header value: {trimmed}"),
+        })?;
+        origins.push(trimmed.to_owned());
+    }
+    Ok(origins)
+}
+
 impl ServerConfig {
     pub fn from_env() -> Result<Self, ConfigError> {
         let bind_raw = env::var("BIND_ADDR").unwrap_or_else(|_| "0.0.0.0:8080".to_owned());
@@ -174,11 +233,52 @@ impl ServerConfig {
             registration_enabled,
             jwt_secret: jwt_secret_from_env()?,
             opaque_server_setup: opaque_setup_from_env()?,
+            server_kms_key: kms_key_from_env()?,
+            cors_allowed_origins: parse_cors_allowed_origins(
+                env::var("CORS_ALLOWED_ORIGINS").ok().as_deref(),
+            )?,
             argon2_params,
             auth_rate_limit_per_minute: parse_u32_env(
                 "AUTH_RATE_LIMIT_PER_MINUTE",
                 DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE,
             )?,
         })
+    }
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, clippy::expect_used)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_kms_key_validates_base64_and_length() {
+        let raw = [0x42u8; 32];
+        let encoded = STANDARD.encode(raw);
+        let key = parse_kms_key(Some(&encoded)).unwrap();
+        assert_eq!(key.as_bytes(), &raw);
+
+        assert!(parse_kms_key(Some("not-base64!!!")).is_err());
+        assert!(parse_kms_key(Some(&STANDARD.encode([0x42u8; 16]))).is_err());
+
+        // Unset / empty generates a random 32-byte key.
+        let ephemeral = parse_kms_key(None).unwrap();
+        assert_ne!(ephemeral.as_bytes(), &[0u8; 32]);
+    }
+
+    #[test]
+    fn parse_cors_allowed_origins_splits_trims_and_validates() {
+        assert!(parse_cors_allowed_origins(None).unwrap().is_empty());
+        assert!(
+            parse_cors_allowed_origins(Some("  ,  "))
+                .unwrap()
+                .is_empty()
+        );
+        assert_eq!(
+            parse_cors_allowed_origins(Some(" https://vault.example.com, http://localhost:5173 ,"))
+                .unwrap(),
+            vec!["https://vault.example.com", "http://localhost:5173"]
+        );
+        assert!(parse_cors_allowed_origins(Some("https://bad\norigin")).is_err());
     }
 }

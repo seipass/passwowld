@@ -112,7 +112,8 @@ Master Password + Secret Key
   `b"passwowld:aad:v1:vault"` || `vault_id (16B UUID)` || `key_version (u32 BE)` || `revision (u64 BE)`
 - **鍵ラップ用 AAD (`WrapAad`)**:
   `b"passwowld:aad:v1:wrap"` || `purpose_len (u16 BE)` || `purpose_utf8` || `entity_id (16B UUID)` || `key_version (u32 BE)`
-  - 規定 `purpose` 値: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_keypair"`
+  - 規定 `purpose` 値（クライアント鍵階層）: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_keypair"`
+  - 規定 `purpose` 値（サーバー側補助暗号専用）: `"totp_2fa_secret"`
 
 ---
 
@@ -151,10 +152,13 @@ Master Password + Secret Key
 
 ---
 
-## 10. サーバー側補助暗号（アカウント 2FA シークレット）
+## 10. サーバー側補助暗号（アカウント 2FA シークレット・リカバリーコード）
 
-- アカウント自体のログイン用 2FA（TOTP）シークレットはサーバーで検証する必要があるため、`accounts.totp_2fa_secret_enc` にサーバー専用の `SERVER_KMS_KEY_B64`（32 bytes、`XChaCha20-Poly1305`）で保存時暗号化して格納する。
-- この鍵は **アカウント 2FA シークレット保護専用** であり、ユーザーの Vault 暗号階層（`MK` / `AK` / `VK` / `IK`）とは完全に独立している。
+- アカウント自体のログイン用 2FA（TOTP: RFC 6238, SHA-1, 6 桁, 30 秒, 許容 ±1 ステップ）シークレット（20 bytes）はサーバーで検証する必要があるため、`accounts.totp_2fa_secret_enc` にサーバー専用の `SERVER_KMS_KEY_B64`（32 bytes、`XChaCha20-Poly1305`）で保存時暗号化して格納する。
+  - AAD には `WrapAad { purpose: "totp_2fa_secret", entity_id: account_id, key_version: 1 }` を束縛し、他アカウントへの暗号文すり替えを防止する。
+- リプレイ防止のため、検証成功した最新の 30 秒ステップを `accounts.totp_2fa_last_step` に記録し、同一または過去のステップのコードを拒否する。
+- リカバリーコード（10 個、`XXXX-XXXX-XXXX` 形式、大文字 Crockford Base32 文字種で各 60-bit エントロピー）は平文を保存せず、`SHA-256("passwowld:v1:recovery:" || account_id (16B) || normalized_code_utf8)`（`normalized_code` は大文字化・ハイフン/空白除去）のみを `account_recovery_codes.code_hash` に保存する。検証は定数時間比較で行う。
+- `SERVER_KMS_KEY_B64` は **アカウント 2FA シークレット保護専用** であり、ユーザーの Vault 暗号階層（`MK` / `AK` / `VK` / `IK`）とは完全に独立している。
 
 ---
 

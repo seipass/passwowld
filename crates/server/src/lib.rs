@@ -7,22 +7,24 @@
 
 pub mod config;
 
+mod account;
 mod auth;
 mod error;
 mod jwt;
 mod rate_limit;
 mod resources;
 mod state;
+mod totp;
 
 use std::sync::Arc;
 
 use axum::{
     Json, Router,
     extract::{DefaultBodyLimit, State},
-    http::StatusCode,
+    http::{HeaderValue, Method, StatusCode, header},
     middleware,
     response::IntoResponse,
-    routing::{get, post, put},
+    routing::{delete, get, post, put},
 };
 use passwowld_core_sync::{PROTOCOL_VERSION_V1, ServerStatusResponse};
 use serde::Serialize;
@@ -42,8 +44,38 @@ struct HealthResponse {
     database: &'static str,
 }
 
+fn build_cors_layer(allowed_origins: &[String]) -> CorsLayer {
+    if allowed_origins.is_empty() {
+        tracing::warn!(
+            "CORS_ALLOWED_ORIGINS is not set; using permissive CORS. \
+             Set CORS_ALLOWED_ORIGINS in production."
+        );
+        return CorsLayer::permissive();
+    }
+    let origins: Vec<HeaderValue> = allowed_origins
+        .iter()
+        .filter_map(|origin| HeaderValue::from_str(origin).ok())
+        .collect();
+    if origins.is_empty() {
+        tracing::warn!("no valid origins in CORS_ALLOWED_ORIGINS; using permissive CORS");
+        return CorsLayer::permissive();
+    }
+    CorsLayer::new()
+        .allow_origin(origins)
+        .allow_methods([
+            Method::GET,
+            Method::POST,
+            Method::PUT,
+            Method::DELETE,
+            Method::OPTIONS,
+        ])
+        .allow_headers([header::AUTHORIZATION, header::CONTENT_TYPE, header::ACCEPT])
+}
+
 /// Builds the full HTTP router around shared state.
 pub fn build_router(state: Arc<AppState>) -> Router {
+    let cors = build_cors_layer(&state.cors_allowed_origins);
+
     let auth_routes = Router::new()
         .route("/v1/auth/register/prepare", post(auth::register_prepare))
         .route("/v1/auth/register/start", post(auth::register_start))
@@ -51,8 +83,16 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v1/auth/login/prepare", post(auth::login_prepare))
         .route("/v1/auth/login/start", post(auth::login_start))
         .route("/v1/auth/login/finish", post(auth::login_finish))
+        .route("/v1/auth/login/2fa", post(auth::login_2fa))
         .route("/v1/auth/refresh", post(auth::refresh))
         .route("/v1/auth/logout", post(auth::logout))
+        .route("/v1/auth/2fa/status", get(account::two_factor_status))
+        .route("/v1/auth/2fa/totp/setup", post(account::totp_setup))
+        .route("/v1/auth/2fa/totp/confirm", post(account::totp_confirm))
+        .route("/v1/auth/2fa/totp/disable", post(account::totp_disable))
+        .route("/v1/auth/password/prepare", post(account::password_prepare))
+        .route("/v1/auth/password/start", post(account::password_start))
+        .route("/v1/auth/password/finish", post(account::password_finish))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::ip_rate_limit,
@@ -62,6 +102,11 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/healthz", get(healthz))
         .route("/v1/status", get(v1_status))
         .merge(auth_routes)
+        .route(
+            "/v1/sessions",
+            get(account::list_sessions).delete(account::revoke_other_sessions),
+        )
+        .route("/v1/sessions/{session_id}", delete(account::revoke_session))
         .route("/v1/vaults", post(resources::create_vault))
         .route(
             "/v1/vaults/{vault_id}",
@@ -72,12 +117,21 @@ pub fn build_router(state: Arc<AppState>) -> Router {
             "/v1/vaults/{vault_id}/items/{item_id}",
             put(resources::update_item).delete(resources::delete_item),
         )
+        .route(
+            "/v1/vaults/{vault_id}/items/{item_id}/restore",
+            post(resources::restore_item),
+        )
+        .route(
+            "/v1/vaults/{vault_id}/items/{item_id}/revisions",
+            get(resources::list_item_revisions),
+        )
+        .route("/v1/trash", get(resources::list_trash))
         .route("/v1/sync", get(resources::sync))
         .route("/v1/events", get(resources::events))
         .fallback(not_found)
         .layer(DefaultBodyLimit::max(MAX_BODY_BYTES))
         .layer(TraceLayer::new_for_http())
-        .layer(CorsLayer::permissive())
+        .layer(cors)
         .with_state(state)
 }
 
@@ -220,5 +274,48 @@ mod tests {
             .unwrap();
         let json: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(json["code"], "registration_disabled");
+    }
+
+    #[tokio::test]
+    async fn cors_allowed_origins_restricts_allow_origin_header() {
+        let mut state = AppState::for_test(None);
+        state.cors_allowed_origins = vec!["https://vault.example.com".to_owned()];
+        let app = build_router(Arc::new(state));
+
+        let allowed = app
+            .clone()
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/status")
+                    .header("origin", "https://vault.example.com")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(
+            allowed
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .and_then(|v| v.to_str().ok()),
+            Some("https://vault.example.com")
+        );
+
+        let disallowed = app
+            .oneshot(
+                Request::builder()
+                    .uri("/v1/status")
+                    .header("origin", "https://evil.example.com")
+                    .body(Body::empty())
+                    .unwrap(),
+            )
+            .await
+            .unwrap();
+        assert!(
+            disallowed
+                .headers()
+                .get(header::ACCESS_CONTROL_ALLOW_ORIGIN)
+                .is_none()
+        );
     }
 }

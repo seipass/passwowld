@@ -15,12 +15,17 @@ pub mod dto;
 pub mod state;
 
 pub use dto::{
-    ApiErrorResponse, Argon2ParamsDto, ConflictResponse, EncryptedItemEnvelope,
-    EncryptedVaultEnvelope, InitialVaultRequest, ItemUpsertRequest, LoginFinishRequest,
+    ApiErrorResponse, Argon2ParamsDto, AuthenticatedLoginResponse, ConflictResponse,
+    EncryptedItemEnvelope, EncryptedVaultEnvelope, InitialVaultRequest, ItemRevisionEnvelope,
+    ItemRevisionsResponse, ItemUpsertRequest, Login2faRequest, LoginFinishRequest,
     LoginFinishResponse, LoginPrepareRequest, LoginPrepareResponse, LoginStartRequest,
-    LoginStartResponse, LogoutRequest, RefreshRequest, RefreshResponse, RegisterFinishRequest,
-    RegisterFinishResponse, RegisterPrepareRequest, RegisterPrepareResponse, RegisterStartRequest,
-    RegisterStartResponse, ServerStatusResponse, SseSyncAvailableEvent, SyncPullResponse,
+    LoginStartResponse, LogoutRequest, PasswordChangeFinishRequest, PasswordChangeFinishResponse,
+    PasswordChangePrepareResponse, PasswordChangeStartRequest, PasswordChangeStartResponse,
+    RefreshRequest, RefreshResponse, RegisterFinishRequest, RegisterFinishResponse,
+    RegisterPrepareRequest, RegisterPrepareResponse, RegisterStartRequest, RegisterStartResponse,
+    RevokeSessionsResponse, ServerStatusResponse, SessionInfo, SessionsListResponse,
+    SseSyncAvailableEvent, SyncPullResponse, TotpConfirmRequest, TotpConfirmResponse,
+    TotpDisableRequest, TotpSetupResponse, TrashListResponse, TwoFactorStatusResponse,
     VaultConflictResponse, VaultCreateRequest, VaultUpdateRequest, error_codes,
 };
 pub use state::{ApplyReport, ConflictStashEntry, SyncState};

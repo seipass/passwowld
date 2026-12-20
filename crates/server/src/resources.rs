@@ -22,9 +22,9 @@ use axum::{
     },
 };
 use passwowld_core_sync::{
-    ConflictResponse, EncryptedItemEnvelope, EncryptedVaultEnvelope, ItemUpsertRequest,
-    SseSyncAvailableEvent, SyncPullResponse, VaultConflictResponse, VaultCreateRequest,
-    VaultUpdateRequest, error_codes,
+    ConflictResponse, EncryptedItemEnvelope, EncryptedVaultEnvelope, ItemRevisionEnvelope,
+    ItemRevisionsResponse, ItemUpsertRequest, SseSyncAvailableEvent, SyncPullResponse,
+    TrashListResponse, VaultConflictResponse, VaultCreateRequest, VaultUpdateRequest, error_codes,
 };
 use serde::Deserialize;
 use sqlx::PgPool;
@@ -538,17 +538,37 @@ pub(crate) async fn update_item(
     Ok((StatusCode::OK, Json(envelope)).into_response())
 }
 
+#[derive(Debug, Default, Deserialize)]
+pub(crate) struct DeleteItemQuery {
+    #[serde(default)]
+    pub permanent: bool,
+}
+
 pub(crate) async fn delete_item(
     State(state): State<Arc<AppState>>,
     user: AuthUser,
     Path((vault_id_raw, item_id_raw)): Path<(String, String)>,
-) -> Result<Json<EncryptedItemEnvelope>, ApiError> {
+    ApiQuery(query): ApiQuery<DeleteItemQuery>,
+) -> Result<Response, ApiError> {
     let vault_id = parse_path_uuid(&vault_id_raw, "vault_id")?;
     let item_id = parse_path_uuid(&item_id_raw, "item_id")?;
     let pool = state.require_db()?;
 
     let member = fetch_member(pool, vault_id, user.account_id).await?;
     require_member(member, true)?;
+
+    if query.permanent {
+        let deleted = sqlx::query("DELETE FROM items WHERE id = $1 AND vault_id = $2")
+            .bind(item_id)
+            .bind(vault_id)
+            .execute(pool)
+            .await?;
+        if deleted.rows_affected() == 0 {
+            return Err(ApiError::not_found());
+        }
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+
     let item: Option<ItemRow> = sqlx::query_as(&format!(
         "SELECT {ITEM_COLUMNS} FROM items WHERE id = $1 AND vault_id = $2"
     ))
@@ -559,7 +579,7 @@ pub(crate) async fn delete_item(
     let item = item.ok_or_else(ApiError::not_found)?;
     if item.deleted_at.is_some() {
         // Idempotent: deleting a tombstone returns the tombstone.
-        return Ok(Json(item_envelope(&item)));
+        return Ok((StatusCode::OK, Json(item_envelope(&item))).into_response());
     }
 
     let deleted: ItemRow = sqlx::query_as(&format!(
@@ -574,7 +594,142 @@ pub(crate) async fn delete_item(
 
     let envelope = item_envelope(&deleted);
     notify_vault_members(&state, pool, vault_id, user.account_id, envelope.sync_seq).await;
+    Ok((StatusCode::OK, Json(envelope)).into_response())
+}
+
+// ---------------------------------------------------------------------------
+// Trash, restore & revision history
+// ---------------------------------------------------------------------------
+
+pub(crate) async fn list_trash(
+    State(state): State<Arc<AppState>>,
+    user: AuthUser,
+) -> Result<Json<TrashListResponse>, ApiError> {
+    let pool = state.require_db()?;
+    let rows: Vec<ItemRow> = sqlx::query_as(
+        "SELECT i.id, i.vault_id, i.key_version, i.wrapped_item_key, i.ciphertext,
+                i.revision, i.sync_seq, i.updated_at, i.deleted_at
+         FROM items i
+         JOIN vaults v ON v.id = i.vault_id
+         JOIN vault_members m ON m.vault_id = v.id AND m.account_id = $1
+         WHERE i.deleted_at IS NOT NULL AND v.deleted_at IS NULL
+         ORDER BY i.deleted_at DESC",
+    )
+    .bind(user.account_id)
+    .fetch_all(pool)
+    .await?;
+
+    Ok(Json(TrashListResponse {
+        items: rows.iter().map(item_envelope).collect(),
+    }))
+}
+
+pub(crate) async fn restore_item(
+    State(state): State<Arc<AppState>>,
+    user: AuthUser,
+    Path((vault_id_raw, item_id_raw)): Path<(String, String)>,
+) -> Result<Json<EncryptedItemEnvelope>, ApiError> {
+    let vault_id = parse_path_uuid(&vault_id_raw, "vault_id")?;
+    let item_id = parse_path_uuid(&item_id_raw, "item_id")?;
+    let pool = state.require_db()?;
+
+    let mut tx = pool.begin().await?;
+    let member = fetch_member(&mut *tx, vault_id, user.account_id).await?;
+    require_member(member, true)?;
+    let _vault = fetch_vault(&mut *tx, vault_id)
+        .await?
+        .filter(|v| v.deleted_at.is_none())
+        .ok_or_else(ApiError::not_found)?;
+
+    let item: Option<ItemRow> = sqlx::query_as(&format!(
+        "SELECT {ITEM_COLUMNS} FROM items WHERE id = $1 AND vault_id = $2 FOR UPDATE"
+    ))
+    .bind(item_id)
+    .bind(vault_id)
+    .fetch_optional(&mut *tx)
+    .await?;
+    let item = item.ok_or_else(ApiError::not_found)?;
+    if item.deleted_at.is_none() {
+        return Err(ApiError::invalid_request("item is not deleted"));
+    }
+
+    // Keep `revision` unchanged so the encrypted payload's AAD remains valid.
+    let restored: ItemRow = sqlx::query_as(&format!(
+        "UPDATE items
+         SET deleted_at = NULL, sync_seq = nextval('global_sync_seq'), updated_at = NOW()
+         WHERE id = $1 AND vault_id = $2 RETURNING {ITEM_COLUMNS}"
+    ))
+    .bind(item_id)
+    .bind(vault_id)
+    .fetch_one(&mut *tx)
+    .await?;
+    tx.commit().await?;
+
+    let envelope = item_envelope(&restored);
+    notify_vault_members(&state, pool, vault_id, user.account_id, envelope.sync_seq).await;
     Ok(Json(envelope))
+}
+
+#[derive(sqlx::FromRow)]
+struct ItemRevisionRow {
+    id: Uuid,
+    item_id: Uuid,
+    vault_id: Uuid,
+    revision: i64,
+    key_version: i32,
+    wrapped_item_key: Vec<u8>,
+    ciphertext: Vec<u8>,
+    archived_at: OffsetDateTime,
+}
+
+pub(crate) async fn list_item_revisions(
+    State(state): State<Arc<AppState>>,
+    user: AuthUser,
+    Path((vault_id_raw, item_id_raw)): Path<(String, String)>,
+) -> Result<Json<ItemRevisionsResponse>, ApiError> {
+    let vault_id = parse_path_uuid(&vault_id_raw, "vault_id")?;
+    let item_id = parse_path_uuid(&item_id_raw, "item_id")?;
+    let pool = state.require_db()?;
+
+    let member = fetch_member(pool, vault_id, user.account_id).await?;
+    require_member(member, false)?;
+
+    let exists: Option<Uuid> =
+        sqlx::query_scalar("SELECT id FROM items WHERE id = $1 AND vault_id = $2")
+            .bind(item_id)
+            .bind(vault_id)
+            .fetch_optional(pool)
+            .await?;
+    if exists.is_none() {
+        return Err(ApiError::not_found());
+    }
+
+    let rows: Vec<ItemRevisionRow> = sqlx::query_as(
+        "SELECT id, item_id, vault_id, revision, key_version,
+                wrapped_item_key, ciphertext, archived_at
+         FROM item_revisions
+         WHERE item_id = $1 AND vault_id = $2
+         ORDER BY revision DESC",
+    )
+    .bind(item_id)
+    .bind(vault_id)
+    .fetch_all(pool)
+    .await?;
+
+    let revisions = rows
+        .into_iter()
+        .map(|row| ItemRevisionEnvelope {
+            id: row.id,
+            item_id: row.item_id,
+            vault_id: row.vault_id,
+            revision: revision_to_u64(row.revision),
+            key_version: key_version_to_u32(row.key_version),
+            wrapped_item_key_b64: encode_b64(&row.wrapped_item_key),
+            ciphertext_b64: encode_b64(&row.ciphertext),
+            archived_at: row.archived_at,
+        })
+        .collect();
+    Ok(Json(ItemRevisionsResponse { revisions }))
 }
 
 // ---------------------------------------------------------------------------
