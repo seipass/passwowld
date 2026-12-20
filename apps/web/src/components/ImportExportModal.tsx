@@ -28,6 +28,7 @@ const IMPORT_FORMATS: { value: ImportFormatId; label: string; accept: string }[]
   { value: "browser_csv", label: "Browser CSV (Chrome / Firefox / Edge / Safari)", accept: ".csv" },
   { value: "onepassword_1pux", label: "1Password (.1pux)", accept: ".1pux,.zip" },
   { value: "bitwarden_json", label: "Bitwarden / Vaultwarden JSON (.json)", accept: ".json" },
+  { value: "proton_pass_json", label: "Proton Pass (.zip / .json)", accept: ".zip,.json" },
 ];
 
 const EXPORT_FORMATS: { value: ExportFormatId; label: string; ext: string; mime: string }[] = [

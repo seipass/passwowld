@@ -307,6 +307,7 @@ fn parse_import_format(format: &str) -> CoreResult<ImportFormat> {
         "browser_csv" => Ok(ImportFormat::BrowserCsv),
         "onepassword_1pux" => Ok(ImportFormat::OnePassword1pux),
         "bitwarden_json" => Ok(ImportFormat::BitwardenJson),
+        "proton_pass" | "proton_pass_json" => Ok(ImportFormat::ProtonPassJson),
         other => Err(err(
             "unsupported_format",
             format!("unsupported import format '{other}'"),
@@ -326,7 +327,8 @@ fn import_vault_data_impl(
 }
 
 /// Imports vault data from `passwowld_encrypted`, `passwowld_json`, `browser_csv`,
-/// `onepassword_1pux`, or `bitwarden_json`. Returns JSON `ImportResult`.
+/// `onepassword_1pux`, `bitwarden_json`, or `proton_pass` / `proton_pass_json`.
+/// Returns JSON `ImportResult`.
 #[wasm_bindgen]
 pub fn import_vault_data(
     format: &str,

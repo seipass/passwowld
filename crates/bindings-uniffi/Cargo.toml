@@ -16,7 +16,17 @@ todo = "deny"
 unimplemented = "deny"
 
 [dependencies]
+argon2.workspace = true
+base64.workspace = true
 passwowld-core-crypto.workspace = true
 passwowld-core-sync.workspace = true
 passwowld-core-vault.workspace = true
-uniffi.workspace = true
+rand_core.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+time.workspace = true
+unicode-normalization.workspace = true
+uniffi = { workspace = true, features = ["cli"] }
+uuid.workspace = true
+zeroize.workspace = true
