@@ -100,8 +100,8 @@ class UniFfiCoreBridge(
         client.confirmPasswordChange(newAccountKeyVersion)
     }
 
-    override fun createVault(name: String, nowRfc3339: String): String =
-        client.createVault(name, nowRfc3339)
+    override fun createVault(name: String): String =
+        client.createVault(name)
 
     override fun decryptVault(envelopeJson: String): String =
         client.decryptVault(envelopeJson)
@@ -109,15 +109,13 @@ class UniFfiCoreBridge(
     override fun createItem(
         itemJson: String,
         wrappedVaultKeyB64: String,
-        nowRfc3339: String,
-    ): String = client.createItem(itemJson, wrappedVaultKeyB64, nowRfc3339)
+    ): String = client.createItem(itemJson, wrappedVaultKeyB64)
 
     override fun encryptItemUpdate(
         itemJson: String,
         wrappedVaultKeyB64: String,
         expectedRevision: ULong,
-        nowRfc3339: String,
-    ): String = client.encryptItemUpdate(itemJson, wrappedVaultKeyB64, expectedRevision, nowRfc3339)
+    ): String = client.encryptItemUpdate(itemJson, wrappedVaultKeyB64, expectedRevision)
 
     override fun decryptItem(envelopeJson: String, wrappedVaultKeyB64: String): String =
         client.decryptItem(envelopeJson, wrappedVaultKeyB64)

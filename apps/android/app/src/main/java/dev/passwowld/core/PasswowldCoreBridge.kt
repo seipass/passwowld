@@ -62,14 +62,13 @@ interface PasswowldCoreBridge {
     fun confirmPasswordChange(newAccountKeyVersion: UInt)
 
     // --- Vault & Item Crypto ---
-    fun createVault(name: String, nowRfc3339: String): String
+    fun createVault(name: String): String
     fun decryptVault(envelopeJson: String): String
-    fun createItem(itemJson: String, wrappedVaultKeyB64: String, nowRfc3339: String): String
+    fun createItem(itemJson: String, wrappedVaultKeyB64: String): String
     fun encryptItemUpdate(
         itemJson: String,
         wrappedVaultKeyB64: String,
         expectedRevision: ULong,
-        nowRfc3339: String,
     ): String
 
     fun decryptItem(envelopeJson: String, wrappedVaultKeyB64: String): String

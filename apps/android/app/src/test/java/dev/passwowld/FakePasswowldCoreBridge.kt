@@ -79,20 +79,19 @@ class FakePasswowldCoreBridge : PasswowldCoreBridge {
 
     override fun confirmPasswordChange(newAccountKeyVersion: UInt) = Unit
 
-    override fun createVault(name: String, nowRfc3339: String): String =
+    override fun createVault(name: String): String =
         error("Not implemented in fake")
 
     override fun decryptVault(envelopeJson: String): String =
         error("Not implemented in fake")
 
-    override fun createItem(itemJson: String, wrappedVaultKeyB64: String, nowRfc3339: String): String =
+    override fun createItem(itemJson: String, wrappedVaultKeyB64: String): String =
         error("Not implemented in fake")
 
     override fun encryptItemUpdate(
         itemJson: String,
         wrappedVaultKeyB64: String,
         expectedRevision: ULong,
-        nowRfc3339: String,
     ): String = error("Not implemented in fake")
 
     override fun decryptItem(envelopeJson: String, wrappedVaultKeyB64: String): String =
