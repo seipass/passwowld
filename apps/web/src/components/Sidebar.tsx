@@ -1,6 +1,6 @@
 import { useState, type FormEvent } from "react";
 import type { ItemEntry, VaultEntry } from "../types";
-import { inputClass, secondaryButtonClass } from "../utils";
+import { cardClass, inputClass, secondaryButtonClass } from "../utils";
 import { Field } from "./ui";
 
 export type NavSection =
@@ -39,24 +39,24 @@ export function Sidebar(props: {
   };
 
   const navButtonClass = (active: boolean) =>
-    `flex w-full items-center justify-between rounded-md px-3 py-2 text-left text-sm ${
+    `flex w-full items-center justify-between rounded-xl px-3 py-2 text-left text-sm transition-colors ${
       active
-        ? "bg-neutral-900 font-medium text-white"
-        : "text-neutral-700 hover:bg-neutral-100"
+        ? "bg-brand-soft font-semibold text-brand"
+        : "text-ink hover:bg-sky"
     }`;
 
   return (
     <aside
       aria-label="Navigation"
-      className="space-y-4 rounded-lg border border-neutral-200 bg-white p-4 shadow-sm"
+      className={`${cardClass} space-y-4 p-4`}
     >
       <button
         type="button"
-        className="flex w-full items-center justify-between rounded-md border border-neutral-300 bg-neutral-50 px-3 py-2 text-sm text-neutral-600 hover:bg-neutral-100"
+        className="flex w-full items-center justify-between rounded-xl border border-hairline bg-ice px-3 py-2 text-sm text-muted transition-colors hover:border-blue-border hover:bg-sky"
         onClick={props.onOpenCommandPalette}
       >
         <span>Quick search…</span>
-        <kbd className="rounded border border-neutral-300 bg-white px-1.5 py-0.5 font-mono text-[10px] text-neutral-500">
+        <kbd className="rounded-lg border border-blue-border bg-canvas px-1.5 py-0.5 font-mono text-[10px] font-semibold text-brand">
           ⌘K
         </kbd>
       </button>
@@ -68,7 +68,15 @@ export function Sidebar(props: {
           onClick={() => props.onSelectNav({ type: "all" })}
         >
           <span>All items</span>
-          <span className="text-xs opacity-75">{props.items.length}</span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+              props.nav.type === "all"
+                ? "bg-canvas/80 text-brand"
+                : "bg-ice text-muted"
+            }`}
+          >
+            {props.items.length}
+          </span>
         </button>
         <button
           type="button"
@@ -76,7 +84,15 @@ export function Sidebar(props: {
           onClick={() => props.onSelectNav({ type: "favorites" })}
         >
           <span>Favorites</span>
-          <span className="text-xs opacity-75">{favoriteCount}</span>
+          <span
+            className={`rounded-full px-2 py-0.5 text-xs font-medium ${
+              props.nav.type === "favorites"
+                ? "bg-canvas/80 text-brand"
+                : "bg-ice text-muted"
+            }`}
+          >
+            {favoriteCount}
+          </span>
         </button>
         <button
           type="button"
@@ -94,12 +110,12 @@ export function Sidebar(props: {
         </button>
       </nav>
 
-      <div className="border-t border-neutral-100 pt-3">
-        <h2 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+      <div className="border-t border-hairline pt-3.5">
+        <h2 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
           Vaults
         </h2>
         {props.vaults.length === 0 ? (
-          <p className="text-xs text-neutral-500">
+          <p className="text-xs text-muted">
             No vaults yet. Create one below.
           </p>
         ) : (
@@ -115,7 +131,7 @@ export function Sidebar(props: {
                 <li key={vault.envelope.id}>
                   {renamingVaultId === vault.envelope.id ? (
                     <form
-                      className="space-y-1"
+                      className="space-y-1.5 rounded-xl border border-blue-border bg-ice p-2"
                       onSubmit={(e) => {
                         e.preventDefault();
                         const trimmed = renameValue.trim();
@@ -153,8 +169,8 @@ export function Sidebar(props: {
                     <div
                       className={
                         isSelected
-                          ? "rounded-md bg-neutral-900 px-3 py-2 text-white"
-                          : "rounded-md px-3 py-2 hover:bg-neutral-100"
+                          ? "rounded-xl border border-blue-border bg-brand-soft px-3 py-2 text-brand"
+                          : "rounded-xl px-3 py-2 text-ink transition-colors hover:bg-sky"
                       }
                     >
                       <button
@@ -169,15 +185,25 @@ export function Sidebar(props: {
                         }
                       >
                         <span className="flex items-center justify-between gap-2 text-sm font-medium">
-                          <span className="truncate">
+                          <span
+                            className={`truncate ${
+                              isSelected ? "font-semibold text-brand" : ""
+                            }`}
+                          >
                             {vault.metadata?.name ?? "(undecryptable vault)"}
                           </span>
-                          <span className="shrink-0 text-xs opacity-75">
+                          <span
+                            className={`shrink-0 rounded-full px-2 py-0.5 text-xs ${
+                              isSelected
+                                ? "bg-canvas/80 font-medium text-brand"
+                                : "bg-ice text-muted"
+                            }`}
+                          >
                             {itemCount}
                           </span>
                         </span>
                         {vault.decryptError ? (
-                          <span className="block truncate text-xs text-red-400">
+                          <span className="block truncate text-xs text-danger">
                             Decrypt failed
                           </span>
                         ) : null}
@@ -186,14 +212,14 @@ export function Sidebar(props: {
                         <div className="mt-2 flex flex-wrap gap-1">
                           <button
                             type="button"
-                            className="rounded border border-neutral-600 px-2 py-0.5 text-xs hover:bg-neutral-700"
+                            className="rounded-full border border-blue-border bg-canvas px-2.5 py-0.5 text-xs font-medium text-brand transition-colors hover:bg-brand hover:text-white"
                             onClick={() => props.onShareVault(vault)}
                           >
                             Share
                           </button>
                           <button
                             type="button"
-                            className="rounded border border-neutral-600 px-2 py-0.5 text-xs hover:bg-neutral-700"
+                            className="rounded-full border border-blue-border bg-canvas px-2.5 py-0.5 text-xs font-medium text-ink transition-colors hover:bg-sky"
                             onClick={() => {
                               setRenamingVaultId(vault.envelope.id);
                               setRenameValue(vault.metadata?.name ?? "");
@@ -203,7 +229,7 @@ export function Sidebar(props: {
                           </button>
                           <button
                             type="button"
-                            className="rounded border border-neutral-600 px-2 py-0.5 text-xs hover:bg-neutral-700"
+                            className="rounded-full border border-danger-border bg-canvas px-2.5 py-0.5 text-xs font-medium text-danger transition-colors hover:bg-danger-bg disabled:opacity-50"
                             disabled={props.busy}
                             onClick={() => void props.onDeleteVault(vault)}
                           >
@@ -221,7 +247,7 @@ export function Sidebar(props: {
 
         <form onSubmit={submitNewVault} className="mt-3">
           <Field id="new-vault-name" label="New vault">
-            <div className="flex gap-1">
+            <div className="flex gap-1.5">
               <input
                 id="new-vault-name"
                 className={inputClass}
@@ -241,7 +267,7 @@ export function Sidebar(props: {
         </form>
       </div>
 
-      <div className="space-y-1 border-t border-neutral-100 pt-3">
+      <div className="space-y-1 border-t border-hairline pt-3.5">
         <button
           type="button"
           className={navButtonClass(false)}

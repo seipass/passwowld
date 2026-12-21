@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PasswowldClient } from "@passwowld/wasm";
 import { ApiClient, ApiError } from "./api";
 import { AuthView, EmergencyKitScreen } from "./components/AuthView";
+import { PasswowldWordmark } from "./components/Brand";
 import { CommandPalette } from "./components/CommandPalette";
 import { GeneratorModal } from "./components/GeneratorModal";
 import { ImportExportModal } from "./components/ImportExportModal";
@@ -1002,44 +1003,89 @@ export default function App() {
   // Render
   // -------------------------------------------------------------------------
 
+  const isAuthSurface =
+    screen === "auth" || screen === "emergency-kit" || screen === "locked";
+
   return (
-    <div className="mx-auto min-h-screen w-full max-w-6xl px-4 py-6">
-      <header className="no-print mb-6 flex items-center justify-between gap-3">
-        <div>
-          <h1 className="text-xl font-semibold tracking-tight">Passwowld</h1>
-          <p className="text-xs text-neutral-500">
-            Zero-knowledge web vault
-            {wasmReady ? "" : wasmError ? "" : " · loading crypto module…"}
-          </p>
-        </div>
-        {screen === "vault" && session ? (
-          <div className="flex items-center gap-2">
-            <span className="hidden text-sm text-neutral-600 sm:inline">
-              {session.email}
-            </span>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              onClick={() => void lockVault()}
-            >
-              Lock
-            </button>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              onClick={() => void logoutCompletely()}
-            >
-              Log out
-            </button>
+    <div
+      className={`min-h-screen w-full ${
+        isAuthSurface
+          ? "bg-gradient-to-b from-ice via-page to-canvas"
+          : "bg-page"
+      }`}
+    >
+      <header className="no-print sticky top-0 z-30 border-b border-hairline bg-canvas/95 backdrop-blur">
+        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+          <div className="flex items-center gap-3">
+            <h1 className="text-[22px] leading-none">
+              <PasswowldWordmark />
+            </h1>
+            {screen === "vault" && session ? (
+              <span
+                className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold sm:inline-flex ${
+                  syncStatus === "error"
+                    ? "border-danger-border bg-danger-bg text-danger"
+                    : syncStatus === "syncing"
+                      ? "border-blue-border bg-brand-soft text-brand"
+                      : "border-safe-border bg-safe-bg text-safe"
+                }`}
+              >
+                <span
+                  aria-hidden="true"
+                  className={`h-1.5 w-1.5 rounded-full ${
+                    syncStatus === "error"
+                      ? "bg-danger"
+                      : syncStatus === "syncing"
+                        ? "animate-pulse bg-owl"
+                        : "bg-safe"
+                  }`}
+                />
+                {syncStatus === "error"
+                  ? "Sync issue"
+                  : syncStatus === "syncing"
+                    ? "Syncing"
+                    : "Live SSE"}
+              </span>
+            ) : (
+              <span className="hidden rounded-full border border-blue-border bg-ice px-2.5 py-0.5 text-xs font-medium text-muted sm:inline-flex">
+                Zero-knowledge web vault
+                {wasmReady ? "" : wasmError ? "" : " · loading crypto module…"}
+              </span>
+            )}
           </div>
-        ) : null}
+          {screen === "vault" && session ? (
+            <div className="flex items-center gap-2">
+              <span className="hidden rounded-full border border-hairline bg-ice px-3 py-1 text-xs font-medium text-muted md:inline">
+                {session.email}
+              </span>
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                onClick={() => void lockVault()}
+              >
+                Lock
+              </button>
+              <button
+                type="button"
+                className={secondaryButtonClass}
+                onClick={() => void logoutCompletely()}
+              >
+                Log out
+              </button>
+            </div>
+          ) : null}
+        </div>
       </header>
 
-      {wasmError ? (
-        <div className="mb-4">
-          <ErrorBanner message={wasmError} />
-        </div>
-      ) : null}
+      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+        {!wasmReady && !wasmError && screen === "vault" ? (
+          <p className="mb-3 text-xs text-muted">Loading crypto module…</p>
+        ) : null}
+        {wasmError ? (
+          <div className="mb-4">
+            <ErrorBanner message={wasmError} />
+          </div>
+        ) : null}
 
       {screen === "auth" ? (
         <AuthView
@@ -1104,8 +1150,21 @@ export default function App() {
 
       {screen === "vault" && session ? (
         <main className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p aria-live="polite" className="text-xs text-neutral-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-canvas px-4 py-2.5 shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]">
+            <p
+              aria-live="polite"
+              className="inline-flex items-center gap-2 text-xs font-medium text-muted"
+            >
+              <span
+                aria-hidden="true"
+                className={`h-2 w-2 rounded-full ${
+                  syncStatus === "error"
+                    ? "bg-danger"
+                    : syncStatus === "syncing"
+                      ? "animate-pulse bg-owl"
+                      : "bg-safe"
+                }`}
+              />
               {syncLabel}
             </p>
             <button
@@ -1274,8 +1333,13 @@ export default function App() {
                         onDelete={() => void handleTrashItem(selectedItem)}
                       />
                     ) : (
-                      <section className="flex h-48 items-center justify-center rounded-lg border border-dashed border-neutral-300 bg-white/60 p-6 text-sm text-neutral-500">
-                        Select an item or create a new one.
+                      <section className="flex h-56 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-blue-border bg-ice/60 p-6 text-center text-sm text-muted">
+                        <p className="font-medium text-ink">
+                          Select an item or create a new one.
+                        </p>
+                        <p className="text-xs text-muted">
+                          Everything is decrypted locally in WebAssembly.
+                        </p>
                       </section>
                     )}
                   </div>
@@ -1345,6 +1409,7 @@ export default function App() {
           onClose={() => setHistoryItem(null)}
         />
       ) : null}
+      </div>
     </div>
   );
 }

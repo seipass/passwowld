@@ -18,13 +18,13 @@ export function Field(props: {
     <div>
       <label
         htmlFor={props.id}
-        className="mb-1 block text-sm font-medium text-neutral-700"
+        className="mb-1.5 block text-sm font-medium text-ink"
       >
         {props.label}
       </label>
       {props.children}
       {props.hint ? (
-        <p className="mt-1 text-xs text-neutral-500">{props.hint}</p>
+        <p className="mt-1.5 text-xs text-muted">{props.hint}</p>
       ) : null}
     </div>
   );
@@ -34,7 +34,7 @@ export function ErrorBanner({ message }: { message: string }) {
   return (
     <div
       role="alert"
-      className="rounded-md border border-red-300 bg-red-50 px-3 py-2 text-sm text-red-800"
+      className="rounded-xl border border-danger-border bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger"
     >
       {message}
     </div>
@@ -45,7 +45,7 @@ export function NoticeBanner({ message }: { message: string }) {
   return (
     <div
       role="status"
-      className="rounded-md border border-emerald-300 bg-emerald-50 px-3 py-2 text-sm text-emerald-800"
+      className="rounded-xl border border-safe-border bg-safe-bg px-3.5 py-2.5 text-sm font-medium text-safe"
     >
       {message}
     </div>
@@ -120,16 +120,16 @@ export function EntropyMeter({
   if (!report) return null;
   const meta = strengthMeta(report.tier);
   return (
-    <div className="mt-1.5 space-y-1">
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200">
+    <div className="mt-2 space-y-1">
+      <div className="h-1.5 w-full overflow-hidden rounded-full bg-hairline">
         <div
-          className={`h-full transition-all ${meta.barClass}`}
+          className={`h-full rounded-full transition-all ${meta.barClass}`}
           style={{ width: `${meta.widthPct}%` }}
         />
       </div>
       <div className="flex items-center justify-between text-xs">
-        <span className={`font-medium ${meta.textClass}`}>{meta.label}</span>
-        <span className="font-mono text-neutral-500">
+        <span className={`font-semibold ${meta.textClass}`}>{meta.label}</span>
+        <span className="font-mono text-muted">
           {Math.round(report.bits)} bits
         </span>
       </div>
@@ -175,10 +175,10 @@ export function TotpWidget({
   }, [config]);
 
   if (error) {
-    return <span className="text-xs text-red-700">Invalid TOTP: {error}</span>;
+    return <span className="text-xs text-danger">Invalid TOTP: {error}</span>;
   }
   if (!totp) {
-    return <span className="text-xs text-neutral-500">Loading TOTP…</span>;
+    return <span className="text-xs text-muted">Loading TOTP…</span>;
   }
 
   const ratio = Math.max(0, Math.min(1, totp.remaining_seconds / totp.period));
@@ -192,13 +192,13 @@ export function TotpWidget({
       className={
         compact
           ? "inline-flex items-center gap-2"
-          : "flex items-center justify-between gap-3 rounded-md border border-neutral-200 bg-neutral-50 px-3 py-2"
+          : "flex items-center justify-between gap-3 rounded-xl border border-blue-border bg-ice px-3.5 py-2.5"
       }
     >
-      <div className="flex items-center gap-2.5">
+      <div className="flex items-center gap-3">
         <svg
-          width={26}
-          height={26}
+          width={28}
+          height={28}
           viewBox="0 0 26 26"
           aria-hidden="true"
           className="shrink-0 -rotate-90"
@@ -208,30 +208,31 @@ export function TotpWidget({
             cy={13}
             r={radius}
             fill="none"
-            stroke="#e5e5e5"
-            strokeWidth={2.5}
+            stroke="#e5ecf4"
+            strokeWidth={2.75}
           />
           <circle
             cx={13}
             cy={13}
             r={radius}
             fill="none"
-            stroke={urgent ? "#dc2626" : "#171717"}
-            strokeWidth={2.5}
+            stroke={urgent ? "#dc2626" : "#5068fc"}
+            strokeWidth={2.75}
+            strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
           />
         </svg>
-        <div>
+        <div className="flex items-baseline gap-2">
           <span
-            className={`font-mono font-semibold tracking-wider ${
-              compact ? "text-sm" : "text-lg"
-            } ${urgent ? "text-red-700" : "text-neutral-900"}`}
+            className={`font-mono font-bold tracking-wider ${
+              compact ? "text-sm" : "text-xl"
+            } ${urgent ? "text-danger" : "text-ink"}`}
           >
             {formatTotpCode(totp.code)}
           </span>
           {!compact ? (
-            <span className="ml-2 text-xs text-neutral-500">
+            <span className="rounded-full bg-canvas/80 px-2 py-0.5 text-xs font-medium text-muted">
               {totp.remaining_seconds}s · {config.algorithm}
             </span>
           ) : null}
@@ -268,15 +269,17 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-black/40 p-4 pt-12 sm:pt-20"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/25 p-4 pt-12 backdrop-blur-[2px] sm:pt-20"
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidthClass} rounded-lg border border-neutral-200 bg-white p-5 shadow-xl`}
+        className={`w-full ${maxWidthClass} rounded-2xl border border-hairline bg-canvas p-6 shadow-[0_18px_44px_rgba(26,27,36,0.12),0_4px_12px_rgba(35,69,230,0.08)]`}
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="mb-4 flex items-center justify-between gap-2">
-          <h2 className="text-base font-semibold text-neutral-900">{title}</h2>
+        <div className="mb-4 flex items-center justify-between gap-2 border-b border-hairline pb-3">
+          <h2 className="text-base font-bold tracking-tight text-ink">
+            {title}
+          </h2>
           <button
             type="button"
             className={secondaryButtonClass}

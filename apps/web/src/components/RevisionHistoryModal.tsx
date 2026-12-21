@@ -89,9 +89,12 @@ export function RevisionHistoryModal(props: {
       onClose={props.onClose}
       maxWidthClass="max-w-2xl"
     >
-      <p className="mb-3 text-xs text-neutral-500">
-        Current revision: <span className="font-mono">{props.item.envelope.revision}</span>.
-        Rolling back saves the selected historical snapshot as a new revision.
+      <p className="mb-3 rounded-xl border border-hairline bg-ice px-3 py-2 text-xs text-muted">
+        Current revision:{" "}
+        <span className="font-mono font-semibold text-ink">
+          {props.item.envelope.revision}
+        </span>
+        . Rolling back saves the selected historical snapshot as a new revision.
       </p>
 
       {error ? (
@@ -101,24 +104,24 @@ export function RevisionHistoryModal(props: {
       ) : null}
 
       {loading ? (
-        <p className="text-sm text-neutral-500">Loading revision history…</p>
+        <p className="text-sm text-muted">Loading revision history…</p>
       ) : rows.length === 0 ? (
-        <p className="py-6 text-center text-sm text-neutral-500">
+        <p className="rounded-xl border border-dashed border-hairline bg-ice/60 py-8 text-center text-sm text-muted">
           No archived revisions yet.
         </p>
       ) : (
-        <ul className="max-h-96 divide-y divide-neutral-100 overflow-y-auto">
+        <ul className="max-h-96 divide-y divide-hairline overflow-y-auto">
           {rows.map((row) => {
             const expanded = previewId === row.envelope.id;
             return (
               <li key={row.envelope.id} className="py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-sm font-medium text-neutral-900">
+                    <div className="text-sm font-semibold text-ink">
                       Revision {row.envelope.revision}
                       {row.data ? ` · ${row.data.title}` : ""}
                     </div>
-                    <p className="text-xs text-neutral-500">
+                    <p className="text-xs text-muted">
                       Archived{" "}
                       {new Date(row.envelope.archived_at).toLocaleString()}
                       {row.decryptError
@@ -153,20 +156,22 @@ export function RevisionHistoryModal(props: {
                   </div>
                 </div>
                 {expanded && row.data ? (
-                  <div className="mt-2 space-y-1 rounded-md bg-neutral-50 p-3 text-xs text-neutral-700">
+                  <div className="mt-2.5 space-y-1 rounded-xl border border-blue-border bg-ice p-3.5 text-xs text-ink">
                     <div>
-                      <span className="font-medium">Summary:</span>{" "}
+                      <span className="font-semibold text-muted">Summary:</span>{" "}
                       {itemSummary(row.data)}
                     </div>
                     {row.data.notes ? (
                       <div className="whitespace-pre-wrap">
-                        <span className="font-medium">Notes:</span>{" "}
+                        <span className="font-semibold text-muted">Notes:</span>{" "}
                         {row.data.notes}
                       </div>
                     ) : null}
                     {row.data.kind.type === "login" && row.data.kind.password ? (
                       <div className="font-mono">
-                        <span className="font-sans font-medium">Password:</span>{" "}
+                        <span className="font-sans font-semibold text-muted">
+                          Password:
+                        </span>{" "}
                         {row.data.kind.password}
                       </div>
                     ) : null}

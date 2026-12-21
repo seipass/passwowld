@@ -11,22 +11,39 @@ import type {
 
 export const CLIPBOARD_CLEAR_MS = 30_000;
 
+export const cardClass =
+  "rounded-2xl border border-hairline bg-canvas shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]";
+
 export const inputClass =
-  "w-full rounded-md border border-neutral-300 bg-white px-3 py-2 text-sm " +
-  "focus:border-neutral-900 focus:outline-none focus:ring-1 focus:ring-neutral-900 " +
-  "disabled:bg-neutral-100 disabled:text-neutral-500";
+  "w-full rounded-xl border border-hairline bg-canvas px-3.5 py-2 text-sm text-body " +
+  "placeholder:text-subtle transition-colors " +
+  "focus:border-owl focus:outline-none focus:ring-2 focus:ring-owl/20 " +
+  "disabled:bg-ice disabled:text-subtle";
+
+export const selectClass =
+  "rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink " +
+  "transition-colors hover:border-blue-border " +
+  "focus:border-owl focus:outline-none focus:ring-2 focus:ring-owl/20 " +
+  "disabled:bg-ice disabled:text-subtle";
 
 export const primaryButtonClass =
-  "rounded-md bg-neutral-900 px-4 py-2 text-sm font-medium text-white " +
-  "hover:bg-neutral-700 disabled:cursor-not-allowed disabled:bg-neutral-400";
+  "inline-flex items-center justify-center rounded-full bg-brand px-4 py-2 text-sm font-semibold text-white " +
+  "shadow-[0_4px_14px_rgba(35,69,230,0.24)] transition-all " +
+  "hover:bg-brand-hover active:bg-brand-active " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-owl/40 focus-visible:ring-offset-2 " +
+  "disabled:cursor-not-allowed disabled:bg-subtle disabled:shadow-none";
 
 export const secondaryButtonClass =
-  "rounded-md border border-neutral-300 bg-white px-3 py-1.5 text-sm " +
-  "text-neutral-700 hover:bg-neutral-100 disabled:cursor-not-allowed disabled:text-neutral-400";
+  "inline-flex items-center justify-center rounded-full border border-hairline bg-canvas px-3.5 py-1.5 text-sm font-medium " +
+  "text-ink transition-colors hover:border-blue-border hover:bg-sky " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-owl/30 " +
+  "disabled:cursor-not-allowed disabled:border-hairline disabled:text-subtle disabled:hover:bg-canvas";
 
 export const dangerButtonClass =
-  "rounded-md border border-red-300 bg-white px-3 py-1.5 text-sm " +
-  "text-red-700 hover:bg-red-50 disabled:cursor-not-allowed disabled:text-neutral-400";
+  "inline-flex items-center justify-center rounded-full border border-danger-border bg-canvas px-3.5 py-1.5 text-sm font-medium " +
+  "text-danger transition-colors hover:bg-danger-bg " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/30 " +
+  "disabled:cursor-not-allowed disabled:border-hairline disabled:text-subtle disabled:hover:bg-canvas";
 
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;
@@ -237,29 +254,29 @@ export function strengthMeta(tier: StrengthTier): {
     case "weak":
       return {
         label: "Weak",
-        barClass: "bg-red-500",
-        textClass: "text-red-700",
+        barClass: "bg-danger",
+        textClass: "text-danger",
         widthPct: 25,
       };
     case "fair":
       return {
         label: "Fair",
-        barClass: "bg-amber-500",
-        textClass: "text-amber-700",
+        barClass: "bg-warn",
+        textClass: "text-warn",
         widthPct: 50,
       };
     case "strong":
       return {
         label: "Strong",
-        barClass: "bg-emerald-500",
-        textClass: "text-emerald-700",
+        barClass: "bg-safe",
+        textClass: "text-safe",
         widthPct: 75,
       };
     case "very_strong":
       return {
         label: "Very Strong",
-        barClass: "bg-emerald-700",
-        textClass: "text-emerald-800",
+        barClass: "bg-safe",
+        textClass: "text-safe",
         widthPct: 100,
       };
   }

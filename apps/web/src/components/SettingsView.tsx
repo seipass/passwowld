@@ -9,6 +9,7 @@ import type {
   TwoFactorStatusResponse,
 } from "../types";
 import {
+  cardClass,
   dangerButtonClass,
   downloadText,
   errorMessage,
@@ -272,8 +273,8 @@ export function SettingsView(props: {
   return (
     <div className="space-y-4">
       {/* --- Auto-lock & Quick PIN --- */}
-      <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-semibold text-neutral-900">
+      <section className={`${cardClass} p-5 sm:p-6`}>
+        <h2 className="text-lg font-bold tracking-tight text-ink">
           Auto-lock & Quick PIN
         </h2>
         <div className="mt-3 max-w-xs">
@@ -293,11 +294,11 @@ export function SettingsView(props: {
           </Field>
         </div>
 
-        <div className="mt-4 border-t border-neutral-100 pt-4">
-          <h3 className="text-sm font-medium text-neutral-800">
+        <div className="mt-4 border-t border-hairline pt-4">
+          <h3 className="text-sm font-semibold text-ink">
             Quick PIN unlock
           </h3>
-          <p className="mt-0.5 text-xs text-neutral-500">
+          <p className="mt-0.5 text-xs text-muted">
             Stores an Argon2id + XChaCha20-Poly1305 wrapped key envelope in
             IndexedDB. Wiped after 5 failed attempts or on logout.
           </p>
@@ -364,11 +365,11 @@ export function SettingsView(props: {
       </section>
 
       {/* --- Account 2FA --- */}
-      <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-semibold text-neutral-900">
+      <section className={`${cardClass} p-5 sm:p-6`}>
+        <h2 className="text-lg font-bold tracking-tight text-ink">
           Two-factor authentication (TOTP)
         </h2>
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-muted">
           {status2fa
             ? status2fa.totp_enabled
               ? `Enabled · ${status2fa.recovery_codes_remaining} unused recovery code(s) remaining.`
@@ -388,15 +389,15 @@ export function SettingsView(props: {
         ) : null}
 
         {recoveryCodes ? (
-          <div className="mt-4 rounded-md border border-amber-300 bg-amber-50 p-4">
-            <p className="text-sm font-medium text-amber-900">
+          <div className="mt-4 rounded-xl border border-warn-border bg-warn-bg p-4">
+            <p className="text-sm font-semibold text-warn">
               Save these 10 single-use recovery codes now:
             </p>
-            <div className="mt-2 grid grid-cols-2 gap-1.5 font-mono text-xs text-amber-950">
+            <div className="mt-2.5 grid grid-cols-2 gap-1.5 font-mono text-xs text-ink">
               {recoveryCodes.map((code) => (
                 <div
                   key={code}
-                  className="rounded bg-white px-2 py-1 text-center"
+                  className="rounded-lg border border-warn-border/60 bg-canvas px-2 py-1.5 text-center font-medium"
                 >
                   {code}
                 </div>
@@ -449,11 +450,11 @@ export function SettingsView(props: {
                 alt="2FA TOTP setup QR code"
                 width={200}
                 height={200}
-                className="rounded border border-neutral-200"
+                className="rounded-xl border border-hairline bg-canvas p-1.5"
               />
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <code className="rounded bg-neutral-100 px-2 py-1 font-mono text-xs">
+              <code className="rounded-lg border border-blue-border bg-ice px-2.5 py-1 font-mono text-xs font-semibold text-ink">
                 {setup2fa.secret_base32}
               </code>
               <CopyButton
@@ -494,7 +495,7 @@ export function SettingsView(props: {
         {status2fa?.totp_enabled ? (
           <form
             onSubmit={(e) => void handleDisable2fa(e)}
-            className="mt-4 flex flex-wrap items-end gap-2 border-t border-neutral-100 pt-4"
+            className="mt-4 flex flex-wrap items-end gap-2 border-t border-hairline pt-4"
           >
             <Field
               id="twofa-disable"
@@ -520,11 +521,11 @@ export function SettingsView(props: {
       </section>
 
       {/* --- Master Password change --- */}
-      <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm">
-        <h2 className="text-base font-semibold text-neutral-900">
+      <section className={`${cardClass} p-5 sm:p-6`}>
+        <h2 className="text-lg font-bold tracking-tight text-ink">
           Change master password
         </h2>
-        <p className="mt-1 text-xs text-neutral-500">
+        <p className="mt-1 text-xs text-muted">
           Re-wraps your Account Key and Identity Keypair locally in WASM and
           revokes all other active sessions.
         </p>
@@ -602,13 +603,13 @@ export function SettingsView(props: {
       </section>
 
       {/* --- Active devices / sessions --- */}
-      <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm">
+      <section className={`${cardClass} p-5 sm:p-6`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-base font-semibold text-neutral-900">
+            <h2 className="text-lg font-bold tracking-tight text-ink">
               Active devices & sessions
             </h2>
-            <p className="text-xs text-neutral-500">
+            <p className="text-xs text-muted">
               Revoke access from devices you no longer use.
             </p>
           </div>
@@ -645,22 +646,22 @@ export function SettingsView(props: {
           </div>
         ) : null}
 
-        <ul className="mt-3 divide-y divide-neutral-100">
+        <ul className="mt-3 divide-y divide-hairline">
           {sessions.map((s) => (
             <li
               key={s.id}
-              className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+              className="flex flex-wrap items-center justify-between gap-2 py-3"
             >
               <div>
-                <div className="flex items-center gap-2 text-sm font-medium text-neutral-900">
+                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
                   <span>{s.device_name || "Unknown device"}</span>
                   {s.is_current ? (
-                    <span className="rounded bg-emerald-100 px-1.5 py-0.5 text-[10px] font-semibold text-emerald-800">
+                    <span className="rounded-full border border-safe-border bg-safe-bg px-2 py-0.5 text-[10px] font-semibold text-safe">
                       This device
                     </span>
                   ) : null}
                 </div>
-                <p className="text-xs text-neutral-500">
+                <p className="text-xs text-muted">
                   Last active {new Date(s.last_used_at).toLocaleString()} ·
                   Signed in {new Date(s.created_at).toLocaleDateString()}
                 </p>
