@@ -1,6 +1,7 @@
 {
   "name": "passwowld-extension",
   "version": "0.1.0",
+  "license": "MIT",
   "private": true,
   "type": "module",
   "description": "Passwowld zero-knowledge browser extension (WXT + React + MV3 for Chrome & Firefox)",

@@ -2,6 +2,11 @@
 
 セルフホスト型・完全ゼロ知識パスワードマネージャー（Rust Core + PostgreSQL 17+ + Web + ブラウザ拡張 + Android）。
 
+> [!IMPORTANT]
+> **セキュリティに関する注意（未監査） / Security Notice**:
+> Passwowld はまだ独立した第三者機関による正式な暗号・セキュリティ監査を受けていません。監査完了まで、重要な本番シークレットでの利用は自己責任でお願いします。
+> 設計・検証体制および脆弱性報告手順については [`SECURITY.md`](SECURITY.md) と [`SPEC/CRYPTO_SPEC.md`](SPEC/CRYPTO_SPEC.md) を参照してください。
+
 ## 設計の柱
 
 - **Single Source of Truth (`crates/`)**: 暗号、鍵導出、Vault/Item モデル、TOTP、パスワード生成、URL マッチング、Passkey、他社インポーター/エクスポーター、同期プロトコルを Rust に集約。
@@ -27,6 +32,7 @@
 ## ドキュメント（正本）
 
 - [`AGENTS.md`](AGENTS.md) — 開発憲法・セキュリティ禁止事項・検証ルール（すべての人間・AI エージェント必読）
+- [`SECURITY.md`](SECURITY.md) — セキュリティポリシー・脆弱性報告手順・監査状況
 - [`docs/SELF_HOSTING.md`](docs/SELF_HOSTING.md) — **本番セルフホスト運用ガイド**（秘密鍵生成・Docker Compose・Caddy/Nginx・SSE 設定・PostgreSQL 17 バックアップ/リストア）
 - [`SPEC/CRYPTO_SPEC.md`](SPEC/CRYPTO_SPEC.md) — 暗号設計・2SKD・鍵階層・Canonical AAD・OPAQUE・凍結テストベクター
 - [`SPEC/SYNC_PROTOCOL.md`](SPEC/SYNC_PROTOCOL.md) — 独自 REST + SSE 同期 API・認証・楽観的ロック・エラー規約
@@ -76,3 +82,13 @@ bun install
 bun run build:wasm   # crates/bindings-wasm を ./pkg へ生成（gitignored）
 bun run dev          # http://localhost:5173
 ```
+
+## セキュリティ (Security)
+
+- Passwowld は**独立した第三者機関によるセキュリティ監査をまだ受けていません**。
+- 脆弱性を発見した場合は**公開 Issue を作成せず**、GitHub Private Vulnerability Reporting（Security Advisories）から非公開で報告してください。
+- セキュリティモデル、スコープ、自動ガードレール（凍結テストベクター・`proptest`・`cargo-deny`・`unsafe_code = "forbid"`・拡張機能境界テスト）、報告手順の詳細は [`SECURITY.md`](SECURITY.md) を参照してください。
+
+## ライセンス (License)
+
+Passwowld は [MIT License](LICENSE) の下で公開されています。
