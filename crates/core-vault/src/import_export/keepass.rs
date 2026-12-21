@@ -1147,9 +1147,7 @@ fn parse_keepass_xml(
     loop {
         match reader.read_event_into(&mut buf) {
             Ok(Event::Start(ref e)) => {
-                let name = std::str::from_utf8(e.name().as_ref())
-                    .map_err(|err| VaultError::Xml(format!("invalid XML tag UTF-8: {err}")))?
-                    .to_owned();
+                let name = e.name().as_ref().to_owned();
                 text_buf.clear();
                 match name.as_str() {
                     "Group" if current_entry.is_none() => {
@@ -1169,8 +1167,9 @@ fn parse_keepass_xml(
                     "Value" if current_entry.is_some() && !in_history => {
                         current_value_protected = false;
                         for attr in e.attributes().flatten() {
-                            if attr.key.as_ref() == b"Protected"
-                                && let Ok(v) = attr.unescape_value()
+                            if attr.key.as_ref() == "Protected"
+                                && let Ok(v) =
+                                    attr.normalized_value(quick_xml::XmlVersion::Implicit1_0)
                                 && v.eq_ignore_ascii_case("true")
                             {
                                 current_value_protected = true;
@@ -1182,23 +1181,30 @@ fn parse_keepass_xml(
                 path.push(name);
             }
             Ok(Event::Empty(ref e)) => {
-                let qname = e.name();
-                let name = std::str::from_utf8(qname.as_ref())
-                    .map_err(|err| VaultError::Xml(format!("invalid XML tag UTF-8: {err}")))?;
-                if name == "Value" && current_entry.is_some() && !in_history {
+                let name = e.name();
+                if name.as_ref() == "Value" && current_entry.is_some() && !in_history {
                     current_value.clear();
                 }
             }
             Ok(Event::Text(ref e)) => {
-                let decoded = e
-                    .unescape()
-                    .map_err(|err| VaultError::Xml(format!("XML text unescape error: {err}")))?;
+                let decoded = e.xml_content(quick_xml::XmlVersion::Implicit1_0);
                 text_buf.push_str(&decoded);
             }
+            Ok(Event::GeneralRef(ref e)) => {
+                if let Some(ch) = e
+                    .resolve_char_ref()
+                    .map_err(|err| VaultError::Xml(format!("XML char ref error: {err}")))?
+                {
+                    text_buf.push(ch);
+                } else {
+                    let raw = e.xml_content(quick_xml::XmlVersion::Implicit1_0);
+                    if let Some(resolved) = quick_xml::escape::resolve_predefined_entity(&raw) {
+                        text_buf.push_str(resolved);
+                    }
+                }
+            }
             Ok(Event::End(ref e)) => {
-                let name = std::str::from_utf8(e.name().as_ref())
-                    .map_err(|err| VaultError::Xml(format!("invalid XML tag UTF-8: {err}")))?
-                    .to_owned();
+                let name = e.name().as_ref().to_owned();
                 let parent = if path.len() >= 2 {
                     Some(path[path.len() - 2].as_str())
                 } else {

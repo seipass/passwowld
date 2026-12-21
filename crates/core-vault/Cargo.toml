@@ -23,7 +23,7 @@ hmac.workspace = true
 p256 = { version = "0.13", features = ["ecdsa", "pkcs8"] }
 passwowld-core-crypto.workspace = true
 psl = "2"
-quick-xml = "0.37"
+quick-xml = "0.42"
 rand_core.workspace = true
 regex = "1"
 salsa20 = "0.10"
