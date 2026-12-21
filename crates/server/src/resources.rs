@@ -45,22 +45,24 @@ use crate::state::AppState;
 // ---------------------------------------------------------------------------
 
 #[derive(sqlx::FromRow)]
-struct VaultRow {
-    id: Uuid,
-    key_version: i32,
-    ciphertext: Vec<u8>,
-    revision: i64,
-    sync_seq: i64,
-    updated_at: OffsetDateTime,
-    deleted_at: Option<OffsetDateTime>,
+pub(crate) struct VaultRow {
+    pub(crate) id: Uuid,
+    pub(crate) key_version: i32,
+    pub(crate) ciphertext: Vec<u8>,
+    pub(crate) revision: i64,
+    pub(crate) sync_seq: i64,
+    pub(crate) updated_at: OffsetDateTime,
+    pub(crate) deleted_at: Option<OffsetDateTime>,
 }
 
 #[derive(sqlx::FromRow)]
-struct MemberRow {
-    role: String,
-    wrapped_vault_key: Vec<u8>,
-    sync_seq: i64,
-    updated_at: OffsetDateTime,
+pub(crate) struct MemberRow {
+    pub(crate) role: String,
+    pub(crate) wrapped_vault_key: Vec<u8>,
+    pub(crate) wrap_kind: String,
+    pub(crate) granted_by_ed25519_pub: Option<Vec<u8>>,
+    pub(crate) sync_seq: i64,
+    pub(crate) updated_at: OffsetDateTime,
 }
 
 #[derive(sqlx::FromRow)]
@@ -76,15 +78,15 @@ struct ItemRow {
     deleted_at: Option<OffsetDateTime>,
 }
 
-fn key_version_to_u32(value: i32) -> u32 {
+pub(crate) fn key_version_to_u32(value: i32) -> u32 {
     u32::try_from(value).unwrap_or_default()
 }
 
-fn revision_to_u64(value: i64) -> u64 {
+pub(crate) fn revision_to_u64(value: i64) -> u64 {
     u64::try_from(value).unwrap_or_default()
 }
 
-fn vault_envelope(vault: &VaultRow, member: &MemberRow) -> EncryptedVaultEnvelope {
+pub(crate) fn vault_envelope(vault: &VaultRow, member: &MemberRow) -> EncryptedVaultEnvelope {
     EncryptedVaultEnvelope {
         id: vault.id,
         key_version: key_version_to_u32(vault.key_version),
@@ -96,6 +98,8 @@ fn vault_envelope(vault: &VaultRow, member: &MemberRow) -> EncryptedVaultEnvelop
         sync_seq: vault.sync_seq.max(member.sync_seq),
         updated_at: vault.updated_at.max(member.updated_at),
         deleted_at: vault.deleted_at,
+        wrap_kind: member.wrap_kind.clone(),
+        granted_by_ed25519_pub_b64: member.granted_by_ed25519_pub.as_deref().map(encode_b64),
     }
 }
 
@@ -113,12 +117,12 @@ fn item_envelope(item: &ItemRow) -> EncryptedItemEnvelope {
     }
 }
 
-const VAULT_COLUMNS: &str =
+pub(crate) const VAULT_COLUMNS: &str =
     "id, key_version, ciphertext, revision, sync_seq, updated_at, deleted_at";
 const ITEM_COLUMNS: &str = "id, vault_id, key_version, wrapped_item_key, ciphertext, \
                             revision, sync_seq, updated_at, deleted_at";
 
-async fn fetch_member<'e, E>(
+pub(crate) async fn fetch_member<'e, E>(
     executor: E,
     vault_id: Uuid,
     account_id: Uuid,
@@ -127,8 +131,12 @@ where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
     let member: Option<MemberRow> = sqlx::query_as(
-        "SELECT role, wrapped_vault_key, sync_seq, updated_at
-         FROM vault_members WHERE vault_id = $1 AND account_id = $2",
+        "SELECT m.role, m.wrapped_vault_key, m.wrap_kind,
+                g.identity_ed25519_pub AS granted_by_ed25519_pub,
+                m.sync_seq, m.updated_at
+         FROM vault_members m
+         LEFT JOIN accounts g ON g.id = m.granted_by_account_id
+         WHERE m.vault_id = $1 AND m.account_id = $2",
     )
     .bind(vault_id)
     .bind(account_id)
@@ -137,7 +145,10 @@ where
     Ok(member)
 }
 
-async fn fetch_vault<'e, E>(executor: E, vault_id: Uuid) -> Result<Option<VaultRow>, ApiError>
+pub(crate) async fn fetch_vault<'e, E>(
+    executor: E,
+    vault_id: Uuid,
+) -> Result<Option<VaultRow>, ApiError>
 where
     E: sqlx::Executor<'e, Database = sqlx::Postgres>,
 {
@@ -153,7 +164,7 @@ where
 /// The mutation is already committed when this runs, so a member lookup
 /// failure only degrades to notifying the actor — it must not fail the
 /// request that already succeeded.
-async fn notify_vault_members(
+pub(crate) async fn notify_vault_members(
     state: &AppState,
     pool: &PgPool,
     vault_id: Uuid,
@@ -175,14 +186,17 @@ async fn notify_vault_members(
     state.notify_sync(sync_seq, account_ids);
 }
 
-fn parse_path_uuid(raw: &str, field: &str) -> Result<Uuid, ApiError> {
+pub(crate) fn parse_path_uuid(raw: &str, field: &str) -> Result<Uuid, ApiError> {
     Uuid::parse_str(raw)
         .map_err(|_| ApiError::invalid_request(format!("{field} is not a valid UUID")))
 }
 
 /// Membership gate: non-members see 404; `write` additionally requires the
 /// editor or owner role (viewers get 403).
-fn require_member(member: Option<MemberRow>, write: bool) -> Result<MemberRow, ApiError> {
+pub(crate) fn require_member(
+    member: Option<MemberRow>,
+    write: bool,
+) -> Result<MemberRow, ApiError> {
     let member = member.ok_or_else(ApiError::not_found)?;
     if write && member.role != "editor" && member.role != "owner" {
         return Err(ApiError::forbidden());
@@ -234,7 +248,8 @@ pub(crate) async fn create_vault(
     let member: MemberRow = sqlx::query_as(
         "INSERT INTO vault_members (vault_id, account_id, role, wrapped_vault_key, key_version)
          VALUES ($1, $2, 'owner', $3, $4)
-         RETURNING role, wrapped_vault_key, sync_seq, updated_at",
+         RETURNING role, wrapped_vault_key, wrap_kind,
+                   NULL::bytea AS granted_by_ed25519_pub, sync_seq, updated_at",
     )
     .bind(req.id)
     .bind(user.account_id)
@@ -310,19 +325,21 @@ pub(crate) async fn update_vault(
     .fetch_one(&mut *tx)
     .await?;
     // The acting member's wrapped vault key travels with the update.
-    let updated_member: MemberRow = sqlx::query_as(
+    sqlx::query(
         "UPDATE vault_members
          SET wrapped_vault_key = $3, key_version = $4,
              sync_seq = nextval('global_sync_seq'), updated_at = NOW()
-         WHERE vault_id = $1 AND account_id = $2
-         RETURNING role, wrapped_vault_key, sync_seq, updated_at",
+         WHERE vault_id = $1 AND account_id = $2",
     )
     .bind(vault_id)
     .bind(user.account_id)
     .bind(&wrapped_vault_key)
     .bind(key_version)
-    .fetch_one(&mut *tx)
+    .execute(&mut *tx)
     .await?;
+    let updated_member = fetch_member(&mut *tx, vault_id, user.account_id)
+        .await?
+        .ok_or_else(ApiError::not_found)?;
     tx.commit().await?;
 
     let envelope = vault_envelope(&updated_vault, &updated_member);
@@ -751,6 +768,8 @@ struct SyncVaultRow {
     id: Uuid,
     key_version: i32,
     wrapped_vault_key: Vec<u8>,
+    wrap_kind: String,
+    granted_by_ed25519_pub: Option<Vec<u8>>,
     ciphertext: Vec<u8>,
     revision: i64,
     sync_seq: i64,
@@ -771,11 +790,14 @@ pub(crate) async fn sync(
     let pool = state.require_db()?;
 
     let vault_rows: Vec<SyncVaultRow> = sqlx::query_as(
-        "SELECT v.id, v.key_version, m.wrapped_vault_key, v.ciphertext, v.revision,
+        "SELECT v.id, v.key_version, m.wrapped_vault_key, m.wrap_kind,
+                g.identity_ed25519_pub AS granted_by_ed25519_pub,
+                v.ciphertext, v.revision,
                 GREATEST(v.sync_seq, m.sync_seq) AS sync_seq,
                 v.updated_at, m.updated_at AS member_updated_at, v.deleted_at
          FROM vaults v
          JOIN vault_members m ON m.vault_id = v.id AND m.account_id = $1
+         LEFT JOIN accounts g ON g.id = m.granted_by_account_id
          WHERE GREATEST(v.sync_seq, m.sync_seq) > $2
          ORDER BY sync_seq ASC
          LIMIT $3",
@@ -829,6 +851,11 @@ pub(crate) async fn sync(
                     sync_seq: row.sync_seq,
                     updated_at: row.updated_at.max(row.member_updated_at),
                     deleted_at: row.deleted_at,
+                    wrap_kind: row.wrap_kind,
+                    granted_by_ed25519_pub_b64: row
+                        .granted_by_ed25519_pub
+                        .as_deref()
+                        .map(encode_b64),
                 });
             }
         } else if let Some(row) = item_iter.next() {

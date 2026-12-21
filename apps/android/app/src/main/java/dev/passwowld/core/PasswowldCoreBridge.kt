@@ -78,6 +78,32 @@ interface PasswowldCoreBridge {
         wrappedVaultKeyB64: String?,
     ): String
 
+    // --- Phase 3: Vault Sharing (X25519) & Encrypted Attachments ---
+    fun sealVaultKeyForRecipient(
+        vaultId: String,
+        recipientX25519PubB64: String,
+        keyVersion: UInt,
+    ): String
+
+    fun encryptAttachment(
+        vaultId: String,
+        itemId: String,
+        wrappedItemKeyB64: String,
+        attachmentId: String,
+        keyVersion: UInt,
+        plaintext: ByteArray,
+    ): String
+
+    fun decryptAttachment(
+        vaultId: String,
+        itemId: String,
+        wrappedItemKeyB64: String,
+        attachmentId: String,
+        keyVersion: UInt,
+        ciphertextB64: String,
+        expectedSha256B64: String,
+    ): ByteArray
+
     // --- Sync State Machine (core-sync::SyncState) ---
     fun applySyncPage(stateJson: String, pullResponseJson: String): String
 
@@ -99,4 +125,23 @@ interface PasswowldCoreBridge {
         itemsJson: String,
         password: String?,
     ): ByteArray
+
+    // --- Phase 3: Passkey (WebAuthn/FIDO2) & Watchtower ---
+    fun createPasskey(requestJson: String): String
+    fun signPasskeyAssertion(passkeyJson: String, requestJson: String): String
+    fun verifyPasskeyAssertion(
+        publicKeyOrAttestationB64url: String,
+        rpId: String,
+        challengeB64url: String,
+        origin: String,
+        assertionJson: String,
+    )
+
+    fun hibpSha1PrefixSuffix(password: String): String
+    fun parseHibpRangeResponse(suffix: String, responseBody: String): ULong
+    fun analyzeVaultHealth(
+        itemsJson: String,
+        nowRfc3339: String,
+        breachedCountsJson: String,
+    ): String
 }

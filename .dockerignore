@@ -1,0 +1,45 @@
+# Version control & editor metadata
+.git/
+.gitignore
+.github/
+.DS_Store
+.idea/
+.vscode/
+
+# Rust build artifacts
+target/
+**/*.rs.bk
+
+# Frontend / Bun / WXT build artifacts
+**/node_modules/
+**/dist/
+**/.wxt/
+**/.output/
+apps/web/pkg/
+apps/extension/pkg/
+
+# Android / Gradle build artifacts
+apps/android/.gradle/
+apps/android/build/
+apps/android/app/build/
+apps/android/local.properties
+*.apk
+*.aab
+
+# Environment files & local secrets (never bake into images)
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.jks
+*.keystore
+
+# Non-runtime docs & scripts
+docs/
+scripts/
+SPEC/
+AGENTS.md
+CLAUDE.md
+GEMINI.md
+README.md

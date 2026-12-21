@@ -125,6 +125,57 @@ export interface TotpCodeResult {
   period: number;
 }
 
+export type PasskeyAlgorithm = "ES256" | "EdDSA";
+
+export interface PasskeyCredential {
+  credential_id: string;
+  rp_id: string;
+  rp_name?: string | null;
+  user_handle: string;
+  user_name?: string | null;
+  algorithm: PasskeyAlgorithm;
+  private_key_pkcs8: string;
+  sign_count: number;
+  created_at: string;
+}
+
+export interface PasskeyCreateRequest {
+  rp_id: string;
+  rp_name?: string | null;
+  user_handle_b64url: string;
+  user_name?: string | null;
+  challenge_b64url: string;
+  origin: string;
+  algorithm: PasskeyAlgorithm;
+  user_verified: boolean;
+}
+
+export interface PasskeyCreateResult {
+  passkey: PasskeyCredential;
+  credential_id_b64url: string;
+  client_data_json_b64url: string;
+  attestation_object_b64url: string;
+  authenticator_data_b64url: string;
+  public_key_spki_b64url: string;
+  cose_algorithm: number;
+}
+
+export interface PasskeyAssertionRequest {
+  rp_id: string;
+  challenge_b64url: string;
+  origin: string;
+  user_verified: boolean;
+}
+
+export interface PasskeyAssertionResult {
+  credential_id_b64url: string;
+  client_data_json_b64url: string;
+  authenticator_data_b64url: string;
+  signature_b64url: string;
+  user_handle_b64url: string;
+  new_sign_count: number;
+}
+
 export interface LoginItemKind {
   type: "login";
   username?: string | null;
@@ -132,7 +183,7 @@ export interface LoginItemKind {
   password?: string | null;
   urls: LoginUrlEntry[];
   totp?: TotpConfig | null;
-  passkeys: unknown[];
+  passkeys: PasskeyCredential[];
 }
 
 export type ItemKind =

@@ -18,9 +18,13 @@ pub mod kdf;
 pub mod keys;
 pub mod opaque;
 pub mod secret_key;
+pub mod sharing;
 
 pub use aad::{ItemAad, VaultAad, WrapAad};
-pub use aead::{ENVELOPE_VERSION_V1, decrypt, encrypt, unwrap_key, wrap_key};
+pub use aead::{
+    AttachmentAad, ENVELOPE_VERSION_V1, decrypt, decrypt_attachment, encrypt, encrypt_attachment,
+    sha256_digest, unwrap_key, wrap_key,
+};
 pub use emergency_kit::{EmergencyKitPayload, build_emergency_kit};
 pub use error::{CryptoError, Result};
 pub use identity::{
@@ -34,6 +38,10 @@ pub use opaque::{
     server_register_finish, server_register_start,
 };
 pub use secret_key::SecretKey;
+pub use sharing::{
+    SHARE_ENVELOPE_VERSION_V1, SHARED_VAULT_KEY_PURPOSE, open_shared_vault_key,
+    seal_vault_key_for_recipient,
+};
 
 #[cfg(test)]
 mod golden_tests;

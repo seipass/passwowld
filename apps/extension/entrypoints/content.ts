@@ -10,6 +10,7 @@ import { defineContentScript } from "wxt/utils/define-content-script";
 import { CommandPaletteController } from "../src/content/commandPalette";
 import { detectLoginForms, type DetectedLoginForm } from "../src/content/formDetector";
 import { InlineAutofillController } from "../src/content/inlineAutofill";
+import { PasskeyBridgeController } from "../src/content/passkeyBridge";
 import { onBackgroundEvent, sendContentMessage } from "../src/content/runtime";
 import { SaveBannerController } from "../src/content/saveBanner";
 
@@ -22,6 +23,8 @@ function bootstrap(): void {
   const saveBanner = new SaveBannerController();
   const palette = new CommandPaletteController();
   const autofill = new InlineAutofillController();
+  const passkeyBridge = new PasskeyBridgeController();
+  passkeyBridge.start();
 
   const observedForms = new WeakSet<Element>();
   let lastKnownUsername = "";
@@ -176,6 +179,7 @@ function bootstrap(): void {
       autofill.closeAllPopovers();
       palette.close();
       saveBanner.dismiss();
+      passkeyBridge.dismiss();
     }
   });
 

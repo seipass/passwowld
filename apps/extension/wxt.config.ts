@@ -44,6 +44,9 @@ function wasmStubPlugin(): Plugin {
         `export const search_items = ${thrower};`,
         `export const import_vault_data = ${thrower};`,
         `export const export_vault_data = ${thrower};`,
+        `export const create_passkey = ${thrower};`,
+        `export const sign_passkey_assertion = ${thrower};`,
+        `export const verify_passkey_assertion = ${thrower};`,
         `export class PasswowldClient { constructor() { throw new Error(${JSON.stringify(STUB_MESSAGE)}); } }`,
       ].join("\n");
     },

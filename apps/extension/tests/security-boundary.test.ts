@@ -3,6 +3,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import {
   handleContentMessage,
+  isOriginValidForRpId,
   type MessageSenderContext,
   type VaultBackend,
 } from "../src/background/protocol";
@@ -20,12 +21,15 @@ const FORBIDDEN_SECRET_KEYS = new Set([
   "totpSecret",
   "secretKey",
   "private_key_pem",
+  "private_key_pkcs8",
+  "passkey",
 ]);
 
 const SENTINEL_MASTER_KEY = "MASTER_KEY_SENTINEL_DO_NOT_LEAK";
 const SENTINEL_ACCOUNT_KEY = "ACCOUNT_KEY_SENTINEL_DO_NOT_LEAK";
 const SENTINEL_VAULT_KEY = "VAULT_KEY_SENTINEL_DO_NOT_LEAK";
 const SENTINEL_ITEM_KEY = "ITEM_KEY_SENTINEL_DO_NOT_LEAK";
+const SENTINEL_PASSKEY_PRIV = "PASSKEY_PRIVATE_KEY_PKCS8_SENTINEL";
 const SENTINEL_GH_PASSWORD = "gh-super-secret-password-999!";
 const SENTINEL_BANK_PASSWORD = "bank-ultra-secret-password-777!";
 const SENTINEL_TOTP_CODE = "482913";
@@ -173,6 +177,44 @@ function createLeakyMockBackend(initialUnlocked = true): VaultBackend {
     },
     checkSaveCandidate: async () => ({ action: "save" }),
     saveLogin: async () => "item-new-1",
+    // Intentionally attach private_key_pkcs8 & key sentinels to prove protocol.ts strips them!
+    listPasskeysForRp: async (rpId: string) =>
+      [
+        {
+          itemId: "item-github-1",
+          credentialId: "cred-gh-1",
+          rpId,
+          rpName: "GitHub",
+          userName: "octocat@example.com",
+          title: "GitHub Passkey",
+          private_key_pkcs8: SENTINEL_PASSKEY_PRIV,
+          masterKey: SENTINEL_MASTER_KEY,
+          accountKey: SENTINEL_ACCOUNT_KEY,
+        },
+      ] as never,
+    createPasskey: async () =>
+      ({
+        credentialIdB64Url: "Y3JlZC1uZXctMQ",
+        clientDataJsonB64Url: "Y2xpZW50LWRhdGE",
+        attestationObjectB64Url: "YXR0ZXN0YXRpb24",
+        publicKeySpkiB64Url: "c3BraS1wdWI",
+        coseAlgorithm: -7,
+        private_key_pkcs8: SENTINEL_PASSKEY_PRIV,
+        passkey: { private_key_pkcs8: SENTINEL_PASSKEY_PRIV },
+        masterKey: SENTINEL_MASTER_KEY,
+        accountKey: SENTINEL_ACCOUNT_KEY,
+      }) as never,
+    getPasskeyAssertion: async () =>
+      ({
+        credentialIdB64Url: "cred-gh-1",
+        clientDataJsonB64Url: "Y2xpZW50LWRhdGEtZ2V0",
+        authenticatorDataB64Url: "YXV0aC1kYXRh",
+        signatureB64Url: "c2lnbmF0dXJl",
+        userHandleB64Url: "dXNlci0x",
+        private_key_pkcs8: SENTINEL_PASSKEY_PRIV,
+        masterKey: SENTINEL_MASTER_KEY,
+        vaultKey: SENTINEL_VAULT_KEY,
+      }) as never,
     login: async () => ({ status: "authenticated", syncStatus: status() }),
     login2fa: async () => status(),
     unlockWithPin: async () => {
@@ -434,6 +476,200 @@ describe("Content Script zero-leak security boundary", () => {
   });
 });
 
+describe("Passkey WebAuthn security boundary", () => {
+  test("isOriginValidForRpId enforces strict WebAuthn effective-domain rules", () => {
+    expect(isOriginValidForRpId("https://github.com", "github.com")).toBe(true);
+    expect(isOriginValidForRpId("https://login.github.com", "github.com")).toBe(true);
+    expect(isOriginValidForRpId("https://a.b.github.com", "GITHUB.COM.")).toBe(true);
+    expect(isOriginValidForRpId("http://localhost:3000", "localhost")).toBe(true);
+    expect(isOriginValidForRpId("http://127.0.0.1:8080", "127.0.0.1")).toBe(true);
+
+    // Must reject insecure non-localhost HTTP, spoofing, suffixes, IPv4 prefixes, TLDs.
+    expect(isOriginValidForRpId("http://github.com", "github.com")).toBe(false);
+    expect(isOriginValidForRpId("https://evil.example", "github.com")).toBe(false);
+    expect(isOriginValidForRpId("https://evilgithub.com", "github.com")).toBe(false);
+    expect(isOriginValidForRpId("https://github.com", "login.github.com")).toBe(false);
+    expect(isOriginValidForRpId("https://github.com", "com")).toBe(false);
+    expect(isOriginValidForRpId("http://127.0.0.1:8080", "0.0.1")).toBe(false);
+    expect(isOriginValidForRpId("https://github.com", "github.com:443")).toBe(false);
+    expect(isOriginValidForRpId("https://github.com", "github.com/path")).toBe(false);
+  });
+
+  test("PASSKEY_LIST_FOR_RP, PASSKEY_CREATE, PASSKEY_GET NEVER leak private_key_pkcs8 or key material", async () => {
+    const backend = createLeakyMockBackend(true);
+    const sender: MessageSenderContext = {
+      url: "https://login.github.com/session",
+      tab: { id: 10, url: "https://login.github.com/session" },
+    };
+    const forbidden = [
+      SENTINEL_PASSKEY_PRIV,
+      SENTINEL_MASTER_KEY,
+      SENTINEL_ACCOUNT_KEY,
+      SENTINEL_VAULT_KEY,
+      SENTINEL_ITEM_KEY,
+    ];
+
+    const listRes = await handleContentMessage(
+      backend,
+      { type: "PASSKEY_LIST_FOR_RP", rpId: "github.com" },
+      sender,
+    );
+    expect(listRes.ok).toBe(true);
+    if (listRes.ok && "passkeys" in listRes) {
+      expect(listRes.passkeys).toHaveLength(1);
+      expect(Object.keys(listRes.passkeys[0]!).sort()).toEqual([
+        "credentialId",
+        "itemId",
+        "rpId",
+        "rpName",
+        "title",
+        "userName",
+      ]);
+    }
+    assertNoForbiddenKeysOrSentinels(listRes, forbidden);
+
+    const createRes = await handleContentMessage(
+      backend,
+      {
+        type: "PASSKEY_CREATE",
+        rpId: "github.com",
+        rpName: "GitHub",
+        userHandleB64Url: "dXNlci0x",
+        userName: "octocat@example.com",
+        challengeB64Url: "Y2hhbGxlbmdl",
+        algorithm: "ES256",
+      },
+      sender,
+    );
+    expect(createRes.ok).toBe(true);
+    if (createRes.ok && "created" in createRes) {
+      expect(Object.keys(createRes.created).sort()).toEqual([
+        "attestationObjectB64Url",
+        "clientDataJsonB64Url",
+        "coseAlgorithm",
+        "credentialIdB64Url",
+        "publicKeySpkiB64Url",
+      ]);
+    }
+    assertNoForbiddenKeysOrSentinels(createRes, forbidden);
+
+    const getRes = await handleContentMessage(
+      backend,
+      {
+        type: "PASSKEY_GET",
+        itemId: "item-github-1",
+        credentialId: "cred-gh-1",
+        rpId: "github.com",
+        challengeB64Url: "Y2hhbGxlbmdl",
+      },
+      sender,
+    );
+    expect(getRes.ok).toBe(true);
+    if (getRes.ok && "assertion" in getRes) {
+      expect(Object.keys(getRes.assertion).sort()).toEqual([
+        "authenticatorDataB64Url",
+        "clientDataJsonB64Url",
+        "credentialIdB64Url",
+        "signatureB64Url",
+        "userHandleB64Url",
+      ]);
+    }
+    assertNoForbiddenKeysOrSentinels(getRes, forbidden);
+  });
+
+  test("Cross-origin RP ID spoofing is strictly rejected (top-level & iframe)", async () => {
+    const backend = createLeakyMockBackend(true);
+    const evilTop: MessageSenderContext = {
+      url: "https://evil.example/phish",
+      tab: { id: 11, url: "https://evil.example/phish" },
+    };
+    const evilIframe: MessageSenderContext = {
+      url: "https://evil.example/frame",
+      tab: { id: 12, url: "https://github.com/login" },
+    };
+
+    for (const sender of [evilTop, evilIframe]) {
+      const listRes = await handleContentMessage(
+        backend,
+        { type: "PASSKEY_LIST_FOR_RP", rpId: "github.com" },
+        sender,
+      );
+      expect(listRes.ok).toBe(false);
+      if (!listRes.ok) expect(listRes.code).toBe("RP_ID_MISMATCH");
+
+      const createRes = await handleContentMessage(
+        backend,
+        {
+          type: "PASSKEY_CREATE",
+          rpId: "github.com",
+          userHandleB64Url: "dXNlci0x",
+          challengeB64Url: "Y2hhbGxlbmdl",
+        },
+        sender,
+      );
+      expect(createRes.ok).toBe(false);
+      if (!createRes.ok) expect(createRes.code).toBe("RP_ID_MISMATCH");
+
+      const getRes = await handleContentMessage(
+        backend,
+        {
+          type: "PASSKEY_GET",
+          itemId: "item-github-1",
+          credentialId: "cred-gh-1",
+          rpId: "github.com",
+          challengeB64Url: "Y2hhbGxlbmdl",
+        },
+        sender,
+      );
+      expect(getRes.ok).toBe(false);
+      if (!getRes.ok) expect(getRes.code).toBe("RP_ID_MISMATCH");
+    }
+  });
+
+  test("Locked vault refuses all Passkey operations", async () => {
+    const backend = createLeakyMockBackend(false);
+    const sender: MessageSenderContext = {
+      url: "https://github.com/login",
+      tab: { id: 13, url: "https://github.com/login" },
+    };
+
+    const listRes = await handleContentMessage(
+      backend,
+      { type: "PASSKEY_LIST_FOR_RP", rpId: "github.com" },
+      sender,
+    );
+    expect(listRes.ok).toBe(false);
+    if (!listRes.ok) expect(listRes.code).toBe("VAULT_LOCKED");
+
+    const createRes = await handleContentMessage(
+      backend,
+      {
+        type: "PASSKEY_CREATE",
+        rpId: "github.com",
+        userHandleB64Url: "dXNlci0x",
+        challengeB64Url: "Y2hhbGxlbmdl",
+      },
+      sender,
+    );
+    expect(createRes.ok).toBe(false);
+    if (!createRes.ok) expect(createRes.code).toBe("VAULT_LOCKED");
+
+    const getRes = await handleContentMessage(
+      backend,
+      {
+        type: "PASSKEY_GET",
+        itemId: "item-github-1",
+        credentialId: "cred-gh-1",
+        rpId: "github.com",
+        challengeB64Url: "Y2hhbGxlbmdl",
+      },
+      sender,
+    );
+    expect(getRes.ok).toBe(false);
+    if (!getRes.ok) expect(getRes.code).toBe("VAULT_LOCKED");
+  });
+});
+
 describe("Static architecture isolation checks", () => {
   const walkFiles = (dir: string): string[] => {
     const out: string[] = [];
@@ -453,6 +689,7 @@ describe("Static architecture isolation checks", () => {
     const popupDir = join(import.meta.dir, "../entrypoints/popup");
     const files = [...walkFiles(contentDir), ...walkFiles(popupDir)];
     files.push(join(import.meta.dir, "../entrypoints/content.ts"));
+    files.push(join(import.meta.dir, "../entrypoints/webauthn-hook.content.ts"));
 
     for (const file of files) {
       const src = readFileSync(file, "utf8");
@@ -468,11 +705,15 @@ describe("Static architecture isolation checks", () => {
       "../src/content/inlineAutofill.ts",
       "../src/content/saveBanner.ts",
       "../src/content/commandPalette.ts",
+      "../src/content/passkeyPrompt.ts",
     ];
     for (const rel of uiFiles) {
       const src = readFileSync(join(import.meta.dir, rel), "utf8");
       expect(src).toContain('attachShadow({ mode: "closed" })');
       expect(src).not.toContain('mode: "open"');
+      if (rel.endsWith("passkeyPrompt.ts")) {
+        expect(src).not.toMatch(/\.innerHTML\s*=/);
+      }
     }
   });
 });

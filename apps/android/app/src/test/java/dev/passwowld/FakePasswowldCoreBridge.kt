@@ -21,6 +21,13 @@ class FakePasswowldCoreBridge : PasswowldCoreBridge {
     var lockCallCount = 0
     var applySyncPageCallCount = 0
     val appliedSinceCursors = mutableListOf<Long>()
+    var createPasskeyCallCount = 0
+    var lastCreatePasskeyRequestJson: String? = null
+    var signPasskeyAssertionCallCount = 0
+    var lastSignPasskeyJson: String? = null
+    var lastSignAssertionRequestJson: String? = null
+    var createPasskeyHandler: ((String) -> String)? = null
+    var signPasskeyAssertionHandler: ((String, String) -> String)? = null
 
     fun forceUnlocked(value: Boolean) {
         unlocked = value
@@ -103,6 +110,31 @@ class FakePasswowldCoreBridge : PasswowldCoreBridge {
         wrappedVaultKeyB64: String?,
     ): String = error("Not implemented in fake")
 
+    override fun sealVaultKeyForRecipient(
+        vaultId: String,
+        recipientX25519PubB64: String,
+        keyVersion: UInt,
+    ): String = error("Not implemented in fake")
+
+    override fun encryptAttachment(
+        vaultId: String,
+        itemId: String,
+        wrappedItemKeyB64: String,
+        attachmentId: String,
+        keyVersion: UInt,
+        plaintext: ByteArray,
+    ): String = error("Not implemented in fake")
+
+    override fun decryptAttachment(
+        vaultId: String,
+        itemId: String,
+        wrappedItemKeyB64: String,
+        attachmentId: String,
+        keyVersion: UInt,
+        ciphertextB64: String,
+        expectedSha256B64: String,
+    ): ByteArray = error("Not implemented in fake")
+
     override fun applySyncPage(stateJson: String, pullResponseJson: String): String {
         applySyncPageCallCount += 1
         val state = PasswowldJson.decodeFromString<SyncStateDto>(stateJson)
@@ -169,4 +201,37 @@ class FakePasswowldCoreBridge : PasswowldCoreBridge {
     override fun importVaultData(format: String, data: ByteArray, password: String?): String = "{}"
     override fun exportVaultData(format: String, vaultsJson: String, itemsJson: String, password: String?): ByteArray =
         ByteArray(0)
+
+    override fun createPasskey(requestJson: String): String {
+        createPasskeyCallCount += 1
+        lastCreatePasskeyRequestJson = requestJson
+        return createPasskeyHandler?.invoke(requestJson) ?: error("No createPasskeyHandler configured")
+    }
+
+    override fun signPasskeyAssertion(passkeyJson: String, requestJson: String): String {
+        signPasskeyAssertionCallCount += 1
+        lastSignPasskeyJson = passkeyJson
+        lastSignAssertionRequestJson = requestJson
+        return signPasskeyAssertionHandler?.invoke(passkeyJson, requestJson)
+            ?: error("No signPasskeyAssertionHandler configured")
+    }
+
+    override fun verifyPasskeyAssertion(
+        publicKeyOrAttestationB64url: String,
+        rpId: String,
+        challengeB64url: String,
+        origin: String,
+        assertionJson: String,
+    ) = Unit
+
+    override fun hibpSha1PrefixSuffix(password: String): String =
+        """{"prefix":"5BAA6","suffix":"1E4C9B93F3F0682250B6CF8331B7EE68FD8"}"""
+
+    override fun parseHibpRangeResponse(suffix: String, responseBody: String): ULong = 0uL
+
+    override fun analyzeVaultHealth(
+        itemsJson: String,
+        nowRfc3339: String,
+        breachedCountsJson: String,
+    ): String = "{}"
 }

@@ -112,9 +112,12 @@ Master Password + Secret Key
   `b"passwowld:aad:v1:vault"` || `vault_id (16B UUID)` || `key_version (u32 BE)` || `revision (u64 BE)`
 - **鍵ラップ用 AAD (`WrapAad`)**:
   `b"passwowld:aad:v1:wrap"` || `purpose_len (u16 BE)` || `purpose_utf8` || `entity_id (16B UUID)` || `key_version (u32 BE)`
-  - 規定 `purpose` 値（クライアント鍵階層）: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_keypair"`
+  - 規定 `purpose` 値（クライアント鍵階層）: `"account_key"`, `"vault_key"`, `"item_key"`, `"identity_keypair"`, `"shared_vault_key"`
   - 規定 `purpose` 値（クライアントローカル Quick PIN ラップ専用）: `"quick_pin_account_key"`（Argon2id で PIN から導出した鍵で `AccountKey` をローカルラップし、IndexedDB にのみ保存）
   - 規定 `purpose` 値（サーバー側補助暗号専用）: `"totp_2fa_secret"`
+- **添付ファイル暗号化用 AAD (`AttachmentAad`)**:
+  `b"passwowld:v1:attachment"` || `vault_id (16B UUID)` || `item_id (16B UUID)` || `attachment_id (16B UUID)` || `key_version (u32 BE)`
+  - 添付ファイル平文は `ItemKey` と `XChaCha20-Poly1305`（§6 エンベロープ形式 `v1`）で暗号化する。サーバーには暗号文エンベロープと、暗号文エンベロープの `SHA-256` ダイジェスト（32B）を保存する。
 
 ---
 
@@ -139,6 +142,24 @@ Master Password + Secret Key
 - 公開鍵は平文でサーバー保存する（`identity_x25519_pub` / `identity_ed25519_pub`、各 32 バイト）。
 - X25519 共有秘密は HKDF-SHA256（salt = `"passwowld:v1:x25519-dh"`, info = `"passwowld:v1:vault-share-key"`）で
   32 バイト鍵に展開し、全ゼロ共有秘密（低位点）は拒否する。
+
+### 8.1 Vault 共有鍵エンベロープ（Phase 3: X25519 Ephemeral + Ed25519 署名）
+
+他アカウントへ Vault を共有する際、`wrapped_vault_key` は `wrap_kind = "x25519_share"` として以下のバージョン付きエンベロープ形式で格納する。
+
+- **形式**:
+  `[version: u8 (0x01)] || [ephemeral_pub: 32 bytes] || [ed25519_sig: 64 bytes] || [wrapped_ciphertext]`
+- **暗号化 (`seal_vault_key_for_recipient`)**:
+  1. OS CSPRNG から一時 X25519 秘密鍵（32B）と公開鍵 `ephemeral_pub`（32B）を生成する。
+  2. 受信者の `recipient_x25519_pub` との ECDH 共有秘密を算出し、`was_contributory()`（全ゼロ低位点拒否）を検証する。
+  3. `HKDF-SHA256(ikm = shared_secret, salt = ephemeral_pub || recipient_x25519_pub, info = b"passwowld:v1:vault-share-wrap" || vault_id (16B) || key_version (u32 BE))[0..32]` で 32B KEK を導出する。
+  4. `VaultKey`（32B）を `XChaCha20-Poly1305`（§6 エンベロープ形式）+ `WrapAad { purpose: "shared_vault_key", entity_id: vault_id, key_version }` で暗号化し `wrapped_ciphertext` を得る。
+  5. `b"passwowld:v1:vault-share-sig" || vault_id (16B) || key_version (u32 BE) || recipient_x25519_pub (32B) || ephemeral_pub (32B) || wrapped_ciphertext` を送信者の Ed25519 秘密鍵で署名し `ed25519_sig`（64B）を得る。
+- **復号 (`open_shared_vault_key`)**:
+  1. 長さ（最低 `1 + 32 + 64 + 1 + 24 + 32 + 16 = 170` バイト）とバージョン `0x01` を検証する。
+  2. 送信者公開鍵 `sender_ed25519_pub` を用い、`verify_strict` で `ed25519_sig` を検証する。
+  3. 受信者の X25519 秘密鍵と `ephemeral_pub` で ECDH 共有秘密を算出し、`was_contributory()` を検証する。
+  4. 同一パラメータの HKDF-SHA256 で KEK を導出し、同一 `WrapAad` で復号して 32B `VaultKey` を復元する。
 
 ## 9. 緊急キット (Emergency Kit)
 

@@ -13,6 +13,7 @@
 //! | `ARGON2_ITERATIONS` | `3` | Argon2id iterations for new accounts |
 //! | `ARGON2_PARALLELISM` | `4` | Argon2id parallelism for new accounts |
 //! | `AUTH_RATE_LIMIT_PER_MINUTE` | `60` | per-IP and per-email auth budget (0 = off) |
+//! | `ATTACHMENT_MAX_BYTES` | `10485760` | maximum decoded encrypted attachment size (10 MiB) |
 //!
 //! `JWT_SECRET` and `OPAQUE_SERVER_SETUP_B64` should be set in production:
 //! ephemeral values invalidate access tokens (JWT) and, worse, make every
@@ -33,7 +34,7 @@ use rand_core::{OsRng, RngCore};
 use thiserror::Error;
 use zeroize::Zeroize;
 
-use crate::state::DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE;
+use crate::state::{DEFAULT_ATTACHMENT_MAX_BYTES, DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE};
 
 #[derive(Debug, Error)]
 pub enum ConfigError {
@@ -59,6 +60,7 @@ pub struct ServerConfig {
     pub cors_allowed_origins: Vec<String>,
     pub argon2_params: Argon2Params,
     pub auth_rate_limit_per_minute: u32,
+    pub attachment_max_bytes: usize,
 }
 
 impl fmt::Debug for ServerConfig {
@@ -76,8 +78,32 @@ impl fmt::Debug for ServerConfig {
                 "auth_rate_limit_per_minute",
                 &self.auth_rate_limit_per_minute,
             )
+            .field("attachment_max_bytes", &self.attachment_max_bytes)
             .finish()
     }
+}
+
+pub(crate) fn parse_attachment_max_bytes(raw: Option<&str>) -> Result<usize, ConfigError> {
+    let Some(value) = raw else {
+        return Ok(DEFAULT_ATTACHMENT_MAX_BYTES);
+    };
+    let trimmed = value.trim();
+    if trimmed.is_empty() {
+        return Ok(DEFAULT_ATTACHMENT_MAX_BYTES);
+    }
+    let parsed = trimmed
+        .parse::<usize>()
+        .map_err(|_| ConfigError::InvalidEnv {
+            name: "ATTACHMENT_MAX_BYTES",
+            reason: "must be a positive integer".to_owned(),
+        })?;
+    if parsed == 0 || parsed > 100 * 1024 * 1024 {
+        return Err(ConfigError::InvalidEnv {
+            name: "ATTACHMENT_MAX_BYTES",
+            reason: "must be between 1 and 104857600 bytes".to_owned(),
+        });
+    }
+    Ok(parsed)
 }
 
 fn parse_u32_env(name: &'static str, default: u32) -> Result<u32, ConfigError> {
@@ -242,6 +268,9 @@ impl ServerConfig {
                 "AUTH_RATE_LIMIT_PER_MINUTE",
                 DEFAULT_AUTH_RATE_LIMIT_PER_MINUTE,
             )?,
+            attachment_max_bytes: parse_attachment_max_bytes(
+                env::var("ATTACHMENT_MAX_BYTES").ok().as_deref(),
+            )?,
         })
     }
 }
@@ -280,5 +309,21 @@ mod tests {
             vec!["https://vault.example.com", "http://localhost:5173"]
         );
         assert!(parse_cors_allowed_origins(Some("https://bad\norigin")).is_err());
+    }
+
+    #[test]
+    fn parse_attachment_max_bytes_validates_range() {
+        assert_eq!(
+            parse_attachment_max_bytes(None).unwrap(),
+            DEFAULT_ATTACHMENT_MAX_BYTES
+        );
+        assert_eq!(
+            parse_attachment_max_bytes(Some("  ")).unwrap(),
+            DEFAULT_ATTACHMENT_MAX_BYTES
+        );
+        assert_eq!(parse_attachment_max_bytes(Some("2048")).unwrap(), 2048);
+        assert!(parse_attachment_max_bytes(Some("0")).is_err());
+        assert!(parse_attachment_max_bytes(Some("not-a-number")).is_err());
+        assert!(parse_attachment_max_bytes(Some("200000000")).is_err());
     }
 }

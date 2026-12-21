@@ -79,19 +79,19 @@
 
 ---
 
-## Phase 3: 完成形（Proton Pass 到達点 & セルフホスト本番リリース）
+## Phase 3: 完成形（Proton Pass 到達点 & セルフホスト本番リリース — 完了）
 
-- [ ] **Passkey (WebAuthn / FIDO2)**:
+- [x] **Passkey (WebAuthn / FIDO2)**:
   - `core-vault`: CBOR / COSE (`ES256` / `EdDSA`) 署名・検証エンジン。
   - `apps/extension`: `navigator.credentials.create` / `get` フック。
   - `apps/android`: Android 14+ `CredentialProviderService` (Credential Manager API) 実装。
-- [ ] **Vault 共有**: X25519 公開鍵暗号によるユーザー間 Vault 共有（権限: `owner` / `editor` / `viewer`、鍵ローテーション対応）。
-- [ ] **暗号化ファイル添付 (`attachments`)**: アイテムごとの暗号化ファイル保存（上限サイズ付き PostgreSQL `BYTEA` またはボリューム/S3 アダプタ）。
-- [ ] **セキュリティ監視 (Watchtower 相当)**:
+- [x] **Vault 共有**: X25519 公開鍵暗号によるユーザー間 Vault 共有（権限: `owner` / `editor` / `viewer`、鍵ローテーション対応）。
+- [x] **暗号化ファイル添付 (`attachments`)**: アイテムごとの暗号化ファイル保存（上限サイズ付き PostgreSQL `BYTEA` またはボリューム/S3 アダプタ）。
+- [x] **セキュリティ監視 (Watchtower 相当)**:
   - Have I Been Pwned (HIBP) k-Anonymity API によるパスワード漏洩チェック。
   - 使い回し・弱いパスワード・2FA 未設定・期限切れカードの健全性レポート。
-- [ ] **KeePass `.kdbx` (v3/v4) インポート/エクスポート**。
-- [ ] **セルフホスト本番運用パッケージ**:
+- [x] **KeePass `.kdbx` (v3/v4) インポート/エクスポート**。
+- [x] **セルフホスト本番運用パッケージ**:
   - マルチアーキテクチャ Docker イメージ（`linux/amd64`, `linux/arm64`）。
   - リバースプロキシ設定例（Caddy / Nginx、HTTPS + SSE バッファリング無効化）と PostgreSQL バックアップ/リストア手順書。
 

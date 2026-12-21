@@ -15,21 +15,25 @@ use axum::{
 use base64::{Engine, engine::general_purpose::STANDARD};
 use hmac::{Hmac, Mac};
 use passwowld_core_crypto::{
-    AccountKey, Argon2Params, IdentityKeypair, ItemAad, ItemKey, SecretKey, VaultAad, VaultKey,
-    WrapAad, client_login_start, client_register_start, derive_root_secrets,
-    unwrap_identity_keypair, unwrap_key, wrap_identity_keypair, wrap_key,
+    AccountKey, Argon2Params, AttachmentAad, IdentityKeypair, ItemAad, ItemKey, SecretKey,
+    VaultAad, VaultKey, WrapAad, client_login_start, client_register_start, decrypt_attachment,
+    derive_root_secrets, encrypt_attachment, open_shared_vault_key, seal_vault_key_for_recipient,
+    sha256_digest, unwrap_identity_keypair, unwrap_key, wrap_identity_keypair, wrap_key,
 };
 use passwowld_core_sync::{
-    ApiErrorResponse, AuthenticatedLoginResponse, ConflictResponse, EncryptedItemEnvelope,
-    EncryptedVaultEnvelope, InitialVaultRequest, ItemRevisionsResponse, ItemUpsertRequest,
-    Login2faRequest, LoginFinishRequest, LoginFinishResponse, LoginPrepareRequest,
-    LoginPrepareResponse, LoginStartRequest, LoginStartResponse, LogoutRequest,
-    PasswordChangeFinishRequest, PasswordChangeFinishResponse, PasswordChangePrepareResponse,
-    PasswordChangeStartRequest, PasswordChangeStartResponse, RefreshRequest, RefreshResponse,
-    RegisterFinishRequest, RegisterFinishResponse, RegisterPrepareRequest, RegisterPrepareResponse,
-    RegisterStartRequest, RegisterStartResponse, RevokeSessionsResponse, SessionsListResponse,
-    SyncPullResponse, TotpConfirmRequest, TotpConfirmResponse, TotpDisableRequest,
-    TotpSetupResponse, TrashListResponse, TwoFactorStatusResponse, VaultCreateRequest,
+    AccountPublicKeyResponse, AddVaultMemberRequest, ApiErrorResponse, AttachmentDownloadResponse,
+    AttachmentListResponse, AttachmentMetadataResponse, AttachmentUploadRequest,
+    AuthenticatedLoginResponse, ConflictResponse, EncryptedItemEnvelope, EncryptedVaultEnvelope,
+    InitialVaultRequest, ItemRevisionsResponse, ItemUpsertRequest, Login2faRequest,
+    LoginFinishRequest, LoginFinishResponse, LoginPrepareRequest, LoginPrepareResponse,
+    LoginStartRequest, LoginStartResponse, LogoutRequest, PasswordChangeFinishRequest,
+    PasswordChangeFinishResponse, PasswordChangePrepareResponse, PasswordChangeStartRequest,
+    PasswordChangeStartResponse, RefreshRequest, RefreshResponse, RegisterFinishRequest,
+    RegisterFinishResponse, RegisterPrepareRequest, RegisterPrepareResponse, RegisterStartRequest,
+    RegisterStartResponse, RevokeSessionsResponse, RotateVaultKeyMemberWrap, RotateVaultKeyRequest,
+    SessionsListResponse, SyncPullResponse, TotpConfirmRequest, TotpConfirmResponse,
+    TotpDisableRequest, TotpSetupResponse, TrashListResponse, TwoFactorStatusResponse,
+    UpdateVaultMemberRoleRequest, VaultCreateRequest, VaultMemberInfo, VaultMembersResponse,
 };
 use passwowld_core_vault::{
     Item, ItemKind, LoginData, SCHEMA_VERSION_V1, VaultMetadata, decrypt_item,
@@ -2245,4 +2249,592 @@ async fn phase1b_trash_restore_permanent_delete_and_revisions() {
         .execute(&pool)
         .await
         .expect("cleanup delete account");
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 end-to-end integration tests
+// ---------------------------------------------------------------------------
+
+#[tokio::test]
+#[ignore = "requires live PostgreSQL instance via DATABASE_URL"]
+async fn phase3_shared_vault_x25519_roles_and_key_rotation() {
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for postgres integration");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to postgres");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run postgres migrations");
+
+    let app = build_router(Arc::new(AppState::for_test(Some(pool.clone()))));
+    let suffix = Uuid::now_v7().simple().to_string();
+    let alice_email = format!("p3-alice-{suffix}@example.com");
+    let bob_email = format!("p3-bob-{suffix}@example.com");
+    let (alice, vault_id, vault_key_v1) = register_and_login(
+        &app,
+        &alice_email,
+        "alice-password-p3",
+        &SecretKey::generate(),
+    )
+    .await;
+    let (bob, _bob_vault, _bob_vault_key) =
+        register_and_login(&app, &bob_email, "bob-password-p3", &SecretKey::generate()).await;
+
+    // 1. Alice creates an item in her vault.
+    let item_id = Uuid::now_v7();
+    let item_key = ItemKey::generate();
+    let wrapped_item_key = wrap_key(
+        vault_key_v1.as_symmetric(),
+        item_key.as_symmetric(),
+        &WrapAad {
+            purpose: "item_key",
+            entity_id: item_id,
+            key_version: 1,
+        },
+    )
+    .expect("wrap item key");
+    let (status, _item_env): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/items"),
+        Some(&alice.access_token),
+        Some(&ItemUpsertRequest {
+            id: item_id,
+            key_version: 1,
+            wrapped_item_key_b64: b64(&wrapped_item_key),
+            ciphertext_b64: b64(&encrypt_item(
+                &login_item(item_id, vault_id, "Shared Login", "shared-pw-v1"),
+                &item_key,
+                1,
+                1,
+            )
+            .expect("encrypt item")),
+            expected_revision: 0,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // 2. Alice looks up Bob's public keys and shares the vault as viewer.
+    let (status, bob_pub): (StatusCode, AccountPublicKeyResponse) = request_json(
+        &app,
+        "GET",
+        &format!("/v1/accounts/public-key?email={bob_email}"),
+        Some(&alice.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(bob_pub.account_id, bob.account_id);
+    let bob_x25519_pub: [u8; 32] = unb64(&bob_pub.identity_x25519_pub_b64)
+        .try_into()
+        .expect("32B x25519 pubkey");
+
+    let shared_wrap =
+        seal_vault_key_for_recipient(&alice.identity, &bob_x25519_pub, &vault_key_v1, vault_id, 1)
+            .expect("seal vault key for bob");
+
+    let (status, added): (StatusCode, VaultMemberInfo) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/members"),
+        Some(&alice.access_token),
+        Some(&AddVaultMemberRequest {
+            account_id: bob.account_id,
+            role: "viewer".to_owned(),
+            key_version: 1,
+            wrapped_vault_key_b64: b64(&shared_wrap),
+            wrap_kind: "x25519_share".to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(added.role, "viewer");
+    assert_eq!(added.wrap_kind, "x25519_share");
+
+    // 3. Bob pulls via /v1/sync, verifies wrap_kind + sender Ed25519 pub, unwraps & decrypts.
+    let (status, bob_sync): (StatusCode, SyncPullResponse) = request_json(
+        &app,
+        "GET",
+        "/v1/sync?since=0",
+        Some(&bob.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let shared_vault_env = bob_sync
+        .vaults
+        .iter()
+        .find(|v| v.id == vault_id)
+        .expect("shared vault visible in bob sync");
+    assert_eq!(shared_vault_env.wrap_kind, "x25519_share");
+    let sender_ed_pub: [u8; 32] = unb64(
+        shared_vault_env
+            .granted_by_ed25519_pub_b64
+            .as_deref()
+            .expect("granted_by_ed25519_pub_b64 present"),
+    )
+    .try_into()
+    .expect("32B ed25519 pubkey");
+    assert_eq!(sender_ed_pub, alice.identity.ed25519_public_key());
+
+    let bob_vault_key = open_shared_vault_key(
+        &bob.identity,
+        &sender_ed_pub,
+        &unb64(&shared_vault_env.wrapped_vault_key_b64),
+        vault_id,
+        shared_vault_env.key_version,
+    )
+    .expect("bob opens shared vault key");
+    assert_eq!(bob_vault_key.as_bytes(), vault_key_v1.as_bytes());
+    let decrypted_meta = decrypt_vault_metadata(
+        &unb64(&shared_vault_env.ciphertext_b64),
+        &bob_vault_key,
+        VaultAad {
+            vault_id,
+            key_version: shared_vault_env.key_version,
+            revision: shared_vault_env.revision,
+        },
+    )
+    .expect("bob decrypts vault metadata");
+    assert_eq!(decrypted_meta.name, "SSE vault");
+
+    let shared_item_env = bob_sync
+        .items
+        .iter()
+        .find(|i| i.id == item_id)
+        .expect("shared item visible to bob");
+    assert_eq!(
+        decrypt_item_envelope(shared_item_env, &bob_vault_key).title,
+        "Shared Login"
+    );
+
+    // 4. Bob (viewer) write attempt is rejected 403 forbidden.
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "PUT",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}"),
+        Some(&bob.access_token),
+        Some(&ItemUpsertRequest {
+            id: item_id,
+            key_version: 1,
+            wrapped_item_key_b64: b64(&wrapped_item_key),
+            ciphertext_b64: b64(&encrypt_item(
+                &login_item(item_id, vault_id, "Bob Edit", "shared-pw-v2"),
+                &item_key,
+                1,
+                2,
+            )
+            .expect("encrypt bob item")),
+            expected_revision: 1,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(err.code, "forbidden");
+
+    // 5. Alice promotes Bob to editor; Bob edits successfully.
+    let (status, promoted): (StatusCode, VaultMemberInfo) = request_json(
+        &app,
+        "PATCH",
+        &format!("/v1/vaults/{vault_id}/members/{}", bob.account_id),
+        Some(&alice.access_token),
+        Some(&UpdateVaultMemberRoleRequest {
+            role: "editor".to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(promoted.role, "editor");
+
+    let (status, edited): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "PUT",
+        &format!("/v1/vaults/{vault_id}/items/{item_id}"),
+        Some(&bob.access_token),
+        Some(&ItemUpsertRequest {
+            id: item_id,
+            key_version: 1,
+            wrapped_item_key_b64: b64(&wrapped_item_key),
+            ciphertext_b64: b64(&encrypt_item(
+                &login_item(item_id, vault_id, "Bob Edit", "shared-pw-v2"),
+                &item_key,
+                1,
+                2,
+            )
+            .expect("encrypt bob item")),
+            expected_revision: 1,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(edited.revision, 2);
+
+    // Last owner cannot be demoted or removed.
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "PATCH",
+        &format!("/v1/vaults/{vault_id}/members/{}", alice.account_id),
+        Some(&alice.access_token),
+        Some(&UpdateVaultMemberRoleRequest {
+            role: "editor".to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(err.code, "invalid_request");
+
+    // 6. Alice removes Bob & rotates vault key (key_version = 2).
+    let (status, _) = request(
+        &app,
+        "DELETE",
+        &format!("/v1/vaults/{vault_id}/members/{}", bob.account_id),
+        Some(&alice.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, members): (StatusCode, VaultMembersResponse) = request_json(
+        &app,
+        "GET",
+        &format!("/v1/vaults/{vault_id}/members"),
+        Some(&alice.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(members.members.len(), 1);
+    assert_eq!(members.members[0].account_id, alice.account_id);
+
+    let vault_key_v2 = VaultKey::generate();
+    let wrapped_v2_alice = wrap_key(
+        alice.account_key.as_symmetric(),
+        vault_key_v2.as_symmetric(),
+        &WrapAad {
+            purpose: "vault_key",
+            entity_id: vault_id,
+            key_version: 2,
+        },
+    )
+    .expect("wrap vault key v2");
+    let rotated_ct = encrypt_vault_metadata(
+        &vault_metadata(vault_id, "Rotated Vault v2"),
+        &vault_key_v2,
+        2,
+        2,
+    )
+    .expect("encrypt rotated vault");
+
+    let (status, rotated): (StatusCode, EncryptedVaultEnvelope) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/rotate-key"),
+        Some(&alice.access_token),
+        Some(&RotateVaultKeyRequest {
+            new_key_version: 2,
+            expected_revision: 1,
+            ciphertext_b64: b64(&rotated_ct),
+            member_wraps: vec![RotateVaultKeyMemberWrap {
+                account_id: alice.account_id,
+                wrapped_vault_key_b64: b64(&wrapped_v2_alice),
+                wrap_kind: "account_key".to_owned(),
+            }],
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(rotated.key_version, 2);
+    assert_eq!(rotated.revision, 2);
+
+    // Bob now gets 404 on the vault members endpoint and cannot decrypt v2 ciphertext with v1 key.
+    let (status, _): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "GET",
+        &format!("/v1/vaults/{vault_id}/members"),
+        Some(&bob.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    assert!(
+        decrypt_vault_metadata(
+            &unb64(&rotated.ciphertext_b64),
+            &vault_key_v1,
+            VaultAad {
+                vault_id,
+                key_version: 2,
+                revision: 2,
+            },
+        )
+        .is_err()
+    );
+    assert!(
+        decrypt_vault_metadata(
+            &unb64(&rotated.ciphertext_b64),
+            &vault_key_v1,
+            VaultAad {
+                vault_id,
+                key_version: 1,
+                revision: 1,
+            },
+        )
+        .is_err()
+    );
+    let meta_v2 = decrypt_vault_metadata(
+        &unb64(&rotated.ciphertext_b64),
+        &vault_key_v2,
+        VaultAad {
+            vault_id,
+            key_version: 2,
+            revision: 2,
+        },
+    )
+    .unwrap();
+    assert_eq!(meta_v2.name, "Rotated Vault v2");
+
+    for account_id in [alice.account_id, bob.account_id] {
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("cleanup delete account");
+    }
+}
+
+#[tokio::test]
+#[ignore = "requires live PostgreSQL instance via DATABASE_URL"]
+async fn phase3_encrypted_attachments_crud_and_isolation() {
+    let database_url =
+        std::env::var("DATABASE_URL").expect("DATABASE_URL must be set for postgres integration");
+    let pool = PgPoolOptions::new()
+        .max_connections(4)
+        .connect(&database_url)
+        .await
+        .expect("connect to postgres");
+    sqlx::migrate!("./migrations")
+        .run(&pool)
+        .await
+        .expect("run postgres migrations");
+
+    let app = build_router(Arc::new(AppState::for_test(Some(pool.clone()))));
+    let suffix = Uuid::now_v7().simple().to_string();
+    let alice_email = format!("att-alice-{suffix}@example.com");
+    let bob_email = format!("att-bob-{suffix}@example.com");
+    let carol_email = format!("att-carol-{suffix}@example.com");
+    let (alice, vault_id, vault_key) =
+        register_and_login(&app, &alice_email, "att-alice-pw", &SecretKey::generate()).await;
+    let (bob, _, _) =
+        register_and_login(&app, &bob_email, "att-bob-pw", &SecretKey::generate()).await;
+    let (carol, _, _) =
+        register_and_login(&app, &carol_email, "att-carol-pw", &SecretKey::generate()).await;
+
+    // Create item owned by Alice.
+    let item_id = Uuid::now_v7();
+    let item_key = ItemKey::generate();
+    let wrapped_item_key = wrap_key(
+        vault_key.as_symmetric(),
+        item_key.as_symmetric(),
+        &WrapAad {
+            purpose: "item_key",
+            entity_id: item_id,
+            key_version: 1,
+        },
+    )
+    .expect("wrap item key");
+    let (status, _): (StatusCode, EncryptedItemEnvelope) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/items"),
+        Some(&alice.access_token),
+        Some(&ItemUpsertRequest {
+            id: item_id,
+            key_version: 1,
+            wrapped_item_key_b64: b64(&wrapped_item_key),
+            ciphertext_b64: b64(&encrypt_item(
+                &login_item(item_id, vault_id, "Item With Attachment", "att-pw"),
+                &item_key,
+                1,
+                1,
+            )
+            .expect("encrypt item")),
+            expected_revision: 0,
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Share vault with Bob as viewer.
+    let shared_wrap = seal_vault_key_for_recipient(
+        &alice.identity,
+        &bob.identity.x25519_public_key(),
+        &vault_key,
+        vault_id,
+        1,
+    )
+    .expect("seal vault key for bob");
+    let (status, _): (StatusCode, VaultMemberInfo) = request_json(
+        &app,
+        "POST",
+        &format!("/v1/vaults/{vault_id}/members"),
+        Some(&alice.access_token),
+        Some(&AddVaultMemberRequest {
+            account_id: bob.account_id,
+            role: "viewer".to_owned(),
+            key_version: 1,
+            wrapped_vault_key_b64: b64(&shared_wrap),
+            wrap_kind: "x25519_share".to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+
+    // Upload encrypted attachment as Alice.
+    let attachment_id = Uuid::now_v7();
+    let plaintext = b"passwowld-top-secret-recovery-document-v1".to_vec();
+    let aad = AttachmentAad {
+        vault_id,
+        item_id,
+        attachment_id,
+        key_version: 1,
+    };
+    let ciphertext = encrypt_attachment(&item_key, &aad, &plaintext).expect("encrypt attachment");
+    let digest = sha256_digest(&ciphertext);
+    let base_uri = format!("/v1/vaults/{vault_id}/items/{item_id}/attachments");
+    let item_att_uri = format!("{base_uri}/{attachment_id}");
+
+    let (status, meta): (StatusCode, AttachmentMetadataResponse) = request_json(
+        &app,
+        "POST",
+        &base_uri,
+        Some(&alice.access_token),
+        Some(&AttachmentUploadRequest {
+            id: attachment_id,
+            key_version: 1,
+            ciphertext_b64: b64(&ciphertext),
+            size_bytes: plaintext.len() as u64,
+            sha256_b64: b64(&digest),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::CREATED);
+    assert_eq!(meta.id, attachment_id);
+    assert_eq!(meta.size_bytes, plaintext.len() as u64);
+    assert_eq!(unb64(&meta.sha256_b64), digest);
+
+    // List metadata as viewer (Bob) succeeds.
+    let (status, list): (StatusCode, AttachmentListResponse) =
+        request_json(&app, "GET", &base_uri, Some(&bob.access_token), None::<&()>).await;
+    assert_eq!(status, StatusCode::OK);
+    assert_eq!(list.attachments.len(), 1);
+    assert_eq!(list.attachments[0].id, attachment_id);
+
+    // Download & decrypt + verify SHA-256 as Bob (viewer).
+    let (status, downloaded): (StatusCode, AttachmentDownloadResponse) = request_json(
+        &app,
+        "GET",
+        &item_att_uri,
+        Some(&bob.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+    let dl_ct = unb64(&downloaded.ciphertext_b64);
+    assert_eq!(sha256_digest(&dl_ct), digest);
+    let dl_pt = decrypt_attachment(&item_key, &aad, &dl_ct).expect("decrypt attachment");
+    assert_eq!(dl_pt.as_slice(), plaintext.as_slice());
+
+    // Non-member (Carol) gets 404 on list and download.
+    let (status, _): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "GET",
+        &base_uri,
+        Some(&carol.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+    let (status, _): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "GET",
+        &item_att_uri,
+        Some(&carol.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    // Viewer (Bob) cannot upload or delete -> 403 forbidden.
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "POST",
+        &base_uri,
+        Some(&bob.access_token),
+        Some(&AttachmentUploadRequest {
+            id: Uuid::now_v7(),
+            key_version: 1,
+            ciphertext_b64: b64(&ciphertext),
+            size_bytes: plaintext.len() as u64,
+            sha256_b64: b64(&digest),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(err.code, "forbidden");
+
+    let (status, err): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "DELETE",
+        &item_att_uri,
+        Some(&bob.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::FORBIDDEN);
+    assert_eq!(err.code, "forbidden");
+
+    // Promote Bob to editor, then Bob deletes -> 204, re-fetch -> 404.
+    let (status, _): (StatusCode, VaultMemberInfo) = request_json(
+        &app,
+        "PATCH",
+        &format!("/v1/vaults/{vault_id}/members/{}", bob.account_id),
+        Some(&alice.access_token),
+        Some(&UpdateVaultMemberRoleRequest {
+            role: "editor".to_owned(),
+        }),
+    )
+    .await;
+    assert_eq!(status, StatusCode::OK);
+
+    let (status, _) = request(
+        &app,
+        "DELETE",
+        &item_att_uri,
+        Some(&bob.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NO_CONTENT);
+
+    let (status, _): (StatusCode, ApiErrorResponse) = request_json(
+        &app,
+        "GET",
+        &item_att_uri,
+        Some(&alice.access_token),
+        None::<&()>,
+    )
+    .await;
+    assert_eq!(status, StatusCode::NOT_FOUND);
+
+    for account_id in [alice.account_id, bob.account_id, carol.account_id] {
+        sqlx::query("DELETE FROM accounts WHERE id = $1")
+            .bind(account_id)
+            .execute(&pool)
+            .await
+            .expect("cleanup delete account");
+    }
 }

@@ -539,6 +539,8 @@ data class EncryptedVaultEnvelope(
     @SerialName("sync_seq") val syncSeq: Long,
     @SerialName("updated_at") val updatedAt: String,
     @SerialName("deleted_at") val deletedAt: String? = null,
+    @SerialName("wrap_kind") val wrapKind: String = "account_key",
+    @SerialName("granted_by_ed25519_pub_b64") val grantedByEd25519PubB64: String? = null,
 )
 
 @Serializable
@@ -635,3 +637,135 @@ data class ItemRevisionEnvelope(
 
 @Serializable
 data class ItemRevisionsResponse(val revisions: List<ItemRevisionEnvelope> = emptyList())
+
+// ---------------------------------------------------------------------------
+// Phase 3 DTOs: Passkey (WebAuthn), Watchtower, Encrypted Attachments
+// ---------------------------------------------------------------------------
+
+@Serializable
+data class PasskeyCreateRequest(
+    @SerialName("rp_id") val rpId: String,
+    @SerialName("rp_name") val rpName: String? = null,
+    @SerialName("user_handle_b64url") val userHandleB64url: String,
+    @SerialName("user_name") val userName: String? = null,
+    @SerialName("challenge_b64url") val challengeB64url: String,
+    val origin: String,
+    val algorithm: PasskeyAlgorithm = PasskeyAlgorithm.ES256,
+    @SerialName("user_verified") val userVerified: Boolean = true,
+)
+
+@Serializable
+data class PasskeyCreateResult(
+    val passkey: PasskeyCredential,
+    @SerialName("credential_id_b64url") val credentialIdB64url: String,
+    @SerialName("client_data_json_b64url") val clientDataJsonB64url: String,
+    @SerialName("attestation_object_b64url") val attestationObjectB64url: String,
+    @SerialName("authenticator_data_b64url") val authenticatorDataB64url: String,
+    @SerialName("public_key_spki_b64url") val publicKeySpkiB64url: String,
+    @SerialName("cose_algorithm") val coseAlgorithm: Int,
+) {
+    override fun toString(): String =
+        "PasskeyCreateResult(credentialIdB64url=$credentialIdB64url, coseAlgorithm=$coseAlgorithm, passkey=[REDACTED])"
+}
+
+@Serializable
+data class PasskeyAssertionRequest(
+    @SerialName("rp_id") val rpId: String,
+    @SerialName("challenge_b64url") val challengeB64url: String,
+    val origin: String,
+    @SerialName("user_verified") val userVerified: Boolean = true,
+)
+
+@Serializable
+data class PasskeyAssertionResult(
+    @SerialName("credential_id_b64url") val credentialIdB64url: String,
+    @SerialName("client_data_json_b64url") val clientDataJsonB64url: String,
+    @SerialName("authenticator_data_b64url") val authenticatorDataB64url: String,
+    @SerialName("signature_b64url") val signatureB64url: String,
+    @SerialName("user_handle_b64url") val userHandleB64url: String,
+    @SerialName("new_sign_count") val newSignCount: Long,
+)
+
+@Serializable
+data class EncryptedAttachmentPayload(
+    @SerialName("ciphertext_b64") val ciphertextB64: String,
+    @SerialName("sha256_b64") val sha256B64: String,
+    @SerialName("size_bytes") val sizeBytes: Long,
+)
+
+@Serializable
+data class HibpPrefixSuffix(
+    val prefix: String,
+    val suffix: String,
+) {
+    override fun toString(): String = "HibpPrefixSuffix(prefix=$prefix, suffix=[REDACTED])"
+}
+
+@Serializable
+data class WatchtowerItemRef(
+    @SerialName("item_id") val itemId: String,
+    @SerialName("vault_id") val vaultId: String,
+    val title: String,
+)
+
+@Serializable
+data class BreachedItemFinding(
+    @SerialName("item_id") val itemId: String,
+    @SerialName("vault_id") val vaultId: String,
+    val title: String,
+    @SerialName("breach_count") val breachCount: Long,
+)
+
+@Serializable
+data class ReusedPasswordGroup(
+    @SerialName("item_ids") val itemIds: List<String> = emptyList(),
+    val items: List<WatchtowerItemRef> = emptyList(),
+    val count: Int = 0,
+)
+
+@Serializable
+data class WeakPasswordFinding(
+    @SerialName("item_id") val itemId: String,
+    @SerialName("vault_id") val vaultId: String,
+    val title: String,
+    @SerialName("entropy_bits") val entropyBits: Int,
+    val length: Int,
+    val reason: String,
+)
+
+@Serializable
+data class CardExpiryFinding(
+    @SerialName("item_id") val itemId: String,
+    @SerialName("vault_id") val vaultId: String,
+    val title: String,
+    @SerialName("exp_month") val expMonth: Int,
+    @SerialName("exp_year") val expYear: Int,
+    @SerialName("days_until_expiry") val daysUntilExpiry: Long,
+)
+
+@Serializable
+data class WatchtowerSummary(
+    @SerialName("total_items") val totalItems: Int = 0,
+    @SerialName("login_items") val loginItems: Int = 0,
+    @SerialName("logins_with_password") val loginsWithPassword: Int = 0,
+    @SerialName("card_items") val cardItems: Int = 0,
+    @SerialName("breached_count") val breachedCount: Int = 0,
+    @SerialName("reused_count") val reusedCount: Int = 0,
+    @SerialName("reused_group_count") val reusedGroupCount: Int = 0,
+    @SerialName("weak_count") val weakCount: Int = 0,
+    @SerialName("missing_2fa_count") val missing2faCount: Int = 0,
+    @SerialName("expired_card_count") val expiredCardCount: Int = 0,
+    @SerialName("expiring_soon_card_count") val expiringSoonCardCount: Int = 0,
+)
+
+@Serializable
+data class WatchtowerReport(
+    @SerialName("overall_score") val overallScore: Int,
+    val summary: WatchtowerSummary,
+    @SerialName("breached_items") val breachedItems: List<BreachedItemFinding> = emptyList(),
+    @SerialName("reused_password_groups") val reusedPasswordGroups: List<ReusedPasswordGroup> = emptyList(),
+    @SerialName("weak_passwords") val weakPasswords: List<WeakPasswordFinding> = emptyList(),
+    @SerialName("missing_2fa_items") val missing2faItems: List<WatchtowerItemRef> = emptyList(),
+    @SerialName("expired_cards") val expiredCards: List<CardExpiryFinding> = emptyList(),
+    @SerialName("expiring_soon_cards") val expiringSoonCards: List<CardExpiryFinding> = emptyList(),
+)

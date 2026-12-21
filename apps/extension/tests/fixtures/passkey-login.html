@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <title>Passkey WebAuthn Fixture</title>
+    <style>
+      body { font-family: sans-serif; padding: 48px; background: #f8fafc; }
+      .card { max-width: 420px; background: #fff; padding: 24px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.08); display: flex; flex-direction: column; gap: 12px; }
+      button { padding: 10px 14px; background: #0f172a; color: #fff; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+      button.secondary { background: #475569; }
+      pre { background: #f1f5f9; padding: 10px; border-radius: 6px; font-size: 12px; overflow: auto; }
+    </style>
+  </head>
+  <body>
+    <div class="card">
+      <h1>Passkey Sign-In</h1>
+      <button id="create-passkey-btn" type="button">Create Passkey</button>
+      <button id="get-passkey-btn" type="button">Sign in with Passkey</button>
+      <button id="spoof-rp-btn" type="button" class="secondary">Attempt Spoofed RP ID</button>
+      <pre id="output">Ready</pre>
+    </div>
+    <script>
+      const output = document.getElementById("output");
+      const toBytes = (str) => new TextEncoder().encode(str);
+
+      window.__passkeyCreatePromise = null;
+      window.__passkeyGetPromise = null;
+      window.__passkeyCreateResult = null;
+      window.__passkeyGetResult = null;
+      window.__passkeyError = null;
+
+      document.getElementById("create-passkey-btn").addEventListener("click", () => {
+        window.__passkeyError = null;
+        window.__passkeyCreateResult = null;
+        window.__passkeyCreatePromise = navigator.credentials
+          .create({
+            publicKey: {
+              rp: { id: window.location.hostname, name: "Fixture Site" },
+              user: {
+                id: toBytes("user-handle-alice-123"),
+                name: "alice@example.com",
+                displayName: "Alice",
+              },
+              challenge: toBytes("create-challenge-0123456789abcdef"),
+              pubKeyCredParams: [{ type: "public-key", alg: -7 }],
+              authenticatorSelection: { userVerification: "required" },
+              timeout: 60000,
+            },
+          })
+          .then((cred) => {
+            window.__passkeyCreateResult = {
+              id: cred.id,
+              type: cred.type,
+              rawIdIsArrayBuffer: cred.rawId instanceof ArrayBuffer,
+              rawIdByteLength: cred.rawId.byteLength,
+              clientDataIsArrayBuffer: cred.response.clientDataJSON instanceof ArrayBuffer,
+              clientDataByteLength: cred.response.clientDataJSON.byteLength,
+              attestationIsArrayBuffer: cred.response.attestationObject instanceof ArrayBuffer,
+              attestationByteLength: cred.response.attestationObject.byteLength,
+              publicKeyIsArrayBuffer: cred.response.getPublicKey() instanceof ArrayBuffer,
+              publicKeyAlgorithm: cred.response.getPublicKeyAlgorithm(),
+              hasPrivateKeyLeak: JSON.stringify(cred).includes("private_key_pkcs8"),
+            };
+            output.textContent = "Created: " + cred.id;
+            return cred;
+          })
+          .catch((err) => {
+            window.__passkeyError = { name: err.name, message: err.message };
+            output.textContent = "Error: " + err.name + ": " + err.message;
+          });
+      });
+
+      document.getElementById("get-passkey-btn").addEventListener("click", () => {
+        window.__passkeyError = null;
+        window.__passkeyGetResult = null;
+        window.__passkeyGetPromise = navigator.credentials
+          .get({
+            publicKey: {
+              rpId: window.location.hostname,
+              challenge: toBytes("get-challenge-0123456789abcdef"),
+              userVerification: "required",
+              timeout: 60000,
+            },
+          })
+          .then((cred) => {
+            window.__passkeyGetResult = {
+              id: cred.id,
+              type: cred.type,
+              rawIdIsArrayBuffer: cred.rawId instanceof ArrayBuffer,
+              clientDataIsArrayBuffer: cred.response.clientDataJSON instanceof ArrayBuffer,
+              authDataIsArrayBuffer: cred.response.authenticatorData instanceof ArrayBuffer,
+              signatureIsArrayBuffer: cred.response.signature instanceof ArrayBuffer,
+              userHandleIsArrayBuffer: cred.response.userHandle instanceof ArrayBuffer,
+              rawIdByteLength: cred.rawId.byteLength,
+              signatureByteLength: cred.response.signature.byteLength,
+              hasPrivateKeyLeak: JSON.stringify(cred).includes("private_key_pkcs8"),
+            };
+            output.textContent = "Asserted: " + cred.id;
+            return cred;
+          })
+          .catch((err) => {
+            window.__passkeyError = { name: err.name, message: err.message };
+            output.textContent = "Error: " + err.name + ": " + err.message;
+          });
+      });
+
+      document.getElementById("spoof-rp-btn").addEventListener("click", () => {
+        window.__passkeyError = null;
+        window.__passkeyGetPromise = navigator.credentials
+          .get({
+            publicKey: {
+              rpId: "github.com",
+              challenge: toBytes("spoof-challenge-0123456789"),
+              timeout: 60000,
+            },
+          })
+          .catch((err) => {
+            window.__passkeyError = { name: err.name, message: err.message };
+            output.textContent = "Rejected: " + err.name + ": " + err.message;
+          });
+      });
+    </script>
+  </body>
+</html>

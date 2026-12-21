@@ -198,6 +198,8 @@ mod tests {
             sync_seq,
             updated_at: ts(),
             deleted_at: None,
+            wrap_kind: "account_key".to_owned(),
+            granted_by_ed25519_pub_b64: None,
         }
     }
 

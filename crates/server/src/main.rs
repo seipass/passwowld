@@ -38,6 +38,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     state.argon2_params = cfg.argon2_params;
     state.auth_rate_limit_per_minute = cfg.auth_rate_limit_per_minute;
     state.cors_allowed_origins = cfg.cors_allowed_origins;
+    state.attachment_max_bytes = cfg.attachment_max_bytes;
     let app = build_router(Arc::new(state));
 
     let listener = TcpListener::bind(cfg.bind_addr).await?;
