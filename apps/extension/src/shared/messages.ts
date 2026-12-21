@@ -211,6 +211,74 @@ export type ContentResponse =
 // Popup -> Background messages
 // ---------------------------------------------------------------------------
 
+/** Popup-only vault summary for the slide-over Vault & Account Drawer. */
+export interface PopupVaultSummary {
+  vaultId: string;
+  name: string;
+  color?: string | null;
+  itemCount: number;
+}
+
+export type PopupItemType =
+  | "login"
+  | "card"
+  | "secure_note"
+  | "identity"
+  | "ssh_key"
+  | "api_credential";
+
+/** Popup-only item row summary (never includes plaintext secrets). */
+export interface PopupItemSummary {
+  itemId: string;
+  vaultId: string;
+  title: string;
+  username: string;
+  subtitle: string;
+  itemType: PopupItemType;
+  favorite: boolean;
+  hasTotp: boolean;
+  hasPasskey: boolean;
+}
+
+/** Popup-only item detail view payload (password fetched on demand via copy/reveal). */
+export interface PopupItemDetail {
+  itemId: string;
+  vaultId: string;
+  vaultName: string;
+  title: string;
+  favorite: boolean;
+  itemType: PopupItemType;
+  username?: string;
+  email?: string;
+  hasPassword: boolean;
+  urls: string[];
+  hasTotp: boolean;
+  totpCode?: string;
+  totpRemainingSeconds?: number;
+  totpPeriod?: number;
+  passkeyCount: number;
+  notes?: string;
+  cardholderName?: string;
+  cardLast4?: string;
+  cardExpiry?: string;
+  cardBrand?: string;
+  identityFullName?: string;
+  identityEmail?: string;
+  sshFingerprint?: string;
+  apiService?: string;
+  apiEndpoint?: string;
+  updatedAt: string;
+}
+
+export type PopupExtraCopyField =
+  | "email"
+  | "notes"
+  | "card_number"
+  | "card_cvv"
+  | "api_key"
+  | "api_secret"
+  | "ssh_public_key";
+
 export type PopupMessage =
   | { type: "POPUP_GET_STATUS" }
   | {
@@ -237,6 +305,16 @@ export type PopupMessage =
   | { type: "POPUP_LOCK" }
   | { type: "POPUP_LOGOUT" }
   | { type: "POPUP_SYNC_NOW" }
+  | { type: "POPUP_GET_VAULTS" }
+  | {
+      type: "POPUP_LIST_ITEMS";
+      query?: string;
+      vaultId?: string | null;
+    }
+  | {
+      type: "POPUP_GET_ITEM_DETAIL";
+      itemId: string;
+    }
   | {
       type: "POPUP_GET_TAB_MATCHES";
       tabUrl: string;
@@ -249,6 +327,17 @@ export type PopupMessage =
       type: "POPUP_COPY_FIELD";
       itemId: string;
       field: CopyableField;
+    }
+  | {
+      type: "POPUP_COPY_EXTRA_FIELD";
+      itemId: string;
+      field: PopupExtraCopyField;
+    }
+  | {
+      type: "POPUP_FILL_ACTIVE_TAB";
+      itemId: string;
+      tabId: number;
+      tabUrl: string;
     }
   | {
       type: "POPUP_GENERATE_PASSWORD";
@@ -268,14 +357,18 @@ export type PopupResponse =
       challengeId: string;
       methods: string[];
     }
+  | { ok: true; vaults: PopupVaultSummary[] }
+  | { ok: true; items: PopupItemSummary[] }
+  | { ok: true; detail: PopupItemDetail }
   | { ok: true; matches: OriginMatchSummary[]; origin: string }
   | { ok: true; results: PaletteSearchSummary[] }
   | {
       ok: true;
-      field: CopyableField;
+      field: CopyableField | PopupExtraCopyField;
       value: string;
       clearAfterMs: number;
     }
+  | { ok: true; filled: boolean }
   | { ok: true; generated: GeneratedSecretResult }
   | ErrorResponse;
 
@@ -285,4 +378,5 @@ export type PopupResponse =
 
 export type BackgroundPushEvent =
   | { type: "OPEN_COMMAND_PALETTE" }
-  | { type: "VAULT_LOCKED" };
+  | { type: "VAULT_LOCKED" }
+  | { type: "FILL_FROM_POPUP"; origin: string; credential: FillCredential };

@@ -1,21 +1,15 @@
 import type { ItemEntry, ItemKindType } from "../types";
-import {
-  cardClass,
-  inputClass,
-  itemKindLabel,
-  itemSummary,
-  primaryButtonClass,
-  selectClass,
-} from "../utils";
+import { itemSummary } from "../utils";
+import { ITEM_KIND_OPTIONS, ItemBadge } from "./ItemBadge";
+
+export type ItemSortMode = "alpha" | "recent";
 
 const KIND_FILTERS: { value: ItemKindType | "all"; label: string }[] = [
   { value: "all", label: "All" },
-  { value: "login", label: "Logins" },
-  { value: "secure_note", label: "Notes" },
-  { value: "card", label: "Cards" },
-  { value: "identity", label: "Identities" },
-  { value: "ssh_key", label: "SSH" },
-  { value: "api_credential", label: "API" },
+  ...ITEM_KIND_OPTIONS.map((opt) => ({
+    value: opt.value,
+    label: opt.shortLabel,
+  })),
 ];
 
 export function ItemList(props: {
@@ -23,138 +17,146 @@ export function ItemList(props: {
   items: ItemEntry[];
   selectedItemId: string | null;
   search: string;
-  onSearchChange: (q: string) => void;
   kindFilter: ItemKindType | "all";
   onKindFilterChange: (kind: ItemKindType | "all") => void;
-  canCreate: boolean;
+  sortMode: ItemSortMode;
+  onSortModeChange: (mode: ItemSortMode) => void;
   onSelectItem: (item: ItemEntry) => void;
-  onNewItem: (kind: ItemKindType) => void;
 }) {
   return (
     <section
       aria-label="Items"
-      className={`${cardClass} flex flex-col p-4`}
+      className="flex h-full min-h-0 w-full shrink-0 flex-col border-r border-hairline bg-canvas md:w-[340px]"
     >
-      <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
-          {props.heading}
-        </h2>
-        <div className="flex items-center gap-1.5">
-          <select
-            aria-label="New item type"
-            className={selectClass}
-            defaultValue="login"
-            id="new-item-kind-select"
-          >
-            <option value="login">Login</option>
-            <option value="secure_note">Secure note</option>
-            <option value="card">Card</option>
-            <option value="identity">Identity</option>
-            <option value="ssh_key">SSH key</option>
-            <option value="api_credential">API credential</option>
-          </select>
+      {/* Compact top toolbar */}
+      <div className="shrink-0 space-y-2.5 border-b border-hairline px-3.5 pb-2.5 pt-3">
+        <div className="flex items-center justify-between gap-2">
+          <div className="flex min-w-0 items-center gap-2">
+            <h2 className="truncate text-sm font-bold tracking-tight text-ink">
+              {props.heading}
+            </h2>
+            <span className="shrink-0 rounded-full bg-ice px-2 py-0.5 text-[11px] font-semibold tabular-nums text-muted">
+              {props.items.length}
+            </span>
+          </div>
           <button
             type="button"
-            className={`${primaryButtonClass} px-3.5 py-1.5 text-xs`}
-            disabled={!props.canCreate}
-            onClick={() => {
-              const el = document.getElementById(
-                "new-item-kind-select",
-              ) as HTMLSelectElement | null;
-              const kind = (el?.value ?? "login") as ItemKindType;
-              props.onNewItem(kind);
-            }}
+            title={
+              props.sortMode === "alpha"
+                ? "Sorted alphabetically — click for most recent"
+                : "Sorted by recently updated — click for A–Z"
+            }
+            className="shrink-0 rounded-full border border-hairline bg-page px-2.5 py-0.5 text-[11px] font-medium text-muted transition-colors hover:border-blue-border hover:text-brand"
+            onClick={() =>
+              props.onSortModeChange(
+                props.sortMode === "alpha" ? "recent" : "alpha",
+              )
+            }
           >
-            + New
+            {props.sortMode === "alpha" ? "A–Z" : "Recent"}
           </button>
+        </div>
+
+        <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+          {KIND_FILTERS.map((filter) => {
+            const active = props.kindFilter === filter.value;
+            return (
+              <button
+                key={filter.value}
+                type="button"
+                aria-pressed={active}
+                className={`shrink-0 rounded-full border px-2.5 py-1 text-[11.5px] font-medium transition-colors ${
+                  active
+                    ? "border-brand bg-brand text-white"
+                    : "border-transparent bg-ice text-muted hover:border-blue-border hover:bg-sky hover:text-brand"
+                }`}
+                onClick={() => props.onKindFilterChange(filter.value)}
+              >
+                {filter.label}
+              </button>
+            );
+          })}
         </div>
       </div>
 
-      <input
-        id="item-search"
-        type="search"
-        aria-label="Search items"
-        className={inputClass}
-        value={props.search}
-        onChange={(e) => props.onSearchChange(e.target.value)}
-        placeholder="Fuzzy search title, username, URL, tags…"
-      />
-
-      <div className="mt-2.5 flex flex-wrap gap-1.5">
-        {KIND_FILTERS.map((filter) => (
-          <button
-            key={filter.value}
-            type="button"
-            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
-              props.kindFilter === filter.value
-                ? "bg-brand text-white shadow-sm"
-                : "bg-sky text-muted hover:bg-brand-soft hover:text-brand"
-            }`}
-            onClick={() => props.onKindFilterChange(filter.value)}
-          >
-            {filter.label}
-          </button>
-        ))}
+      {/* Dense icon-led item list */}
+      <div className="min-h-0 flex-1 overflow-y-auto p-2">
+        {props.items.length === 0 ? (
+          <div className="mx-1.5 mt-8 rounded-2xl border border-dashed border-hairline bg-ice/60 px-4 py-8 text-center">
+            <p className="text-sm font-medium text-ink">
+              {props.search
+                ? "No matching items"
+                : "No items here yet"}
+            </p>
+            <p className="mt-1 text-xs text-muted">
+              {props.search
+                ? "Try a different search term or type filter."
+                : "Click + New above to add your first item."}
+            </p>
+          </div>
+        ) : (
+          <ul className="space-y-0.5">
+            {props.items.map((item) => {
+              const isSelected = props.selectedItemId === item.envelope.id;
+              const hasTotp =
+                item.data?.kind.type === "login" && Boolean(item.data.kind.totp);
+              return (
+                <li key={item.envelope.id}>
+                  <button
+                    type="button"
+                    disabled={!item.data}
+                    onClick={() => props.onSelectItem(item)}
+                    className={`flex w-full items-center gap-3 rounded-xl border px-2.5 py-2 text-left transition-all ${
+                      isSelected
+                        ? "border-blue-border bg-brand-soft"
+                        : "border-transparent hover:bg-sky/70"
+                    } disabled:opacity-60`}
+                  >
+                    <ItemBadge
+                      kind={item.data?.kind.type ?? "login"}
+                      title={item.data?.title ?? "?"}
+                      size="md"
+                    />
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center justify-between gap-1.5">
+                        <span
+                          className={`truncate text-[13.5px] font-semibold leading-snug ${
+                            isSelected ? "text-brand" : "text-ink"
+                          }`}
+                        >
+                          {item.data?.title ?? "(undecryptable item)"}
+                        </span>
+                        <span className="flex shrink-0 items-center gap-1">
+                          {hasTotp ? (
+                            <span className="rounded-full border border-safe-border bg-safe-bg px-1.5 py-0.5 text-[9.5px] font-bold uppercase tracking-wide text-safe">
+                              2FA
+                            </span>
+                          ) : null}
+                          {item.data?.favorite ? (
+                            <span
+                              aria-label="Favorite"
+                              className="text-xs leading-none text-warn"
+                            >
+                              ★
+                            </span>
+                          ) : null}
+                        </span>
+                      </div>
+                      <p className="mt-0.5 truncate text-xs text-muted">
+                        {item.decryptError
+                          ? `Decrypt failed: ${item.decryptError}`
+                          : item.data
+                            ? itemSummary(item.data)
+                            : ""}
+                      </p>
+                    </div>
+                  </button>
+                </li>
+              );
+            })}
+          </ul>
+        )}
       </div>
-
-      {props.items.length === 0 ? (
-        <p className="mt-8 rounded-xl border border-dashed border-hairline bg-ice/60 px-4 py-6 text-center text-sm text-muted">
-          {props.search
-            ? "No items match your search."
-            : "No items here yet."}
-        </p>
-      ) : (
-        <ul className="mt-3 space-y-1">
-          {props.items.map((item) => {
-            const isSelected = props.selectedItemId === item.envelope.id;
-            return (
-              <li key={item.envelope.id}>
-                <button
-                  type="button"
-                  disabled={!item.data}
-                  onClick={() => props.onSelectItem(item)}
-                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition-all ${
-                    isSelected
-                      ? "border-blue-border bg-brand-soft shadow-[0_2px_8px_rgba(35,69,230,0.06)]"
-                      : "border-transparent hover:bg-sky/70"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`truncate text-sm font-semibold ${
-                        isSelected ? "text-brand" : "text-ink"
-                      }`}
-                    >
-                      {item.data?.favorite ? (
-                        <span className="mr-1 text-warn">★</span>
-                      ) : null}
-                      {item.data?.title ?? "(undecryptable item)"}
-                    </span>
-                    {item.data ? (
-                      <span
-                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          isSelected
-                            ? "bg-canvas text-brand"
-                            : "bg-ice text-muted"
-                        }`}
-                      >
-                        {itemKindLabel(item.data.kind.type)}
-                      </span>
-                    ) : null}
-                  </div>
-                  <p className="mt-0.5 truncate text-xs text-muted">
-                    {item.decryptError
-                      ? `Decrypt failed: ${item.decryptError}`
-                      : item.data
-                        ? itemSummary(item.data)
-                        : ""}
-                  </p>
-                </button>
-              </li>
-            );
-          })}
-        </ul>
-      )}
     </section>
   );
 }

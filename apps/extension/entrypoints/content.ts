@@ -170,7 +170,7 @@ function bootstrap(): void {
     true,
   );
 
-  // Listen for background push events (command palette shortcut, lock event).
+  // Listen for background push events (command palette shortcut, lock event, popup fill).
   onBackgroundEvent((event) => {
     if (event.type === "OPEN_COMMAND_PALETTE") {
       palette.toggle();
@@ -180,6 +180,13 @@ function bootstrap(): void {
       palette.close();
       saveBanner.dismiss();
       passkeyBridge.dismiss();
+    } else if (event.type === "FILL_FROM_POPUP") {
+      if (window.location.origin !== event.origin) return;
+      const forms = detectLoginForms(document);
+      autofill.syncForms(forms);
+      if (forms.length > 0) {
+        void autofill.fillCredential(forms[0]!, event.credential);
+      }
     }
   });
 

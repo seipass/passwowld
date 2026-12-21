@@ -18,6 +18,10 @@ import type {
   PasskeyCreatePublicResponse,
   PasskeyGetPublicResponse,
   PasskeySummary,
+  PopupExtraCopyField,
+  PopupItemDetail,
+  PopupItemSummary,
+  PopupVaultSummary,
   SaveCandidateResult,
 } from "../shared/messages";
 import type {
@@ -945,6 +949,253 @@ export class VaultService implements VaultBackend {
       signatureB64Url: assertion.signature_b64url,
       userHandleB64Url: assertion.user_handle_b64url,
     };
+  }
+
+  // -------------------------------------------------------------------------
+  // Popup-only vault browsing & detail helpers (NEVER exposed to content scripts)
+  // -------------------------------------------------------------------------
+
+  async getPopupVaults(): Promise<PopupVaultSummary[]> {
+    if (!this.isUnlocked()) return [];
+    const counts = new Map<string, number>();
+    for (const item of this.decryptedItems.values()) {
+      counts.set(item.vault_id, (counts.get(item.vault_id) ?? 0) + 1);
+    }
+    const out: PopupVaultSummary[] = [];
+    for (const vault of this.decryptedVaults.values()) {
+      out.push({
+        vaultId: vault.id,
+        name: vault.name,
+        color: vault.color ?? null,
+        itemCount: counts.get(vault.id) ?? 0,
+      });
+    }
+    out.sort((a, b) => a.name.localeCompare(b.name));
+    return out;
+  }
+
+  async listPopupItems(
+    query?: string,
+    vaultId?: string | null,
+  ): Promise<PopupItemSummary[]> {
+    if (!this.isUnlocked()) return [];
+    const pool = Array.from(this.decryptedItems.values()).filter(
+      (item) => !vaultId || item.vault_id === vaultId,
+    );
+    if (pool.length === 0) return [];
+
+    const trimmed = (query ?? "").trim();
+    const ordered: ItemData[] =
+      trimmed.length === 0
+        ? pool.sort((a, b) => {
+            if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
+            return a.title.localeCompare(b.title);
+          })
+        : (await wasmSearchItems(pool, trimmed, false))
+            .map((hit) => this.decryptedItems.get(hit.item_id))
+            .filter((item): item is ItemData => item !== undefined);
+
+    return ordered.map((item) => {
+      if (item.kind.type === "login") {
+        const primaryUrl = item.kind.urls[0]?.uri ?? "";
+        return {
+          itemId: item.id,
+          vaultId: item.vault_id,
+          title: item.title,
+          username: item.kind.username || item.kind.email || "",
+          subtitle: safeHost(primaryUrl) || "Login",
+          itemType: "login",
+          favorite: Boolean(item.favorite),
+          hasTotp: Boolean(item.kind.totp && item.kind.totp.secret),
+          hasPasskey:
+            Array.isArray(item.kind.passkeys) && item.kind.passkeys.length > 0,
+        };
+      }
+      if (item.kind.type === "card") {
+        const digits = (item.kind.number ?? "").replace(/\D/g, "");
+        const last4 = digits.length >= 4 ? `•••• ${digits.slice(-4)}` : "Card";
+        return {
+          itemId: item.id,
+          vaultId: item.vault_id,
+          title: item.title,
+          username: item.kind.cardholder_name || "",
+          subtitle: last4,
+          itemType: "card",
+          favorite: Boolean(item.favorite),
+          hasTotp: false,
+          hasPasskey: false,
+        };
+      }
+      if (item.kind.type === "identity") {
+        return {
+          itemId: item.id,
+          vaultId: item.vault_id,
+          title: item.title,
+          username: item.kind.email || "",
+          subtitle: item.kind.full_name || "Identity",
+          itemType: "identity",
+          favorite: Boolean(item.favorite),
+          hasTotp: false,
+          hasPasskey: false,
+        };
+      }
+      if (item.kind.type === "ssh_key") {
+        return {
+          itemId: item.id,
+          vaultId: item.vault_id,
+          title: item.title,
+          username: "",
+          subtitle: item.kind.fingerprint || "SSH Key",
+          itemType: "ssh_key",
+          favorite: Boolean(item.favorite),
+          hasTotp: false,
+          hasPasskey: false,
+        };
+      }
+      if (item.kind.type === "api_credential") {
+        return {
+          itemId: item.id,
+          vaultId: item.vault_id,
+          title: item.title,
+          username: item.kind.service || "",
+          subtitle: safeHost(item.kind.endpoint || "") || "API Credential",
+          itemType: "api_credential",
+          favorite: Boolean(item.favorite),
+          hasTotp: false,
+          hasPasskey: false,
+        };
+      }
+      return {
+        itemId: item.id,
+        vaultId: item.vault_id,
+        title: item.title,
+        username: "",
+        subtitle: "Secure note",
+        itemType: "secure_note",
+        favorite: Boolean(item.favorite),
+        hasTotp: false,
+        hasPasskey: false,
+      };
+    });
+  }
+
+  async getPopupItemDetail(itemId: string): Promise<PopupItemDetail | null> {
+    if (!this.isUnlocked()) return null;
+    const item = this.decryptedItems.get(itemId);
+    if (!item) return null;
+    const vaultName = this.decryptedVaults.get(item.vault_id)?.name ?? "Vault";
+
+    const base: PopupItemDetail = {
+      itemId: item.id,
+      vaultId: item.vault_id,
+      vaultName,
+      title: item.title,
+      favorite: Boolean(item.favorite),
+      itemType: item.kind.type,
+      hasPassword: false,
+      urls: [],
+      hasTotp: false,
+      passkeyCount: 0,
+      ...(item.notes ? { notes: item.notes } : {}),
+      updatedAt: item.updated_at,
+    };
+
+    if (item.kind.type === "login") {
+      base.username = item.kind.username || undefined;
+      base.email = item.kind.email || undefined;
+      base.hasPassword = Boolean(item.kind.password);
+      base.urls = item.kind.urls.map((u) => u.uri).filter(Boolean);
+      base.passkeyCount = Array.isArray(item.kind.passkeys)
+        ? item.kind.passkeys.length
+        : 0;
+      if (item.kind.totp && item.kind.totp.secret) {
+        base.hasTotp = true;
+        try {
+          const totp = await wasmGenerateTotp(
+            item.kind.totp,
+            Math.floor(Date.now() / 1000),
+          );
+          base.totpCode = totp.code;
+          base.totpRemainingSeconds = totp.remaining_seconds;
+          base.totpPeriod = totp.period;
+        } catch {
+          // Leave code empty if TOTP secret is malformed.
+        }
+      }
+      return base;
+    }
+
+    if (item.kind.type === "secure_note") {
+      if (item.kind.body_markdown) {
+        base.notes = item.kind.body_markdown;
+      }
+      return base;
+    }
+
+    if (item.kind.type === "card") {
+      const digits = (item.kind.number ?? "").replace(/\D/g, "");
+      base.cardholderName = item.kind.cardholder_name || undefined;
+      base.cardLast4 = digits.length >= 4 ? digits.slice(-4) : undefined;
+      base.cardBrand = item.kind.brand || undefined;
+      if (item.kind.exp_month && item.kind.exp_year) {
+        base.cardExpiry = `${String(item.kind.exp_month).padStart(2, "0")}/${String(item.kind.exp_year).slice(-2)}`;
+      }
+      base.hasPassword = Boolean(item.kind.number || item.kind.cvv);
+      return base;
+    }
+
+    if (item.kind.type === "identity") {
+      base.identityFullName = item.kind.full_name || undefined;
+      base.identityEmail = item.kind.email || undefined;
+      return base;
+    }
+
+    if (item.kind.type === "ssh_key") {
+      base.sshFingerprint = item.kind.fingerprint || undefined;
+      return base;
+    }
+
+    if (item.kind.type === "api_credential") {
+      base.apiService = item.kind.service || undefined;
+      base.apiEndpoint = item.kind.endpoint || undefined;
+      base.hasPassword = Boolean(item.kind.secret);
+      return base;
+    }
+
+    return base;
+  }
+
+  async getPopupExtraCopyField(
+    itemId: string,
+    field: PopupExtraCopyField,
+  ): Promise<string | null> {
+    if (!this.isUnlocked()) return null;
+    const item = this.decryptedItems.get(itemId);
+    if (!item) return null;
+
+    if (field === "notes") {
+      if (item.kind.type === "secure_note") {
+        return item.kind.body_markdown || item.notes || null;
+      }
+      return item.notes || null;
+    }
+    if (field === "email") {
+      if (item.kind.type === "login") return item.kind.email || null;
+      if (item.kind.type === "identity") return item.kind.email || null;
+      return null;
+    }
+    if (item.kind.type === "card") {
+      if (field === "card_number") return item.kind.number || null;
+      if (field === "card_cvv") return item.kind.cvv || null;
+    }
+    if (item.kind.type === "api_credential") {
+      if (field === "api_key") return item.kind.key || null;
+      if (field === "api_secret") return item.kind.secret || null;
+    }
+    if (item.kind.type === "ssh_key") {
+      if (field === "ssh_public_key") return item.kind.public_key || null;
+    }
+    return null;
   }
 
   generatePassword(options: PasswordOptions): Promise<GeneratedSecretResult> {
