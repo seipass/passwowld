@@ -1,0 +1,239 @@
+name: Client Release Builds (Extension WASM & Android APK)
+
+on:
+  workflow_dispatch:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  extension-release:
+    name: Browser Extension (Chrome & Firefox MV3 with Real WASM)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Extract exact wasm-bindgen version from Cargo.lock
+        id: wb-ver
+        run: |
+          WASM_BINDGEN_VER="$(awk '$0 == "name = \"wasm-bindgen\"" { getline; if ($0 ~ /^version = "/) { sub(/^version = "/, ""); sub(/".*$/, ""); print; exit } }' Cargo.lock)"
+          test -n "${WASM_BINDGEN_VER}"
+          echo "version=${WASM_BINDGEN_VER}" >> "${GITHUB_OUTPUT}"
+          echo "Pinned wasm-bindgen version: ${WASM_BINDGEN_VER}"
+
+      - name: Cache wasm-bindgen-cli
+        id: wb-cache
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/wasm-bindgen
+          key: wasm-bindgen-cli-${{ runner.os }}-${{ runner.arch }}-${{ steps.wb-ver.outputs.version }}
+
+      - name: Install wasm-bindgen-cli matching Cargo.lock
+        env:
+          WB_VER: ${{ steps.wb-ver.outputs.version }}
+        run: |
+          if ! command -v wasm-bindgen >/dev/null 2>&1 || [ "$(wasm-bindgen --version)" != "wasm-bindgen ${WB_VER}" ]; then
+            cargo install --locked --force wasm-bindgen-cli --version "${WB_VER}"
+          fi
+          wasm-bindgen --version
+
+      - name: Build real Rust WASM module & generate web bindings
+        run: |
+          cargo build --release --locked -p passwowld-bindings-wasm --target wasm32-unknown-unknown
+          mkdir -p apps/extension/pkg
+          wasm-bindgen \
+            --target web \
+            --out-dir apps/extension/pkg \
+            --out-name passwowld_bindings_wasm \
+            target/wasm32-unknown-unknown/release/passwowld_bindings_wasm.wasm
+
+      - name: Install extension deps, typecheck, test, and build MV3 bundles
+        working-directory: apps/extension
+        run: |
+          bun install --frozen-lockfile
+          bun run typecheck
+          bun run test
+          bun run build
+          bun run build:firefox
+
+      - name: Assert real WASM binary is bundled in Chrome & Firefox MV3 outputs
+        run: |
+          for dir in apps/extension/.output/chrome-mv3 apps/extension/.output/firefox-mv3; do
+            WASM_FILE="$(find "${dir}" -type f -name '*.wasm' | head -n 1)"
+            if [ -z "${WASM_FILE}" ]; then
+              echo "ERROR: No .wasm asset found in ${dir}" >&2
+              exit 1
+            fi
+            WASM_SIZE="$(wc -c < "${WASM_FILE}")"
+            echo "Found ${WASM_FILE} (${WASM_SIZE} bytes)"
+            if [ "${WASM_SIZE}" -le 102400 ]; then
+              echo "ERROR: ${WASM_FILE} is too small (${WASM_SIZE} bytes <= 102400); expected real compiled WASM" >&2
+              exit 1
+            fi
+            if grep -q "data:application/wasm" "${dir}/background.js"; then
+              echo "ERROR: ${dir}/background.js unexpectedly contains inlined base64 WASM" >&2
+              exit 1
+            fi
+          done
+
+      - name: Package Chrome & Firefox MV3 zip archives
+        run: |
+          mkdir -p dist-extension
+          (cd apps/extension/.output/chrome-mv3 && zip -r "${GITHUB_WORKSPACE}/dist-extension/passwowld-extension-chrome-mv3.zip" .)
+          (cd apps/extension/.output/firefox-mv3 && zip -r "${GITHUB_WORKSPACE}/dist-extension/passwowld-extension-firefox-mv3.zip" .)
+          ls -lh dist-extension/
+
+      - name: Upload extension release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: passwowld-extension-release
+          path: dist-extension/*.zip
+          if-no-files-found: error
+
+  android-apk-release:
+    name: Android APK (Real cargo-ndk Native Libs & UniFFI)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android, x86_64-linux-android
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Configure Android NDK environment
+        run: |
+          if [ -n "${ANDROID_NDK_LATEST_HOME:-}" ] && [ -d "${ANDROID_NDK_LATEST_HOME}" ]; then
+            NDK_DIR="${ANDROID_NDK_LATEST_HOME}"
+          elif [ -n "${ANDROID_NDK_HOME:-}" ] && [ -d "${ANDROID_NDK_HOME}" ]; then
+            NDK_DIR="${ANDROID_NDK_HOME}"
+          elif [ -n "${ANDROID_HOME:-}" ] && [ -d "${ANDROID_HOME}/ndk" ]; then
+            NDK_DIR="$(find "${ANDROID_HOME}/ndk" -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
+          else
+            echo "ERROR: Android NDK not found on runner" >&2
+            ls -la "${ANDROID_HOME:-/usr/local/lib/android/sdk}" || true
+            exit 1
+          fi
+          test -d "${NDK_DIR}"
+          echo "Using Android NDK: ${NDK_DIR}"
+          echo "ANDROID_NDK_HOME=${NDK_DIR}" >> "${GITHUB_ENV}"
+          echo "ANDROID_NDK_ROOT=${NDK_DIR}" >> "${GITHUB_ENV}"
+
+      - name: Cache cargo-ndk
+        uses: actions/cache@v4
+        with:
+          path: ~/.cargo/bin/cargo-ndk
+          key: cargo-ndk-${{ runner.os }}-${{ runner.arch }}-v1
+
+      - name: Install cargo-ndk
+        run: |
+          if ! command -v cargo-ndk >/dev/null 2>&1; then
+            cargo install --locked cargo-ndk
+          fi
+          cargo ndk --version
+
+      - name: Build real Android native libraries (.so) via cargo-ndk
+        run: |
+          cargo ndk \
+            --platform 26 \
+            -t arm64-v8a \
+            -t x86_64 \
+            -o apps/android/app/src/main/jniLibs \
+            build --release --locked -p passwowld-bindings-uniffi
+          ls -lh \
+            apps/android/app/src/main/jniLibs/arm64-v8a/libpasswowld_bindings_uniffi.so \
+            apps/android/app/src/main/jniLibs/x86_64/libpasswowld_bindings_uniffi.so
+
+      - name: Build host UniFFI cdylib & generate Kotlin bindings
+        run: |
+          cargo build --release --locked -p passwowld-bindings-uniffi
+          cargo run --release --locked -p passwowld-bindings-uniffi --bin uniffi-bindgen -- \
+            generate --library target/release/libpasswowld_bindings_uniffi.so \
+            --language kotlin --out-dir apps/android/app/src/main/java
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Run unit tests and assemble debug & unsigned release APKs
+        working-directory: apps/android
+        run: gradle testDebugUnitTest assembleDebug assembleRelease --stacktrace
+
+      - name: Assert real Rust native libraries are packaged inside APKs
+        run: |
+          for apk in \
+            apps/android/app/build/outputs/apk/debug/app-debug.apk \
+            apps/android/app/build/outputs/apk/release/app-release-unsigned.apk; do
+            test -f "${apk}"
+            unzip -l "${apk}" | grep -q "lib/arm64-v8a/libpasswowld_bindings_uniffi.so"
+            unzip -l "${apk}" | grep -q "lib/x86_64/libpasswowld_bindings_uniffi.so"
+            echo "Verified libpasswowld_bindings_uniffi.so (arm64-v8a & x86_64) in ${apk}"
+          done
+
+      - name: Stage APKs for artifact upload
+        run: |
+          mkdir -p dist-android
+          cp apps/android/app/build/outputs/apk/debug/app-debug.apk dist-android/app-debug.apk
+          cp apps/android/app/build/outputs/apk/release/app-release-unsigned.apk dist-android/app-release-unsigned.apk
+          ls -lh dist-android/
+
+      - name: Upload Android APK artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: passwowld-android-apk-release
+          path: dist-android/*.apk
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish Client Artifacts to GitHub Release
+    needs: [extension-release, android-apk-release]
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download client build artifacts
+        uses: actions/download-artifact@v4
+        with:
+          merge-multiple: true
+          path: release-assets
+
+      - name: Generate SHA-256 checksums
+        working-directory: release-assets
+        run: |
+          ls -lh
+          sha256sum *.zip *.apk > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+      - name: Attach artifacts to GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          files: release-assets/*

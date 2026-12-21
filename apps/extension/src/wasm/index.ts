@@ -6,6 +6,7 @@
  * and fuzzy search execute exclusively inside Rust WASM in the Background
  * Service Worker.
  */
+import { browser } from "wxt/browser";
 import type { PasswowldClient } from "@passwowld/wasm";
 import type {
   EncryptedItemEnvelope,
@@ -47,7 +48,15 @@ async function loadModule(): Promise<WasmModule> {
       let mod: WasmModule;
       try {
         mod = await import("@passwowld/wasm");
-        await mod.default();
+        const wasmUrl =
+          typeof browser?.runtime?.getURL === "function"
+            ? browser.runtime.getURL("/passwowld_bindings_wasm_bg.wasm" as never)
+            : undefined;
+        await (wasmUrl
+          ? (mod.default as (input?: unknown) => Promise<unknown>)({
+              module_or_path: wasmUrl,
+            })
+          : mod.default());
       } catch (err) {
         modulePromise = null;
         throw new WasmNotBuiltError(err);
