@@ -12,6 +12,7 @@ import type {
   CopyableField,
   PaletteSearchSummary,
 } from "../shared/messages";
+import { createOwlSvgElement, DESIGN_FONT_SANS } from "./brand";
 import { copyWithAutoClear } from "./domFill";
 import { sendContentMessage } from "./runtime";
 
@@ -25,49 +26,81 @@ const PALETTE_CSS = `
     align-items: flex-start;
     justify-content: center;
     padding-top: 14vh;
-    background: rgba(2, 6, 23, 0.55);
-    backdrop-filter: blur(2px);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: rgba(26, 27, 36, 0.28);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    font-family: ${DESIGN_FONT_SANS};
   }
   .modal {
     box-sizing: border-box;
-    width: min(520px, 92vw);
-    background: #0f172a;
-    color: #f8fafc;
-    border: 1px solid #334155;
-    border-radius: 14px;
-    box-shadow: 0 24px 64px rgba(2, 6, 23, 0.65);
+    width: min(540px, 92vw);
+    background: #FFFFFF;
+    color: #1A1B24;
+    border: 1px solid #C7DCFF;
+    border-radius: 20px;
+    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.14), 0 4px 12px rgba(35, 69, 230, 0.1);
     overflow: hidden;
+  }
+  .search-bar {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 12px 16px;
+    background: #F2FAFE;
+    border-bottom: 1px solid #E5ECF4;
   }
   .search {
     box-sizing: border-box;
-    width: 100%;
+    flex: 1;
+    min-width: 0;
     border: none;
     outline: none;
-    background: #0f172a;
-    color: #f8fafc;
+    background: transparent;
+    color: #1A1B24;
+    font-family: inherit;
     font-size: 15px;
-    padding: 14px 16px;
-    border-bottom: 1px solid #1e293b;
+    font-weight: 500;
+    padding: 2px 0;
+  }
+  .search::placeholder {
+    color: #8A94A6;
+    font-weight: 400;
+  }
+  .kbd {
+    flex-shrink: 0;
+    font-size: 10px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #5B6478;
+    background: #FFFFFF;
+    border: 1px solid #E5ECF4;
+    border-radius: 6px;
+    padding: 3px 6px;
   }
   .list {
     list-style: none;
     margin: 0;
-    padding: 6px;
+    padding: 8px;
     max-height: 320px;
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 3px;
   }
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 10px;
-    padding: 9px 10px;
-    border-radius: 8px;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 12px;
+    transition: background 100ms ease, box-shadow 100ms ease;
   }
   .row[data-active="true"],
   .row:hover {
-    background: #1e293b;
+    background: #EEF2FF;
+    box-shadow: inset 0 0 0 1px #C7DCFF;
   }
   .meta {
     min-width: 0;
@@ -76,17 +109,18 @@ const PALETTE_CSS = `
   .title {
     font-size: 13px;
     font-weight: 600;
-    color: #f8fafc;
+    color: #1A1B24;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .sub {
     font-size: 12px;
-    color: #94a3b8;
+    color: #5B6478;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
+    margin-top: 1px;
   }
   .actions {
     display: flex;
@@ -98,28 +132,54 @@ const PALETTE_CSS = `
     font-family: inherit;
     font-size: 11px;
     font-weight: 600;
-    padding: 4px 8px;
-    border-radius: 5px;
-    background: #334155;
-    color: #f8fafc;
+    padding: 5px 11px;
+    border-radius: 9999px;
+    background: #EEF2FF;
+    color: #2345E6;
+    border: 1px solid #C7DCFF;
     cursor: pointer;
+    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
   }
   button:hover {
-    background: #2563eb;
+    background: #2345E6;
+    border-color: #2345E6;
+    color: #FFFFFF;
+  }
+  button.primary {
+    background: #2345E6;
+    border-color: #2345E6;
+    color: #FFFFFF;
+    box-shadow: 0 2px 8px rgba(35, 69, 230, 0.22);
+  }
+  button.primary:hover {
+    background: #1C38C4;
+    border-color: #1C38C4;
+  }
+  button.totp {
+    background: #ECFDF5;
+    border-color: #BBF7D0;
+    color: #16A34A;
+  }
+  button.totp:hover {
+    background: #16A34A;
+    border-color: #16A34A;
+    color: #FFFFFF;
   }
   .status {
-    padding: 8px 14px;
-    border-top: 1px solid #1e293b;
+    padding: 9px 16px;
+    background: #F2FAFE;
+    border-top: 1px solid #E5ECF4;
     font-size: 11px;
-    color: #94a3b8;
+    color: #5B6478;
     display: flex;
     justify-content: space-between;
+    align-items: center;
   }
   .empty {
-    padding: 20px;
+    padding: 24px 20px;
     text-align: center;
     font-size: 13px;
-    color: #94a3b8;
+    color: #5B6478;
   }
 `;
 
@@ -184,12 +244,22 @@ export class CommandPaletteController {
     modal.setAttribute("role", "dialog");
     modal.setAttribute("aria-label", "Passwowld Quick Palette");
 
+    const searchBar = document.createElement("div");
+    searchBar.className = "search-bar";
+    searchBar.append(createOwlSvgElement({ size: 18 }));
+
     const input = document.createElement("input");
     input.className = "search";
     input.type = "text";
     input.placeholder = "Search Passwowld items…";
     input.autocomplete = "off";
     input.spellcheck = false;
+
+    const kbd = document.createElement("span");
+    kbd.className = "kbd";
+    kbd.textContent = "Esc";
+
+    searchBar.append(input, kbd);
 
     const list = document.createElement("ul");
     list.className = "list";
@@ -226,7 +296,7 @@ export class CommandPaletteController {
       }
     });
 
-    modal.append(input, list, status);
+    modal.append(searchBar, list, status);
     this.shadow.append(style, modal);
     requestAnimationFrame(() => input.focus());
   }
@@ -302,6 +372,7 @@ export class CommandPaletteController {
 
       const passBtn = document.createElement("button");
       passBtn.type = "button";
+      passBtn.className = "primary";
       passBtn.textContent = "Pass";
       passBtn.addEventListener("click", () => {
         void this.copyField(item.itemId, "password");
@@ -312,6 +383,7 @@ export class CommandPaletteController {
       if (item.hasTotp) {
         const totpBtn = document.createElement("button");
         totpBtn.type = "button";
+        totpBtn.className = "totp";
         totpBtn.textContent = "TOTP";
         totpBtn.addEventListener("click", () => {
           void this.copyField(item.itemId, "totp");

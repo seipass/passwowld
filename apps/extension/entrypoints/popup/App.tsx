@@ -13,8 +13,20 @@ import type {
   PasswordOptions,
   SyncStatus,
 } from "../../src/shared/types";
+import { OwlMark, PasswowldWordmark } from "./Brand";
 
 type ActiveTab = "tab" | "search" | "generator";
+
+function entropyBadgeClass(tier: string): string {
+  const normalized = tier.toLowerCase();
+  if (normalized.includes("weak") || normalized.includes("poor")) {
+    return "entropy-pill weak";
+  }
+  if (normalized.includes("fair") || normalized.includes("medium")) {
+    return "entropy-pill fair";
+  }
+  return "entropy-pill";
+}
 
 async function sendPopup<T extends PopupResponse = PopupResponse>(
   msg: PopupMessage,
@@ -267,7 +279,10 @@ export function App(): React.ReactElement {
   if (loading) {
     return (
       <div className="app">
-        <div className="content">
+        <div className="content content-center">
+          <div className="auth-owl-badge">
+            <OwlMark size={26} />
+          </div>
           <p className="muted">Loading Passwowld…</p>
         </div>
       </div>
@@ -277,9 +292,17 @@ export function App(): React.ReactElement {
   return (
     <div className="app">
       <header className="header">
-        <div className="brand">
-          <span className="brand-dot" />
-          <span>Passwowld</span>
+        <div className="brand-group">
+          <PasswowldWordmark />
+          {status?.unlocked && (
+            <span className="sync-pill">
+              <span
+                className={`sync-dot ${status.syncing ? "syncing" : ""}`}
+                aria-hidden="true"
+              />
+              {status.syncing ? "Syncing" : "Synced"}
+            </span>
+          )}
         </div>
         {status?.unlocked && (
           <div className="header-actions">
@@ -291,7 +314,7 @@ export function App(): React.ReactElement {
               {status.syncing ? "Syncing…" : "Sync"}
             </button>
             <button
-              className="btn btn-secondary btn-xs"
+              className="btn btn-soft btn-xs"
               onClick={() => void handleLock()}
             >
               Lock
@@ -304,117 +327,146 @@ export function App(): React.ReactElement {
         <div className="content">
           {error && <div className="error">{error}</div>}
 
-          {challengeId ? (
-            <form onSubmit={(e) => void handle2fa(e)} className="list">
-              <p className="muted">Enter your 2FA TOTP or recovery code.</p>
-              <label>
-                Verification code
-                <input
-                  type="text"
-                  value={twoFactorCode}
-                  onChange={(e) => setTwoFactorCode(e.target.value)}
-                  required
-                  autoFocus
-                />
-              </label>
-              <button className="btn" type="submit" disabled={busy}>
-                Verify &amp; Unlock
-              </button>
-            </form>
-          ) : status?.loggedIn && status.hasQuickPin ? (
-            <form onSubmit={(e) => void handleUnlockPin(e)} className="list">
-              <p className="muted">
-                Signed in as <strong>{status.accountEmail}</strong>
+          <div className="auth-shell">
+            <div className="auth-hero">
+              <div className="auth-owl-badge">
+                <OwlMark size={26} />
+              </div>
+              <h1 className="auth-title">
+                {challengeId
+                  ? "Verify Identity"
+                  : status?.loggedIn && status.hasQuickPin
+                    ? "Welcome back"
+                    : "Zero-Knowledge Vault"}
+              </h1>
+              <p className="auth-subtitle">
+                {challengeId
+                  ? "Enter your 2FA TOTP or recovery code."
+                  : status?.loggedIn && status.hasQuickPin
+                    ? `Signed in as ${status.accountEmail}`
+                    : "Unlock with your Master Password and 128-bit Secret Key."}
               </p>
-              <label>
-                Quick PIN
-                <input
-                  type="password"
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value)}
-                  placeholder="Enter PIN"
-                  required
-                  autoFocus
-                />
-              </label>
-              <button className="btn" type="submit" disabled={busy}>
-                Unlock
-              </button>
-              <button
-                className="btn btn-secondary"
-                type="button"
-                onClick={() => void sendPopup({ type: "POPUP_LOGOUT" }).then(() => refreshStatus())}
-              >
-                Sign in with Master Password
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={(e) => void handleLogin(e)} className="list">
-              <label>
-                Server URL
-                <input
-                  type="url"
-                  value={serverUrl}
-                  onChange={(e) => setServerUrl(e.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                Email
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                Master Password
-                <input
-                  type="password"
-                  value={masterPassword}
-                  onChange={(e) => setMasterPassword(e.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                Secret Key (PW1-...)
-                <input
-                  type="text"
-                  value={secretKey}
-                  onChange={(e) => setSecretKey(e.target.value)}
-                  placeholder="PW1-..."
-                  required
-                />
-              </label>
-              <button className="btn" type="submit" disabled={busy}>
-                {busy ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
-          )}
+            </div>
+
+            {challengeId ? (
+              <form onSubmit={(e) => void handle2fa(e)} className="list">
+                <label>
+                  Verification code
+                  <input
+                    className="mono"
+                    type="text"
+                    value={twoFactorCode}
+                    onChange={(e) => setTwoFactorCode(e.target.value)}
+                    placeholder="123456"
+                    required
+                    autoFocus
+                  />
+                </label>
+                <button className="btn btn-full" type="submit" disabled={busy}>
+                  Verify &amp; Unlock
+                </button>
+              </form>
+            ) : status?.loggedIn && status.hasQuickPin ? (
+              <form onSubmit={(e) => void handleUnlockPin(e)} className="list">
+                <label>
+                  Quick PIN
+                  <input
+                    type="password"
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value)}
+                    placeholder="Enter PIN"
+                    required
+                    autoFocus
+                  />
+                </label>
+                <button className="btn btn-full" type="submit" disabled={busy}>
+                  Unlock
+                </button>
+                <button
+                  className="btn btn-secondary btn-full"
+                  type="button"
+                  onClick={() =>
+                    void sendPopup({ type: "POPUP_LOGOUT" }).then(() =>
+                      refreshStatus(),
+                    )
+                  }
+                >
+                  Sign in with Master Password
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={(e) => void handleLogin(e)} className="list">
+                <label>
+                  Server URL
+                  <input
+                    className="mono"
+                    type="url"
+                    value={serverUrl}
+                    onChange={(e) => setServerUrl(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Email
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    required
+                  />
+                </label>
+                <label>
+                  Master Password
+                  <input
+                    type="password"
+                    value={masterPassword}
+                    onChange={(e) => setMasterPassword(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Secret Key (PW1-...)
+                  <input
+                    className="mono"
+                    type="text"
+                    value={secretKey}
+                    onChange={(e) => setSecretKey(e.target.value)}
+                    placeholder="PW1-..."
+                    required
+                  />
+                </label>
+                <button className="btn btn-full" type="submit" disabled={busy}>
+                  {busy ? "Signing in…" : "Sign in"}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       ) : (
         <>
-          <nav className="tabs">
-            <button
-              className={`tab ${activeTab === "tab" ? "active" : ""}`}
-              onClick={() => setActiveTab("tab")}
-            >
-              This Tab
-            </button>
-            <button
-              className={`tab ${activeTab === "search" ? "active" : ""}`}
-              onClick={() => setActiveTab("search")}
-            >
-              Search
-            </button>
-            <button
-              className={`tab ${activeTab === "generator" ? "active" : ""}`}
-              onClick={() => setActiveTab("generator")}
-            >
-              Generator
-            </button>
-          </nav>
+          <div className="tabs-wrap">
+            <nav className="tabs">
+              <button
+                className={`tab ${activeTab === "tab" ? "active" : ""}`}
+                onClick={() => setActiveTab("tab")}
+              >
+                This Tab
+              </button>
+              <button
+                className={`tab ${activeTab === "search" ? "active" : ""}`}
+                onClick={() => setActiveTab("search")}
+              >
+                Search
+              </button>
+              <button
+                className={`tab ${activeTab === "generator" ? "active" : ""}`}
+                onClick={() => setActiveTab("generator")}
+              >
+                Generator
+              </button>
+            </nav>
+          </div>
 
           <div className="content">
             {error && <div className="error">{error}</div>}
@@ -422,11 +474,13 @@ export function App(): React.ReactElement {
 
             {activeTab === "tab" && (
               <div className="list">
-                <div className="muted">
+                <div className="origin-pill">
                   {tabOrigin || "No active HTTP(S) origin"}
                 </div>
                 {tabMatches.length === 0 ? (
-                  <p className="muted">No saved logins match this origin.</p>
+                  <div className="empty-card">
+                    No saved logins match this origin.
+                  </div>
                 ) : (
                   tabMatches.map((m) => (
                     <div key={m.itemId} className="item-card">
@@ -436,21 +490,27 @@ export function App(): React.ReactElement {
                       </div>
                       <div className="item-actions">
                         <button
-                          className="btn btn-secondary btn-xs"
-                          onClick={() => void handleCopyItemField(m.itemId, "username")}
+                          className="btn btn-soft btn-xs"
+                          onClick={() =>
+                            void handleCopyItemField(m.itemId, "username")
+                          }
                         >
                           User
                         </button>
                         <button
                           className="btn btn-xs"
-                          onClick={() => void handleCopyItemField(m.itemId, "password")}
+                          onClick={() =>
+                            void handleCopyItemField(m.itemId, "password")
+                          }
                         >
                           Pass
                         </button>
                         {m.hasTotp && (
                           <button
-                            className="btn btn-secondary btn-xs"
-                            onClick={() => void handleCopyItemField(m.itemId, "totp")}
+                            className="btn btn-totp btn-xs"
+                            onClick={() =>
+                              void handleCopyItemField(m.itemId, "totp")
+                            }
                           >
                             2FA
                           </button>
@@ -472,7 +532,7 @@ export function App(): React.ReactElement {
                   autoFocus
                 />
                 {searchResults.length === 0 ? (
-                  <p className="muted">No matching items.</p>
+                  <div className="empty-card">No matching items.</div>
                 ) : (
                   searchResults.map((item) => (
                     <div key={item.itemId} className="item-card">
@@ -484,21 +544,27 @@ export function App(): React.ReactElement {
                       </div>
                       <div className="item-actions">
                         <button
-                          className="btn btn-secondary btn-xs"
-                          onClick={() => void handleCopyItemField(item.itemId, "username")}
+                          className="btn btn-soft btn-xs"
+                          onClick={() =>
+                            void handleCopyItemField(item.itemId, "username")
+                          }
                         >
                           User
                         </button>
                         <button
                           className="btn btn-xs"
-                          onClick={() => void handleCopyItemField(item.itemId, "password")}
+                          onClick={() =>
+                            void handleCopyItemField(item.itemId, "password")
+                          }
                         >
                           Pass
                         </button>
                         {item.hasTotp && (
                           <button
-                            className="btn btn-secondary btn-xs"
-                            onClick={() => void handleCopyItemField(item.itemId, "totp")}
+                            className="btn btn-totp btn-xs"
+                            onClick={() =>
+                              void handleCopyItemField(item.itemId, "totp")
+                            }
                           >
                             2FA
                           </button>
@@ -511,18 +577,22 @@ export function App(): React.ReactElement {
             )}
 
             {activeTab === "generator" && (
-              <div className="list">
+              <div className="gen-card">
                 {generated && (
                   <>
                     <div className="gen-output">{generated.secret}</div>
                     <div className="row">
-                      <span className="muted">
-                        {generated.entropy.bits.toFixed(0)} bits ({generated.entropy.tier})
+                      <span className={entropyBadgeClass(generated.entropy.tier)}>
+                        {generated.entropy.bits.toFixed(0)} bits •{" "}
+                        {generated.entropy.tier}
                       </span>
                       <button
-                        className="btn btn-xs"
+                        className="btn btn-soft btn-xs"
                         onClick={() => {
-                          void copySecret(generated.secret, CLIPBOARD_AUTO_CLEAR_MS);
+                          void copySecret(
+                            generated.secret,
+                            CLIPBOARD_AUTO_CLEAR_MS,
+                          );
                           flashNotice("Copied password (auto-clears in 30s).");
                         }}
                       >
@@ -539,7 +609,10 @@ export function App(): React.ReactElement {
                     max={64}
                     value={genOpts.length}
                     onChange={(e) =>
-                      setGenOpts((o) => ({ ...o, length: Number(e.target.value) }))
+                      setGenOpts((o) => ({
+                        ...o,
+                        length: Number(e.target.value),
+                      }))
                     }
                   />
                 </label>
@@ -549,7 +622,10 @@ export function App(): React.ReactElement {
                       type="checkbox"
                       checked={genOpts.uppercase}
                       onChange={(e) =>
-                        setGenOpts((o) => ({ ...o, uppercase: e.target.checked }))
+                        setGenOpts((o) => ({
+                          ...o,
+                          uppercase: e.target.checked,
+                        }))
                       }
                     />
                     A-Z
@@ -559,7 +635,10 @@ export function App(): React.ReactElement {
                       type="checkbox"
                       checked={genOpts.lowercase}
                       onChange={(e) =>
-                        setGenOpts((o) => ({ ...o, lowercase: e.target.checked }))
+                        setGenOpts((o) => ({
+                          ...o,
+                          lowercase: e.target.checked,
+                        }))
                       }
                     />
                     a-z
@@ -585,14 +664,20 @@ export function App(): React.ReactElement {
                     Symbols
                   </label>
                 </div>
-                <button className="btn" onClick={() => void handleGenerate()}>
+                <button
+                  className="btn btn-full"
+                  onClick={() => void handleGenerate()}
+                >
                   Generate Password
                 </button>
               </div>
             )}
 
             {showPinSetup && (
-              <form onSubmit={(e) => void handleSetPin(e)} className="list">
+              <form
+                onSubmit={(e) => void handleSetPin(e)}
+                className="list pin-card"
+              >
                 <label>
                   New Quick PIN (min 4 chars)
                   <input
@@ -621,10 +706,18 @@ export function App(): React.ReactElement {
       )}
 
       <footer className="footer">
-        <span>
-          {status
-            ? `seq ${status.lastSyncSeq} • ${status.itemCount} items`
-            : "Disconnected"}
+        <span className="footer-meta">
+          {status && (
+            <span
+              className={`sync-dot ${status.syncing ? "syncing" : status.unlocked ? "" : "locked"}`}
+              aria-hidden="true"
+            />
+          )}
+          <span>
+            {status
+              ? `seq ${status.lastSyncSeq} • ${status.itemCount} items`
+              : "Disconnected"}
+          </span>
         </span>
         {status?.unlocked && !showPinSetup && (
           <button
