@@ -16,12 +16,14 @@ import type {
   TotpConfig,
 } from "../types";
 import {
+  cardClass,
   downloadBytes,
   errorMessage,
   ghostButtonClass,
   ghostDangerButtonClass,
   itemKindLabel,
   maskSecret,
+  sectionKickerClass,
 } from "../utils";
 import {
   IconArrowLeft,
@@ -42,13 +44,13 @@ function FieldSection({
   children: ReactNode;
 }) {
   return (
-    <div className="mt-6 first:mt-0">
+    <div>
       {title ? (
-        <h3 className="mb-1 text-[11px] font-medium uppercase tracking-wider text-subtle">
-          {title}
-        </h3>
+        <h3 className={`mb-2 px-1 ${sectionKickerClass}`}>{title}</h3>
       ) : null}
-      <div className="divide-y divide-hairline-subtle">{children}</div>
+      <div className={`${cardClass} divide-y divide-hairline-subtle overflow-hidden`}>
+        {children}
+      </div>
     </div>
   );
 }
@@ -69,7 +71,7 @@ function SecretRow({
   const [revealed, setRevealed] = useState(false);
   if (!value) return null;
   return (
-    <div className="py-3.5">
+    <div className="px-4 py-3.5">
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="text-xs text-muted">{label}</div>
@@ -110,7 +112,7 @@ function TextRow({
 }) {
   if (!value) return null;
   return (
-    <div className="flex items-start justify-between gap-4 py-3.5">
+    <div className="flex items-start justify-between gap-4 px-4 py-3.5">
       <div className="min-w-0 flex-1">
         <div className="text-xs text-muted">{label}</div>
         {isUrl && /^https?:\/\//i.test(value) ? (
@@ -155,7 +157,7 @@ function CustomFieldRow({ field }: { field: CustomField }) {
         );
     }
     return (
-      <div className="py-3.5">
+      <div className="px-4 py-3.5">
         <div className="mb-1.5 text-xs text-muted">{field.label}</div>
         {totpCfg ? (
           <TotpWidget config={totpCfg} />
@@ -314,9 +316,9 @@ function AttachmentsSection(props: {
   };
 
   return (
-    <div className="mt-8 border-t border-hairline-subtle pt-5">
-      <div className="flex items-center justify-between gap-2">
-        <h3 className="text-[11px] font-medium uppercase tracking-wider text-subtle">
+    <div>
+      <div className="mb-2 flex items-center justify-between gap-2 px-1">
+        <h3 className={sectionKickerClass}>
           Attachments
           {attachments.length > 0 ? (
             <span className="ml-1.5 tabular-nums">{attachments.length}</span>
@@ -338,55 +340,57 @@ function AttachmentsSection(props: {
       </div>
 
       {error ? (
-        <div className="mt-3">
+        <div className="mb-3">
           <ErrorBanner message={error} />
         </div>
       ) : null}
 
-      {loading && attachments.length === 0 ? (
-        <p className="mt-2 text-xs text-muted">Loading…</p>
-      ) : attachments.length === 0 ? (
-        <p className="mt-2 text-xs text-subtle">No attachments.</p>
-      ) : (
-        <ul className="mt-2 divide-y divide-hairline-subtle">
-          {attachments.map((att) => {
-            const ref = refById.get(att.id);
-            return (
-              <li
-                key={att.id}
-                className="flex items-center justify-between gap-3 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-sm text-ink">
-                    {ref?.filename ?? `attachment-${att.id.slice(0, 8)}`}
+      <div className={`${cardClass} overflow-hidden`}>
+        {loading && attachments.length === 0 ? (
+          <p className="px-4 py-3.5 text-xs text-muted">Loading…</p>
+        ) : attachments.length === 0 ? (
+          <p className="px-4 py-3.5 text-xs text-subtle">No attachments.</p>
+        ) : (
+          <ul className="divide-y divide-hairline-subtle">
+            {attachments.map((att) => {
+              const ref = refById.get(att.id);
+              return (
+                <li
+                  key={att.id}
+                  className="flex items-center justify-between gap-3 px-4 py-3"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm text-ink">
+                      {ref?.filename ?? `attachment-${att.id.slice(0, 8)}`}
+                    </div>
+                    <div className="text-xs tabular-nums text-subtle">
+                      {formatBytes(att.size_bytes)}
+                    </div>
                   </div>
-                  <div className="text-xs tabular-nums text-subtle">
-                    {formatBytes(att.size_bytes)}
+                  <div className="flex shrink-0 items-center gap-0.5">
+                    <button
+                      type="button"
+                      className={ghostButtonClass}
+                      disabled={busy}
+                      onClick={() => void handleDownload(att)}
+                    >
+                      Download
+                    </button>
+                    <button
+                      type="button"
+                      className={ghostDangerButtonClass}
+                      disabled={busy}
+                      onClick={() => void handleDelete(att)}
+                    >
+                      Delete
+                    </button>
                   </div>
-                </div>
-                <div className="flex shrink-0 items-center gap-0.5">
-                  <button
-                    type="button"
-                    className={ghostButtonClass}
-                    disabled={busy}
-                    onClick={() => void handleDownload(att)}
-                  >
-                    Download
-                  </button>
-                  <button
-                    type="button"
-                    className={ghostDangerButtonClass}
-                    disabled={busy}
-                    onClick={() => void handleDelete(att)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
@@ -415,14 +419,9 @@ export function ItemDetail(props: {
     );
   }
 
-  const hasLoginPrimary =
+  const hasLoginCredentials =
     data.kind.type === "login" &&
-    Boolean(
-      data.kind.username ||
-        data.kind.email ||
-        data.kind.password ||
-        data.kind.totp,
-    );
+    Boolean(data.kind.username || data.kind.email || data.kind.password);
   const hasLoginWeb =
     data.kind.type === "login" &&
     (data.kind.urls.length > 0 || data.kind.passkeys.length > 0);
@@ -451,10 +450,10 @@ export function ItemDetail(props: {
     Boolean(data.kind.passport_number || data.kind.license_number);
 
   return (
-    <section aria-label="Item details" className="min-h-full bg-canvas">
-      <div className="mx-auto max-w-2xl px-6 py-6 sm:px-8">
-        {/* Clean detail header */}
-        <div className="flex flex-wrap items-start justify-between gap-4 border-b border-hairline pb-5">
+    <section aria-label="Item details" className="min-h-full bg-page">
+      {/* Crisp pure-white sticky top header */}
+      <header className="sticky top-0 z-10 border-b border-hairline bg-canvas px-6 py-4 sm:px-8">
+        <div className="mx-auto flex max-w-2xl flex-wrap items-center justify-between gap-4">
           <div className="flex min-w-0 items-center gap-3.5">
             {props.onBack ? (
               <button
@@ -523,210 +522,212 @@ export function ItemDetail(props: {
             </button>
           </div>
         </div>
+      </header>
 
+      {/* Calm #F6F8FB backdrop with elevated white section cards */}
+      <div className="mx-auto max-w-2xl space-y-5 px-6 py-6 sm:px-8">
         {/* Tags — plain subtle muted text */}
         {data.tags.length > 0 ? (
-          <div className="mt-4 flex flex-wrap gap-x-3 gap-y-1 text-xs text-subtle">
+          <div className="flex flex-wrap gap-x-3 gap-y-1 px-1 text-xs text-subtle">
             {data.tags.map((tag) => (
               <span key={tag}>#{tag}</span>
             ))}
           </div>
         ) : null}
 
-        {/* Clean hairline-divided field list directly on pure white */}
-        <div className="mt-2">
-          {/* Login */}
-          {data.kind.type === "login" ? (
-            <>
-              {hasLoginPrimary ? (
-                <FieldSection>
-                  <TextRow label="Username" value={data.kind.username} />
-                  <TextRow label="Email" value={data.kind.email} />
-                  {data.kind.password ? (
-                    <SecretRow label="Password" value={data.kind.password}>
-                      <EntropyMeter password={data.kind.password} />
-                    </SecretRow>
-                  ) : null}
-                  {data.kind.totp ? (
-                    <div className="py-3.5">
-                      <div className="mb-1.5 text-xs text-muted">
-                        One-time password (TOTP)
-                      </div>
-                      <TotpWidget config={data.kind.totp} />
-                    </div>
-                  ) : null}
-                </FieldSection>
-              ) : null}
+        {/* Login */}
+        {data.kind.type === "login" ? (
+          <>
+            {hasLoginCredentials ? (
+              <FieldSection title="Credentials">
+                <TextRow label="Username" value={data.kind.username} />
+                <TextRow label="Email" value={data.kind.email} />
+                {data.kind.password ? (
+                  <SecretRow label="Password" value={data.kind.password}>
+                    <EntropyMeter password={data.kind.password} />
+                  </SecretRow>
+                ) : null}
+              </FieldSection>
+            ) : null}
 
-              {hasLoginWeb ? (
-                <FieldSection>
-                  {data.kind.urls.map((u, idx) => (
-                    <TextRow
-                      key={`${u.uri}-${idx}`}
-                      label="Website"
-                      value={u.uri}
-                      isUrl
-                    />
-                  ))}
-                  {data.kind.passkeys.length > 0 ? (
-                    <div className="py-3.5">
-                      <div className="mb-1.5 text-xs text-muted">Passkeys</div>
-                      <ul className="space-y-1.5">
-                        {data.kind.passkeys.map((pk) => (
-                          <li
-                            key={pk.credential_id}
-                            className="flex items-center justify-between gap-3 text-sm text-ink"
-                          >
-                            <span className="truncate">
-                              <span className="font-medium">{pk.rp_id}</span>
-                              {pk.user_name ? (
-                                <span className="text-muted">
-                                  {" "}
-                                  · {pk.user_name}
-                                </span>
-                              ) : null}
-                            </span>
-                            <span className="shrink-0 font-mono text-xs text-subtle">
-                              {pk.algorithm}
-                            </span>
-                          </li>
-                        ))}
-                      </ul>
-                    </div>
-                  ) : null}
-                </FieldSection>
-              ) : null}
-            </>
-          ) : null}
-
-          {/* Secure note */}
-          {data.kind.type === "secure_note" ? (
-            <div className="py-4">
-              <div className="mb-2 flex items-center justify-between">
-                <h3 className="text-[11px] font-medium uppercase tracking-wider text-subtle">
-                  Secure note
-                </h3>
-                <CopyButton
-                  value={data.kind.body_markdown}
-                  label="note body"
-                  sensitive
-                />
+            {/* Dedicated standalone ice-blue spotlight card for TOTP */}
+            {data.kind.totp ? (
+              <div className="rounded-xl border border-blue-border bg-ice px-4 py-3.5 shadow-[0_1px_2px_rgba(35,69,230,0.04)]">
+                <div className="mb-1.5 text-xs font-medium text-brand/80">
+                  One-time password (TOTP)
+                </div>
+                <TotpWidget config={data.kind.totp} />
               </div>
+            ) : null}
+
+            {hasLoginWeb ? (
+              <FieldSection title="Websites & passkeys">
+                {data.kind.urls.map((u, idx) => (
+                  <TextRow
+                    key={`${u.uri}-${idx}`}
+                    label="Website"
+                    value={u.uri}
+                    isUrl
+                  />
+                ))}
+                {data.kind.passkeys.length > 0 ? (
+                  <div className="px-4 py-3.5">
+                    <div className="mb-1.5 text-xs text-muted">Passkeys</div>
+                    <ul className="space-y-1.5">
+                      {data.kind.passkeys.map((pk) => (
+                        <li
+                          key={pk.credential_id}
+                          className="flex items-center justify-between gap-3 text-sm text-ink"
+                        >
+                          <span className="truncate">
+                            <span className="font-medium">{pk.rp_id}</span>
+                            {pk.user_name ? (
+                              <span className="text-muted">
+                                {" "}
+                                · {pk.user_name}
+                              </span>
+                            ) : null}
+                          </span>
+                          <span className="shrink-0 font-mono text-xs text-subtle">
+                            {pk.algorithm}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </FieldSection>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Secure note */}
+        {data.kind.type === "secure_note" ? (
+          <div>
+            <div className="mb-1.5 flex items-center justify-between px-1">
+              <h3 className={sectionKickerClass}>Secure note</h3>
+              <CopyButton
+                value={data.kind.body_markdown}
+                label="note body"
+                sensitive
+              />
+            </div>
+            <div className={`${cardClass} px-4 py-4`}>
               <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-body">
                 {data.kind.body_markdown}
               </pre>
             </div>
-          ) : null}
+          </div>
+        ) : null}
 
-          {/* Card */}
-          {data.kind.type === "card" ? (
-            <FieldSection title="Card details">
-              <TextRow label="Cardholder name" value={data.kind.cardholder_name} />
-              <TextRow label="Brand" value={data.kind.brand} />
-              <SecretRow
-                label="Card number"
-                value={data.kind.number}
-                visibleTail={4}
+        {/* Card */}
+        {data.kind.type === "card" ? (
+          <FieldSection title="Card details">
+            <TextRow label="Cardholder name" value={data.kind.cardholder_name} />
+            <TextRow label="Brand" value={data.kind.brand} />
+            <SecretRow
+              label="Card number"
+              value={data.kind.number}
+              visibleTail={4}
+            />
+            {data.kind.exp_month || data.kind.exp_year ? (
+              <TextRow
+                label="Expiration"
+                value={`${String(data.kind.exp_month ?? "").padStart(2, "0")}/${data.kind.exp_year ?? ""}`}
+                mono
               />
-              {data.kind.exp_month || data.kind.exp_year ? (
+            ) : null}
+            <SecretRow label="CVV" value={data.kind.cvv} />
+            <SecretRow label="PIN" value={data.kind.pin} />
+          </FieldSection>
+        ) : null}
+
+        {/* Identity */}
+        {data.kind.type === "identity" ? (
+          <>
+            {hasIdentityPersonal ? (
+              <FieldSection title="Personal information">
+                <TextRow label="Full name" value={data.kind.full_name} />
+                <TextRow label="Email" value={data.kind.email} />
+                <TextRow label="Phone" value={data.kind.phone} />
+                <TextRow label="Company" value={data.kind.company} />
+                <TextRow label="Birth date" value={data.kind.birth_date} />
+              </FieldSection>
+            ) : null}
+            {hasIdentityAddress ? (
+              <FieldSection title="Address">
                 <TextRow
-                  label="Expiration"
-                  value={`${String(data.kind.exp_month ?? "").padStart(2, "0")}/${data.kind.exp_year ?? ""}`}
-                  mono
+                  label="Address line 1"
+                  value={data.kind.address_line1}
                 />
-              ) : null}
-              <SecretRow label="CVV" value={data.kind.cvv} />
-              <SecretRow label="PIN" value={data.kind.pin} />
-            </FieldSection>
-          ) : null}
+                <TextRow
+                  label="Address line 2"
+                  value={data.kind.address_line2}
+                />
+                <TextRow label="City" value={data.kind.city} />
+                <TextRow label="State / Province" value={data.kind.state} />
+                <TextRow label="Postal code" value={data.kind.postal_code} />
+                <TextRow label="Country" value={data.kind.country} />
+              </FieldSection>
+            ) : null}
+            {hasIdentityDocs ? (
+              <FieldSection title="Identification">
+                <SecretRow
+                  label="Passport number"
+                  value={data.kind.passport_number}
+                />
+                <SecretRow
+                  label="License number"
+                  value={data.kind.license_number}
+                />
+              </FieldSection>
+            ) : null}
+          </>
+        ) : null}
 
-          {/* Identity */}
-          {data.kind.type === "identity" ? (
-            <>
-              {hasIdentityPersonal ? (
-                <FieldSection title="Personal information">
-                  <TextRow label="Full name" value={data.kind.full_name} />
-                  <TextRow label="Email" value={data.kind.email} />
-                  <TextRow label="Phone" value={data.kind.phone} />
-                  <TextRow label="Company" value={data.kind.company} />
-                  <TextRow label="Birth date" value={data.kind.birth_date} />
-                </FieldSection>
-              ) : null}
-              {hasIdentityAddress ? (
-                <FieldSection title="Address">
-                  <TextRow
-                    label="Address line 1"
-                    value={data.kind.address_line1}
-                  />
-                  <TextRow
-                    label="Address line 2"
-                    value={data.kind.address_line2}
-                  />
-                  <TextRow label="City" value={data.kind.city} />
-                  <TextRow label="State / Province" value={data.kind.state} />
-                  <TextRow label="Postal code" value={data.kind.postal_code} />
-                  <TextRow label="Country" value={data.kind.country} />
-                </FieldSection>
-              ) : null}
-              {hasIdentityDocs ? (
-                <FieldSection title="Identification">
-                  <SecretRow
-                    label="Passport number"
-                    value={data.kind.passport_number}
-                  />
-                  <SecretRow
-                    label="License number"
-                    value={data.kind.license_number}
-                  />
-                </FieldSection>
-              ) : null}
-            </>
-          ) : null}
+        {/* SSH Key */}
+        {data.kind.type === "ssh_key" ? (
+          <FieldSection title="SSH key">
+            <TextRow label="Fingerprint" value={data.kind.fingerprint} mono />
+            <TextRow label="Public key" value={data.kind.public_key} mono />
+            <SecretRow
+              label="Private key (PEM)"
+              value={data.kind.private_key_pem}
+            />
+            <SecretRow label="Passphrase" value={data.kind.passphrase} />
+          </FieldSection>
+        ) : null}
 
-          {/* SSH Key */}
-          {data.kind.type === "ssh_key" ? (
-            <FieldSection title="SSH key">
-              <TextRow label="Fingerprint" value={data.kind.fingerprint} mono />
-              <TextRow label="Public key" value={data.kind.public_key} mono />
-              <SecretRow
-                label="Private key (PEM)"
-                value={data.kind.private_key_pem}
-              />
-              <SecretRow label="Passphrase" value={data.kind.passphrase} />
-            </FieldSection>
-          ) : null}
+        {/* API Credential */}
+        {data.kind.type === "api_credential" ? (
+          <FieldSection title="API credential">
+            <TextRow label="Service" value={data.kind.service} />
+            <TextRow label="Endpoint" value={data.kind.endpoint} isUrl />
+            <TextRow label="API key" value={data.kind.key} mono />
+            <SecretRow label="API secret" value={data.kind.secret} />
+          </FieldSection>
+        ) : null}
 
-          {/* API Credential */}
-          {data.kind.type === "api_credential" ? (
-            <FieldSection title="API credential">
-              <TextRow label="Service" value={data.kind.service} />
-              <TextRow label="Endpoint" value={data.kind.endpoint} isUrl />
-              <TextRow label="API key" value={data.kind.key} mono />
-              <SecretRow label="API secret" value={data.kind.secret} />
-            </FieldSection>
-          ) : null}
+        {/* Custom fields */}
+        {data.custom_fields.length > 0 ? (
+          <FieldSection title="Custom fields">
+            {data.custom_fields.map((cf) => (
+              <CustomFieldRow key={cf.id} field={cf} />
+            ))}
+          </FieldSection>
+        ) : null}
 
-          {/* Custom fields */}
-          {data.custom_fields.length > 0 ? (
-            <FieldSection title="Custom fields">
-              {data.custom_fields.map((cf) => (
-                <CustomFieldRow key={cf.id} field={cf} />
-              ))}
-            </FieldSection>
-          ) : null}
-
-          {/* Notes */}
-          {data.notes ? (
-            <div className="mt-6 border-t border-hairline-subtle pt-5">
-              <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-subtle">
-                Notes
-              </h3>
+        {/* Notes */}
+        {data.notes ? (
+          <div>
+            <h3 className={`mb-2 px-1 ${sectionKickerClass}`}>Notes</h3>
+            <div className={`${cardClass} px-4 py-3.5`}>
               <p className="whitespace-pre-wrap break-words text-sm leading-relaxed text-body">
                 {data.notes}
               </p>
             </div>
-          ) : null}
-        </div>
+          </div>
+        ) : null}
 
         {/* Attachments */}
         <AttachmentsSection

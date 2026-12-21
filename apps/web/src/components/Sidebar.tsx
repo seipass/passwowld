@@ -67,8 +67,8 @@ export function Sidebar(props: {
   const navItemClass = (active: boolean) =>
     `btn-tactile flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-[13.5px] font-medium ${
       active
-        ? "bg-brand-soft text-brand"
-        : "text-body hover:bg-badge/90"
+        ? "bg-brand-soft text-brand ring-1 ring-inset ring-brand-row-ring"
+        : "text-body hover:bg-surface-hover"
     }`;
 
   const countClass = (active: boolean) =>
@@ -186,7 +186,7 @@ export function Sidebar(props: {
         {/* Vaults section */}
         <div>
           <div className="mb-1 flex items-center justify-between px-2.5">
-            <h2 className="text-[11px] font-medium uppercase tracking-wider text-subtle">
+            <h2 className="text-[11px] font-semibold uppercase tracking-[0.06em] text-kicker">
               Vaults
             </h2>
             <button
@@ -291,7 +291,9 @@ export function Sidebar(props: {
                 <div
                   key={vault.envelope.id}
                   className={`group rounded-lg transition-colors duration-150 ${
-                    isSelected ? "bg-brand-soft" : "hover:bg-badge/90"
+                    isSelected
+                      ? "bg-brand-soft ring-1 ring-inset ring-brand-row-ring"
+                      : "hover:bg-surface-hover"
                   }`}
                 >
                   <button
@@ -377,7 +379,7 @@ export function Sidebar(props: {
 
         {/* Tools section */}
         <div>
-          <h2 className="mb-1 px-2.5 text-[11px] font-medium uppercase tracking-wider text-subtle">
+          <h2 className="mb-1 px-2.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-kicker">
             Tools
           </h2>
           <div className="space-y-0.5">

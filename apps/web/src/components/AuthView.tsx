@@ -357,7 +357,7 @@ export function EmergencyKitScreen(props: {
   return (
     <main className="mx-auto w-full max-w-2xl">
       <div className="no-print mb-5">
-        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-subtle">
+        <p className="mb-1.5 text-[11px] font-semibold uppercase tracking-[0.06em] text-kicker">
           Offline Recovery Backup
         </p>
         <h2 className="text-xl font-semibold tracking-tight text-ink">
@@ -379,7 +379,7 @@ export function EmergencyKitScreen(props: {
 
       <section
         aria-label="Emergency Kit"
-        className="print-area rounded-xl border border-hairline bg-canvas p-6"
+        className={`print-area ${cardClass} p-6`}
       >
         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-4">
           <div>
@@ -473,7 +473,9 @@ export function EmergencyKitScreen(props: {
         <CopyButton value={kit.secret_key} label="secret key" sensitive />
       </div>
 
-      <label className="no-print mt-5 flex cursor-pointer items-start gap-2.5 rounded-xl border border-hairline bg-canvas p-3.5 text-sm text-ink">
+      <label
+        className={`no-print mt-5 flex cursor-pointer items-start gap-2.5 ${cardClass} p-3.5 text-sm text-ink`}
+      >
         <input
           type="checkbox"
           className="mt-0.5 h-4 w-4 rounded"
