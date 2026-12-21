@@ -215,7 +215,7 @@ export function TotpWidget({
             cy={9}
             r={radius}
             fill="none"
-            stroke="#eaeef4"
+            stroke="#dce6f7"
             strokeWidth={2}
           />
           <circle

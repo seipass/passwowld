@@ -11,7 +11,11 @@ import type {
 
 export const CLIPBOARD_CLEAR_MS = 30_000;
 
-export const cardClass = "rounded-xl border border-hairline bg-canvas";
+export const cardClass =
+  "rounded-xl border border-hairline bg-canvas shadow-[0_1px_2px_rgba(15,23,42,0.04)]";
+
+export const sectionKickerClass =
+  "text-[11px] font-semibold uppercase tracking-[0.06em] text-kicker";
 
 export const inputClass =
   "w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm text-body " +

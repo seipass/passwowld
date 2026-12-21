@@ -7,13 +7,13 @@
   --font-mono: "JetBrains Mono Variable", "JetBrains Mono", ui-monospace,
     monospace;
 
-  /* Surfaces (Clean Light — Linear / Things 3 / Apple restraint) */
+  /* Surfaces (3-Level Calm Hierarchy — SPEC/DESIGN_SYSTEM.md §7.3) */
   --color-canvas: #ffffff;
-  --color-page: #f8fafc;
-  --color-ice: #f8fafc;
+  --color-page: #f6f8fb;
+  --color-ice: #f4f8ff;
   --color-sky: #f1f5f9;
-  --color-surface: #f4f6f9;
-  --color-surface-hover: #edf1f6;
+  --color-surface: #eef2f6;
+  --color-surface-hover: #e7edf4;
   --color-badge: #f3f5f8;
   --color-badge-ink: #4b5565;
 
@@ -23,19 +23,21 @@
   --color-brand-hover: #1d3bce;
   --color-brand-active: #172fa6;
   --color-brand-soft: #eef2ff;
-  --color-brand-row: #f1f5ff;
+  --color-brand-row: #f0f4ff;
+  --color-brand-row-ring: #d9e4ff;
   --color-brand-glow: #6f8bff;
 
   /* Text */
   --color-ink: #1a1b24;
   --color-body: #24292f;
   --color-muted: #5b6478;
+  --color-kicker: #64748b;
   --color-subtle: #8b94a7;
 
   /* Borders */
-  --color-hairline: #eaeef4;
-  --color-hairline-subtle: #eef1f6;
-  --color-blue-border: #d5e0ff;
+  --color-hairline: #e6ebf2;
+  --color-hairline-subtle: #eff3f8;
+  --color-blue-border: #d8e4ff;
 
   /* Semantic Status */
   --color-safe: #16a34a;
@@ -48,8 +50,9 @@
   --color-danger-bg: #fef2f2;
   --color-danger-border: #fecaca;
 
-  /* Elevation — zero glowing blue shadows */
-  --shadow-card: none;
+  /* Elevation — whisper-soft card depth, zero glowing blue CTA shadows */
+  --shadow-card: 0 1px 2px rgba(15, 23, 42, 0.04);
+  --shadow-totp: 0 1px 2px rgba(35, 69, 230, 0.04);
   --shadow-floating: 0 12px 32px rgba(15, 23, 42, 0.1),
     0 2px 6px rgba(15, 23, 42, 0.04);
   --shadow-cta: none;

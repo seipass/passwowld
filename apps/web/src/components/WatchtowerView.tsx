@@ -1,9 +1,11 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ItemData, ItemEntry, WatchtowerReport } from "../types";
 import {
+  cardClass,
   errorMessage,
-  primaryButtonClass,
   ghostButtonClass,
+  primaryButtonClass,
+  sectionKickerClass,
 } from "../utils";
 import {
   analyzeVaultHealth,
@@ -149,11 +151,8 @@ export function WatchtowerView(props: {
   const summary = report?.summary;
 
   return (
-    <section
-      aria-label="Security Watchtower"
-      className="space-y-6 rounded-xl border border-hairline bg-canvas p-6"
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
+    <section aria-label="Security Watchtower" className="space-y-5">
+      <div className="flex flex-wrap items-start justify-between gap-3">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-ink">
             Watchtower
@@ -178,13 +177,13 @@ export function WatchtowerView(props: {
       {error ? <ErrorBanner message={error} /> : null}
       {notice ? <NoticeBanner message={notice} /> : null}
 
-      <div className="border-b border-hairline pb-5">
-        <div className="flex flex-wrap items-end justify-between gap-3">
-          <div>
-            <div className="text-[11px] font-medium uppercase tracking-wider text-subtle">
-              Security health score
-            </div>
-            <div className="mt-1.5 flex items-baseline gap-2">
+      <div>
+        <h3 className={`mb-2 px-1 ${sectionKickerClass}`}>
+          Security health score
+        </h3>
+        <div className={`${cardClass} p-5 sm:p-6`}>
+          <div className="flex flex-wrap items-end justify-between gap-3">
+            <div className="flex items-baseline gap-2">
               <span className="text-4xl font-semibold tabular-nums tracking-tight text-ink">
                 {score}
               </span>
@@ -193,24 +192,24 @@ export function WatchtowerView(props: {
                 {meta.label}
               </span>
             </div>
+            <div className="text-xs tabular-nums text-muted">
+              {summary
+                ? `${summary.logins_with_password} logins · ${summary.card_items} cards`
+                : "Analyzing…"}
+              {breachCheckedAt
+                ? ` · checked ${breachCheckedAt.toLocaleTimeString()}`
+                : ""}
+            </div>
           </div>
-          <div className="text-xs tabular-nums text-muted">
-            {summary
-              ? `${summary.logins_with_password} logins · ${summary.card_items} cards`
-              : "Analyzing…"}
-            {breachCheckedAt
-              ? ` · checked ${breachCheckedAt.toLocaleTimeString()}`
-              : ""}
+          <div className="mt-4 h-1.5 w-full overflow-hidden rounded-full bg-hairline-subtle">
+            <div
+              className={`h-full rounded-full ${meta.barClass}`}
+              style={{
+                width: `${Math.max(0, Math.min(100, score))}%`,
+                transition: "width 250ms cubic-bezier(0.23, 1, 0.32, 1)",
+              }}
+            />
           </div>
-        </div>
-        <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-hairline">
-          <div
-            className={`h-full rounded-full ${meta.barClass}`}
-            style={{
-              width: `${Math.max(0, Math.min(100, score))}%`,
-              transition: "width 250ms cubic-bezier(0.23, 1, 0.32, 1)",
-            }}
-          />
         </div>
       </div>
 
@@ -235,14 +234,14 @@ export function WatchtowerView(props: {
       ) : null}
 
       {report ? (
-        <div className="space-y-4">
+        <div className="space-y-5">
           {report.breached_items.length > 0 ? (
             <FindingSection title={`Breached Passwords (${report.breached_items.length})`}>
-              <ul className="divide-y divide-hairline">
+              <ul className="divide-y divide-hairline-subtle">
                 {report.breached_items.map((item) => (
                   <li
                     key={item.item_id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                   >
                     <div>
                       <div className="text-sm font-medium text-ink">
@@ -269,12 +268,9 @@ export function WatchtowerView(props: {
             <FindingSection
               title={`Reused Password Groups (${report.reused_password_groups.length})`}
             >
-              <div className="space-y-2.5">
+              <div className="divide-y divide-hairline-subtle">
                 {report.reused_password_groups.map((group, idx) => (
-                  <div
-                    key={group.item_ids.join("-")}
-                    className="rounded-lg border border-hairline bg-page p-3.5"
-                  >
+                  <div key={group.item_ids.join("-")} className="px-4 py-3.5">
                     <div className="mb-2 text-xs font-medium text-warn">
                       Group #{idx + 1} · {group.count} items share the same password
                     </div>
@@ -298,11 +294,11 @@ export function WatchtowerView(props: {
 
           {report.weak_passwords.length > 0 ? (
             <FindingSection title={`Weak Passwords (${report.weak_passwords.length})`}>
-              <ul className="divide-y divide-hairline">
+              <ul className="divide-y divide-hairline-subtle">
                 {report.weak_passwords.map((item) => (
                   <li
                     key={item.item_id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                   >
                     <div>
                       <div className="text-sm font-medium text-ink">
@@ -327,11 +323,11 @@ export function WatchtowerView(props: {
 
           {report.missing_2fa_items.length > 0 ? (
             <FindingSection title={`Missing 2FA (${report.missing_2fa_items.length})`}>
-              <ul className="divide-y divide-hairline">
+              <ul className="divide-y divide-hairline-subtle">
                 {report.missing_2fa_items.map((item) => (
                   <li
                     key={item.item_id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                   >
                     <span className="text-sm font-medium text-ink">{item.title}</span>
                     <button
@@ -351,11 +347,11 @@ export function WatchtowerView(props: {
             <FindingSection
               title={`Expired / Expiring Cards (${report.expired_cards.length + report.expiring_soon_cards.length})`}
             >
-              <ul className="divide-y divide-hairline">
+              <ul className="divide-y divide-hairline-subtle">
                 {report.expired_cards.map((card) => (
                   <li
                     key={card.item_id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                   >
                     <div>
                       <div className="text-sm font-medium text-ink">
@@ -377,7 +373,7 @@ export function WatchtowerView(props: {
                 {report.expiring_soon_cards.map((card) => (
                   <li
                     key={card.item_id}
-                    className="flex flex-wrap items-center justify-between gap-2 py-2.5"
+                    className="flex flex-wrap items-center justify-between gap-2 px-4 py-3"
                   >
                     <div>
                       <div className="text-sm font-medium text-ink">
@@ -437,7 +433,7 @@ function SummaryCard({
           ? "text-warn"
           : "text-ink";
   return (
-    <div className="rounded-lg border border-hairline bg-canvas p-3.5">
+    <div className={`${cardClass} p-3.5`}>
       <div className="text-xs text-muted">{label}</div>
       <div className={`mt-1 text-2xl font-semibold tabular-nums ${countClass}`}>
         {count}
@@ -455,11 +451,9 @@ function FindingSection({
   children: ReactNode;
 }) {
   return (
-    <div className="border-t border-hairline-subtle pt-4 first:border-t-0 first:pt-0">
-      <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-subtle">
-        {title}
-      </h3>
-      {children}
+    <div>
+      <h3 className={`mb-2 px-1 ${sectionKickerClass}`}>{title}</h3>
+      <div className={`${cardClass} overflow-hidden`}>{children}</div>
     </div>
   );
 }
