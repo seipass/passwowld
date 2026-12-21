@@ -98,6 +98,21 @@ export default defineConfig({
     description:
       "Self-hosted zero-knowledge password manager with Closed Shadow DOM autofill.",
     version: "0.1.0",
+    icons: {
+      16: "icon/16.png",
+      32: "icon/32.png",
+      48: "icon/48.png",
+      128: "icon/128.png",
+    },
+    action: {
+      default_title: "Passwowld",
+      default_icon: {
+        16: "icon/16.png",
+        32: "icon/32.png",
+        48: "icon/48.png",
+        128: "icon/128.png",
+      },
+    },
     // Minimal permissions required for background sync, auto-lock alarms,
     // current-tab origin matching, and clipboard auto-clear.
     permissions: ["storage", "alarms", "activeTab", "clipboardWrite"],

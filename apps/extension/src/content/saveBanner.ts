@@ -5,6 +5,7 @@
  * host page cannot inspect or spoof the prompt.
  */
 import type { SaveCandidateResult } from "../shared/messages";
+import { createOwlSvgElement, DESIGN_FONT_SANS } from "./brand";
 import { sendContentMessage } from "./runtime";
 
 const BANNER_CSS = `
@@ -14,28 +15,46 @@ const BANNER_CSS = `
     top: 16px;
     right: 16px;
     z-index: 2147483647;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: ${DESIGN_FONT_SANS};
   }
   .card {
     box-sizing: border-box;
-    width: 320px;
-    background: #0f172a;
-    color: #f8fafc;
-    border: 1px solid #334155;
-    border-radius: 12px;
-    padding: 14px;
-    box-shadow: 0 16px 40px rgba(2, 6, 23, 0.5);
+    width: 332px;
+    background: #FFFFFF;
+    color: #1A1B24;
+    border: 1px solid #C7DCFF;
+    border-radius: 16px;
+    padding: 16px;
+    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.12), 0 4px 12px rgba(35, 69, 230, 0.08);
+  }
+  .badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11px;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #2345E6;
+    background: #F2FAFE;
+    border: 1px solid #C7DCFF;
+    padding: 3px 9px;
+    border-radius: 9999px;
+    margin-bottom: 10px;
   }
   .title {
-    font-size: 13px;
+    font-size: 14px;
     font-weight: 700;
-    margin: 0 0 6px;
+    color: #1A1B24;
+    letter-spacing: -0.01em;
+    margin: 0 0 4px;
   }
   .desc {
     font-size: 12px;
-    color: #94a3b8;
-    margin: 0 0 12px;
+    color: #5B6478;
+    margin: 0 0 14px;
     word-break: break-all;
+    line-height: 1.45;
   }
   .actions {
     display: flex;
@@ -47,20 +66,32 @@ const BANNER_CSS = `
     font-family: inherit;
     font-size: 12px;
     font-weight: 600;
-    padding: 6px 12px;
-    border-radius: 6px;
+    padding: 7px 14px;
+    border-radius: 9999px;
     cursor: pointer;
+    transition: background 120ms ease, transform 100ms ease, box-shadow 120ms ease;
+  }
+  button:active {
+    transform: scale(0.98);
+  }
+  button:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
   }
   .cancel {
-    color: #cbd5e1;
-    background: #1e293b;
+    color: #1A1B24;
+    background: #E5ECF4;
+  }
+  .cancel:hover:not(:disabled) {
+    background: #D8E2EE;
   }
   .save {
-    color: #ffffff;
-    background: #2563eb;
+    color: #FFFFFF;
+    background: #2345E6;
+    box-shadow: 0 4px 12px rgba(35, 69, 230, 0.22);
   }
-  .save:hover {
-    background: #1d4ed8;
+  .save:hover:not(:disabled) {
+    background: #1C38C4;
   }
 `;
 
@@ -86,6 +117,13 @@ export class SaveBannerController {
     card.className = "card";
     card.setAttribute("role", "dialog");
     card.setAttribute("aria-label", "Passwowld save login prompt");
+
+    const badge = document.createElement("span");
+    badge.className = "badge";
+    badge.append(
+      createOwlSvgElement({ size: 13 }),
+      document.createTextNode("Passwowld"),
+    );
 
     const isUpdate = params.candidate.action === "update";
     const heading = document.createElement("h3");
@@ -123,7 +161,7 @@ export class SaveBannerController {
     });
 
     actions.append(cancelBtn, saveBtn);
-    card.append(heading, desc, actions);
+    card.append(badge, heading, desc, actions);
     shadow.append(style, card);
     document.body.append(host);
     this.host = host;
