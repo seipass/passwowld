@@ -95,7 +95,9 @@ class SqliteEncryptedCacheStore(context: Context) :
                 revision INTEGER NOT NULL,
                 sync_seq INTEGER NOT NULL,
                 updated_at TEXT NOT NULL,
-                deleted_at TEXT
+                deleted_at TEXT,
+                wrap_kind TEXT NOT NULL DEFAULT 'account_key',
+                granted_by_ed25519_pub_b64 TEXT
             )
             """.trimIndent(),
         )
@@ -177,6 +179,12 @@ class SqliteEncryptedCacheStore(context: Context) :
                     put("sync_seq", env.syncSeq)
                     put("updated_at", env.updatedAt)
                     putNull("deleted_at")
+                    put("wrap_kind", env.wrapKind)
+                    if (env.grantedByEd25519PubB64 != null) {
+                        put("granted_by_ed25519_pub_b64", env.grantedByEd25519PubB64)
+                    } else {
+                        putNull("granted_by_ed25519_pub_b64")
+                    }
                 }
                 db.insertWithOnConflict(TABLE_VAULTS, null, cv, SQLiteDatabase.CONFLICT_REPLACE)
             }
@@ -241,6 +249,7 @@ class SqliteEncryptedCacheStore(context: Context) :
         db.query(TABLE_VAULTS, null, null, null, null, null, "sync_seq ASC").use { cursor ->
             while (cursor.moveToNext()) {
                 val deletedIdx = cursor.getColumnIndexOrThrow("deleted_at")
+                val grantedByIdx = cursor.getColumnIndexOrThrow("granted_by_ed25519_pub_b64")
                 result.add(
                     EncryptedVaultEnvelope(
                         id = cursor.getString(cursor.getColumnIndexOrThrow("id")),
@@ -251,6 +260,8 @@ class SqliteEncryptedCacheStore(context: Context) :
                         syncSeq = cursor.getLong(cursor.getColumnIndexOrThrow("sync_seq")),
                         updatedAt = cursor.getString(cursor.getColumnIndexOrThrow("updated_at")),
                         deletedAt = if (cursor.isNull(deletedIdx)) null else cursor.getString(deletedIdx),
+                        wrapKind = cursor.getString(cursor.getColumnIndexOrThrow("wrap_kind")),
+                        grantedByEd25519PubB64 = if (cursor.isNull(grantedByIdx)) null else cursor.getString(grantedByIdx),
                     ),
                 )
             }
@@ -305,7 +316,7 @@ class SqliteEncryptedCacheStore(context: Context) :
 
     companion object {
         const val DB_NAME = "passwowld_encrypted_cache.db"
-        const val DB_VERSION = 1
+        const val DB_VERSION = 2
         const val TABLE_VAULTS = "vault_envelopes"
         const val TABLE_ITEMS = "item_envelopes"
         const val TABLE_META = "sync_meta"

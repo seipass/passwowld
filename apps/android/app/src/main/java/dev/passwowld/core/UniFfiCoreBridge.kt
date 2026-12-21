@@ -1,18 +1,24 @@
 package dev.passwowld.core
 
 import uniffi.passwowld_bindings_uniffi.PasswowldNativeClient
+import uniffi.passwowld_bindings_uniffi.analyzeVaultHealth as uniffiAnalyzeVaultHealth
 import uniffi.passwowld_bindings_uniffi.buildEmergencyKit as uniffiBuildEmergencyKit
+import uniffi.passwowld_bindings_uniffi.createPasskey as uniffiCreatePasskey
 import uniffi.passwowld_bindings_uniffi.estimateEntropy as uniffiEstimateEntropy
 import uniffi.passwowld_bindings_uniffi.exportVaultData as uniffiExportVaultData
 import uniffi.passwowld_bindings_uniffi.generatePassphrase as uniffiGeneratePassphrase
 import uniffi.passwowld_bindings_uniffi.generatePassword as uniffiGeneratePassword
 import uniffi.passwowld_bindings_uniffi.generateSecretKey as uniffiGenerateSecretKey
 import uniffi.passwowld_bindings_uniffi.generateTotp as uniffiGenerateTotp
+import uniffi.passwowld_bindings_uniffi.hibpSha1PrefixSuffix as uniffiHibpSha1PrefixSuffix
 import uniffi.passwowld_bindings_uniffi.importVaultData as uniffiImportVaultData
 import uniffi.passwowld_bindings_uniffi.matchItemsForUri as uniffiMatchItemsForUri
+import uniffi.passwowld_bindings_uniffi.parseHibpRangeResponse as uniffiParseHibpRangeResponse
 import uniffi.passwowld_bindings_uniffi.parseTotpInput as uniffiParseTotpInput
 import uniffi.passwowld_bindings_uniffi.searchItems as uniffiSearchItems
+import uniffi.passwowld_bindings_uniffi.signPasskeyAssertion as uniffiSignPasskeyAssertion
 import uniffi.passwowld_bindings_uniffi.validateSecretKey as uniffiValidateSecretKey
+import uniffi.passwowld_bindings_uniffi.verifyPasskeyAssertion as uniffiVerifyPasskeyAssertion
 
 /**
  * Thin adapter delegating 100% of crypto, TOTP, generator, URL matching,
@@ -126,6 +132,46 @@ class UniFfiCoreBridge(
         wrappedVaultKeyB64: String?,
     ): String = client.decryptItemRevision(vaultId, revisionEnvelopeJson, wrappedVaultKeyB64)
 
+    override fun sealVaultKeyForRecipient(
+        vaultId: String,
+        recipientX25519PubB64: String,
+        keyVersion: UInt,
+    ): String = client.sealVaultKeyForRecipient(vaultId, recipientX25519PubB64, keyVersion)
+
+    override fun encryptAttachment(
+        vaultId: String,
+        itemId: String,
+        wrappedItemKeyB64: String,
+        attachmentId: String,
+        keyVersion: UInt,
+        plaintext: ByteArray,
+    ): String = client.encryptAttachment(
+        vaultId,
+        itemId,
+        wrappedItemKeyB64,
+        attachmentId,
+        keyVersion,
+        plaintext,
+    )
+
+    override fun decryptAttachment(
+        vaultId: String,
+        itemId: String,
+        wrappedItemKeyB64: String,
+        attachmentId: String,
+        keyVersion: UInt,
+        ciphertextB64: String,
+        expectedSha256B64: String,
+    ): ByteArray = client.decryptAttachment(
+        vaultId,
+        itemId,
+        wrappedItemKeyB64,
+        attachmentId,
+        keyVersion,
+        ciphertextB64,
+        expectedSha256B64,
+    )
+
     override fun applySyncPage(stateJson: String, pullResponseJson: String): String =
         client.applySyncPage(stateJson, pullResponseJson)
 
@@ -163,4 +209,37 @@ class UniFfiCoreBridge(
         itemsJson: String,
         password: String?,
     ): ByteArray = uniffiExportVaultData(format, vaultsJson, itemsJson, password)
+
+    override fun createPasskey(requestJson: String): String = uniffiCreatePasskey(requestJson)
+
+    override fun signPasskeyAssertion(passkeyJson: String, requestJson: String): String =
+        uniffiSignPasskeyAssertion(passkeyJson, requestJson)
+
+    override fun verifyPasskeyAssertion(
+        publicKeyOrAttestationB64url: String,
+        rpId: String,
+        challengeB64url: String,
+        origin: String,
+        assertionJson: String,
+    ) {
+        uniffiVerifyPasskeyAssertion(
+            publicKeyOrAttestationB64url,
+            rpId,
+            challengeB64url,
+            origin,
+            assertionJson,
+        )
+    }
+
+    override fun hibpSha1PrefixSuffix(password: String): String =
+        uniffiHibpSha1PrefixSuffix(password)
+
+    override fun parseHibpRangeResponse(suffix: String, responseBody: String): ULong =
+        uniffiParseHibpRangeResponse(suffix, responseBody)
+
+    override fun analyzeVaultHealth(
+        itemsJson: String,
+        nowRfc3339: String,
+        breachedCountsJson: String,
+    ): String = uniffiAnalyzeVaultHealth(itemsJson, nowRfc3339, breachedCountsJson)
 }

@@ -11,12 +11,19 @@ use std::fmt;
 use std::sync::{Mutex, MutexGuard};
 
 use argon2::{Algorithm, Argon2, Params, Version};
-use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL},
+};
 use passwowld_core_crypto::{
-    AccountKey, Argon2Params, ClientLoginState, ClientRegistrationState, IdentityKeypair, ItemAad,
-    ItemKey, MasterKey, OpaquePasswordKey, SecretKey, SymmetricKey, VaultAad, VaultKey, WrapAad,
-    build_emergency_kit as core_build_emergency_kit, client_login_start, client_register_start,
-    derive_root_secrets, unwrap_identity_keypair, unwrap_key, wrap_identity_keypair, wrap_key,
+    AccountKey, Argon2Params, AttachmentAad, ClientLoginState, ClientRegistrationState,
+    IdentityKeypair, ItemAad, ItemKey, MasterKey, OpaquePasswordKey, SecretKey, SymmetricKey,
+    VaultAad, VaultKey, WrapAad, build_emergency_kit as core_build_emergency_kit,
+    client_login_start, client_register_start, decrypt_attachment as core_decrypt_attachment,
+    derive_root_secrets, encrypt_attachment as core_encrypt_attachment,
+    open_shared_vault_key as core_open_shared_vault_key,
+    seal_vault_key_for_recipient as core_seal_vault_key_for_recipient, sha256_digest,
+    unwrap_identity_keypair, unwrap_key, wrap_identity_keypair, wrap_key,
 };
 use passwowld_core_sync::{
     ApplyReport, Argon2ParamsDto, EncryptedItemEnvelope, EncryptedVaultEnvelope,
@@ -27,18 +34,23 @@ use passwowld_core_sync::{
     RegisterStartRequest, RegisterStartResponse, SyncPullResponse, SyncState, VaultCreateRequest,
 };
 use passwowld_core_vault::{
-    ImportFormat, Item, PassphraseOptions, PasswordOptions, PwldBackupParams, SCHEMA_VERSION_V1,
-    SearchOptions, TotpConfig, VaultMetadata, decrypt_item as vault_decrypt_item,
+    ImportFormat, Item, PasskeyAssertionRequest, PasskeyAssertionResult, PasskeyCreateRequest,
+    PasskeyCredential, PassphraseOptions, PasswordOptions, PwldBackupParams, SCHEMA_VERSION_V1,
+    SearchOptions, TotpConfig, VaultMetadata, analyze_vault_health as vault_analyze_vault_health,
+    create_passkey as vault_create_passkey, decrypt_item as vault_decrypt_item,
     decrypt_vault_metadata, encrypt_item, encrypt_vault_metadata,
-    estimate_entropy as vault_estimate_entropy, export_browser_csv, export_passwowld_json,
-    export_pwld, generate_passphrase as vault_generate_passphrase,
+    estimate_entropy as vault_estimate_entropy, export_browser_csv, export_kdbx,
+    export_passwowld_json, export_pwld, generate_passphrase as vault_generate_passphrase,
     generate_password as vault_generate_password, generate_totp as vault_generate_totp,
-    import_bytes, match_items_for_uri as vault_match_items_for_uri,
+    hibp_sha1_prefix_suffix as vault_hibp_sha1_prefix_suffix, import_bytes,
+    match_items_for_uri as vault_match_items_for_uri,
+    parse_hibp_range_response as vault_parse_hibp_range_response,
     parse_totp_input as vault_parse_totp_input, search_items as vault_search_items,
+    sign_assertion as vault_sign_assertion, verify_assertion as vault_verify_assertion,
 };
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
-use time::OffsetDateTime;
+use time::{OffsetDateTime, format_description::well_known::Rfc3339};
 use unicode_normalization::UnicodeNormalization;
 use uuid::Uuid;
 use zeroize::{Zeroize, Zeroizing};
@@ -123,6 +135,21 @@ fn parse_salt(b64: &str) -> Result<[u8; 16], PasswowldUniffiError> {
     bytes
         .try_into()
         .map_err(|_| invalid_request("salt must be exactly 16 bytes"))
+}
+
+fn parse_bytes32(b64: &str, label: &str) -> Result<[u8; 32], PasswowldUniffiError> {
+    let bytes = B64.decode(b64.trim()).map_err(invalid_request)?;
+    bytes
+        .try_into()
+        .map_err(|_| invalid_request(format!("{label} must be exactly 32 bytes")))
+}
+
+fn constant_time_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let mut diff = 0u8;
+    for (x, y) in a.iter().zip(b.iter()) {
+        diff |= x ^ y;
+    }
+    diff == 0
 }
 
 fn validate_pin(pin: &str) -> Result<(), PasswowldUniffiError> {
@@ -398,6 +425,52 @@ impl ClientInner {
         self.vault_keys
             .insert(vault_id, (key_version, vault_key.clone()));
         Ok(vault_key)
+    }
+
+    fn unwrap_shared_vault_key(
+        &mut self,
+        vault_id: Uuid,
+        wrapped_vault_key_b64: &str,
+        key_version: u32,
+        sender_ed25519_pub_b64: &str,
+    ) -> Result<VaultKey, PasswowldUniffiError> {
+        let _ = self.account_key()?;
+        let identity = self
+            .identity
+            .as_ref()
+            .ok_or_else(|| PasswowldUniffiError::Locked {
+                detail: "identity keypair missing".to_owned(),
+            })?;
+        let sender_pub = parse_bytes32(sender_ed25519_pub_b64, "granted_by_ed25519_pub_b64")?;
+        let wrapped = B64.decode(wrapped_vault_key_b64).map_err(invalid_request)?;
+        let vault_key =
+            core_open_shared_vault_key(identity, &sender_pub, &wrapped, vault_id, key_version)
+                .map_err(|_| crypto_err("could not open shared vault key"))?;
+        self.vault_keys
+            .insert(vault_id, (key_version, vault_key.clone()));
+        Ok(vault_key)
+    }
+
+    fn unwrap_item_key_from_cache(
+        &self,
+        vault_id: Uuid,
+        item_id: Uuid,
+        wrapped_item_key_b64: &str,
+        key_version: u32,
+    ) -> Result<ItemKey, PasswowldUniffiError> {
+        let vault_key = self.cached_vault_key(vault_id)?;
+        let wrapped = B64.decode(wrapped_item_key_b64).map_err(invalid_request)?;
+        let raw_item_key = unwrap_key(
+            vault_key.as_symmetric(),
+            &wrapped,
+            &WrapAad {
+                purpose: "item_key",
+                entity_id: item_id,
+                key_version,
+            },
+        )
+        .map_err(|_| crypto_err("could not unwrap item key"))?;
+        ItemKey::try_from_slice(raw_item_key.as_bytes()).map_err(crypto_err)
     }
 
     fn cached_vault_key(&self, vault_id: Uuid) -> Result<VaultKey, PasswowldUniffiError> {
@@ -1063,15 +1136,40 @@ impl PasswowldNativeClient {
     }
 
     /// Decrypts an `EncryptedVaultEnvelope` JSON and caches its `VaultKey`.
+    /// Supports both `account_key` and `x25519_share` (with `granted_by_ed25519_pub_b64`).
     pub fn decrypt_vault(&self, envelope_json: String) -> Result<String, PasswowldUniffiError> {
         let envelope: EncryptedVaultEnvelope =
             serde_json::from_str(&envelope_json).map_err(invalid_request)?;
         let mut inner = self.lock_inner()?;
-        let vault_key = inner.unwrap_vault_key(
-            envelope.id,
-            &envelope.wrapped_vault_key_b64,
-            envelope.key_version,
-        )?;
+        let vault_key = match envelope.wrap_kind.as_str() {
+            "account_key" => inner.unwrap_vault_key(
+                envelope.id,
+                &envelope.wrapped_vault_key_b64,
+                envelope.key_version,
+            )?,
+            "x25519_share" => {
+                let sender_ed25519_pub_b64 = envelope
+                    .granted_by_ed25519_pub_b64
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
+                        invalid_request(
+                            "granted_by_ed25519_pub_b64 is required for x25519_share vault",
+                        )
+                    })?;
+                inner.unwrap_shared_vault_key(
+                    envelope.id,
+                    &envelope.wrapped_vault_key_b64,
+                    envelope.key_version,
+                    sender_ed25519_pub_b64,
+                )?
+            }
+            other => {
+                return Err(invalid_request(format!(
+                    "unsupported vault wrap_kind '{other}'"
+                )));
+            }
+        };
         let ciphertext = B64
             .decode(&envelope.ciphertext_b64)
             .map_err(invalid_request)?;
@@ -1086,6 +1184,114 @@ impl PasswowldNativeClient {
         )
         .map_err(|_| crypto_err("could not decrypt vault metadata"))?;
         serde_json::to_string(&metadata).map_err(internal_err)
+    }
+
+    /// Seals a cached `VaultKey` for a recipient's X25519 public key using the
+    /// unlocked account's Ed25519 identity signature. Returns base64 envelope.
+    pub fn seal_vault_key_for_recipient(
+        &self,
+        vault_id: String,
+        recipient_x25519_pub_b64: String,
+        key_version: u32,
+    ) -> Result<String, PasswowldUniffiError> {
+        let vault_uuid = Uuid::parse_str(&vault_id).map_err(invalid_request)?;
+        let recipient_pub = parse_bytes32(&recipient_x25519_pub_b64, "recipient_x25519_pub_b64")?;
+        if key_version == 0 {
+            return Err(invalid_request("key_version must be >= 1"));
+        }
+        let inner = self.lock_inner()?;
+        let _ = inner.account_key()?;
+        let identity = inner
+            .identity
+            .as_ref()
+            .ok_or_else(|| PasswowldUniffiError::Locked {
+                detail: "identity keypair missing".to_owned(),
+            })?;
+        let vault_key = inner.cached_vault_key(vault_uuid)?;
+        let envelope = core_seal_vault_key_for_recipient(
+            identity,
+            &recipient_pub,
+            &vault_key,
+            vault_uuid,
+            key_version,
+        )
+        .map_err(crypto_err)?;
+        Ok(B64.encode(envelope))
+    }
+
+    /// Encrypts an item file attachment with `ItemKey` and canonical `AttachmentAad`.
+    /// Returns JSON `{ ciphertext_b64, sha256_b64, size_bytes }`.
+    pub fn encrypt_attachment(
+        &self,
+        vault_id: String,
+        item_id: String,
+        wrapped_item_key_b64: String,
+        attachment_id: String,
+        key_version: u32,
+        plaintext: Vec<u8>,
+    ) -> Result<String, PasswowldUniffiError> {
+        let vault_uuid = Uuid::parse_str(&vault_id).map_err(invalid_request)?;
+        let item_uuid = Uuid::parse_str(&item_id).map_err(invalid_request)?;
+        let attachment_uuid = Uuid::parse_str(&attachment_id).map_err(invalid_request)?;
+        if key_version == 0 {
+            return Err(invalid_request("key_version must be >= 1"));
+        }
+        let inner = self.lock_inner()?;
+        let item_key =
+            inner.unwrap_item_key_from_cache(vault_uuid, item_uuid, &wrapped_item_key_b64, 1)?;
+        let aad = AttachmentAad {
+            vault_id: vault_uuid,
+            item_id: item_uuid,
+            attachment_id: attachment_uuid,
+            key_version,
+        };
+        let ciphertext =
+            core_encrypt_attachment(&item_key, &aad, &plaintext).map_err(crypto_err)?;
+        let digest = sha256_digest(&ciphertext);
+        let json = serde_json::json!({
+            "ciphertext_b64": B64.encode(&ciphertext),
+            "sha256_b64": B64.encode(digest),
+            "size_bytes": plaintext.len() as u64,
+        });
+        Ok(json.to_string())
+    }
+
+    /// Verifies the ciphertext SHA-256 digest and decrypts an item file attachment.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decrypt_attachment(
+        &self,
+        vault_id: String,
+        item_id: String,
+        wrapped_item_key_b64: String,
+        attachment_id: String,
+        key_version: u32,
+        ciphertext_b64: String,
+        expected_sha256_b64: String,
+    ) -> Result<Vec<u8>, PasswowldUniffiError> {
+        let vault_uuid = Uuid::parse_str(&vault_id).map_err(invalid_request)?;
+        let item_uuid = Uuid::parse_str(&item_id).map_err(invalid_request)?;
+        let attachment_uuid = Uuid::parse_str(&attachment_id).map_err(invalid_request)?;
+        if key_version == 0 {
+            return Err(invalid_request("key_version must be >= 1"));
+        }
+        let ciphertext = B64.decode(ciphertext_b64.trim()).map_err(invalid_request)?;
+        let expected_sha256 = parse_bytes32(&expected_sha256_b64, "expected_sha256_b64")?;
+        let actual_sha256 = sha256_digest(&ciphertext);
+        if !constant_time_eq_32(&actual_sha256, &expected_sha256) {
+            return Err(crypto_err("attachment SHA-256 digest mismatch"));
+        }
+        let inner = self.lock_inner()?;
+        let item_key =
+            inner.unwrap_item_key_from_cache(vault_uuid, item_uuid, &wrapped_item_key_b64, 1)?;
+        let aad = AttachmentAad {
+            vault_id: vault_uuid,
+            item_id: item_uuid,
+            attachment_id: attachment_uuid,
+            key_version,
+        };
+        let plaintext = core_decrypt_attachment(&item_key, &aad, &ciphertext)
+            .map_err(|_| crypto_err("could not decrypt attachment"))?;
+        Ok(plaintext.to_vec())
     }
 
     /// Encrypts a new `Item` (any of the 6 item kinds) and returns `ItemUpsertRequest` JSON.
@@ -1361,6 +1567,7 @@ fn parse_import_format(format: &str) -> Result<ImportFormat, PasswowldUniffiErro
         "onepassword_1pux" => Ok(ImportFormat::OnePassword1pux),
         "bitwarden_json" => Ok(ImportFormat::BitwardenJson),
         "proton_pass" | "proton_pass_json" => Ok(ImportFormat::ProtonPassJson),
+        "keepass_kdbx" | "kdbx" => Ok(ImportFormat::KeePassKdbx),
         other => Err(PasswowldUniffiError::UnsupportedFormat {
             detail: format!("unsupported import format '{other}'"),
         }),
@@ -1368,7 +1575,8 @@ fn parse_import_format(format: &str) -> Result<ImportFormat, PasswowldUniffiErro
 }
 
 /// Imports vault data from `passwowld_encrypted`, `passwowld_json`, `browser_csv`,
-/// `onepassword_1pux`, `bitwarden_json`, or `proton_pass` / `proton_pass_json`.
+/// `onepassword_1pux`, `bitwarden_json`, `proton_pass` / `proton_pass_json`,
+/// or `keepass_kdbx` / `kdbx`.
 /// Returns JSON `ImportResult`.
 #[uniffi::export]
 pub fn import_vault_data(
@@ -1386,7 +1594,7 @@ pub fn import_vault_data(
 }
 
 /// Exports vault data to `passwowld_encrypted` (`.pwld`), `passwowld_json` (`.json`),
-/// or `browser_csv` (`.csv`).
+/// `browser_csv` (`.csv`), or `keepass_kdbx` / `kdbx` (`.kdbx`).
 #[uniffi::export]
 pub fn export_vault_data(
     format: String,
@@ -1420,10 +1628,106 @@ pub fn export_vault_data(
                 detail: e.to_string(),
             })
         }
+        "keepass_kdbx" | "kdbx" => {
+            let pw = password
+                .as_deref()
+                .filter(|p| !p.is_empty())
+                .ok_or_else(|| invalid_request("password is required for keepass_kdbx export"))?;
+            export_kdbx(&vaults, &items, pw).map_err(|e| PasswowldUniffiError::ImportExportError {
+                detail: e.to_string(),
+            })
+        }
         other => Err(PasswowldUniffiError::UnsupportedFormat {
             detail: format!("unsupported export format '{other}'"),
         }),
     }
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 top-level Passkey (WebAuthn/FIDO2) & Watchtower exports
+// ---------------------------------------------------------------------------
+
+/// Creates a WebAuthn passkey credential (`ES256` or `EdDSA`).
+/// Accepts JSON `PasskeyCreateRequest` and returns JSON `PasskeyCreateResult`.
+#[uniffi::export]
+pub fn create_passkey(request_json: String) -> Result<String, PasswowldUniffiError> {
+    let req: PasskeyCreateRequest = serde_json::from_str(&request_json).map_err(invalid_request)?;
+    let result = vault_create_passkey(&req).map_err(crypto_err)?;
+    serde_json::to_string(&result).map_err(internal_err)
+}
+
+/// Signs a WebAuthn assertion with a stored `PasskeyCredential`.
+/// Accepts JSON `PasskeyCredential` and `PasskeyAssertionRequest`, returning JSON `PasskeyAssertionResult`.
+#[uniffi::export]
+pub fn sign_passkey_assertion(
+    passkey_json: String,
+    request_json: String,
+) -> Result<String, PasswowldUniffiError> {
+    let mut passkey: PasskeyCredential =
+        serde_json::from_str(&passkey_json).map_err(invalid_request)?;
+    let req: PasskeyAssertionRequest =
+        serde_json::from_str(&request_json).map_err(invalid_request)?;
+    let result = vault_sign_assertion(&mut passkey, &req).map_err(crypto_err)?;
+    serde_json::to_string(&result).map_err(internal_err)
+}
+
+/// Verifies a WebAuthn assertion against a base64url-encoded COSE public key or
+/// registration `attestationObject`.
+#[uniffi::export]
+pub fn verify_passkey_assertion(
+    public_key_or_attestation_b64url: String,
+    rp_id: String,
+    challenge_b64url: String,
+    origin: String,
+    assertion_json: String,
+) -> Result<(), PasswowldUniffiError> {
+    let trimmed = public_key_or_attestation_b64url
+        .trim()
+        .trim_end_matches('=');
+    let pk_bytes = B64URL.decode(trimmed.as_bytes()).map_err(invalid_request)?;
+    let assertion: PasskeyAssertionResult =
+        serde_json::from_str(&assertion_json).map_err(invalid_request)?;
+    vault_verify_assertion(&pk_bytes, &rp_id, &challenge_b64url, &origin, &assertion)
+        .map_err(crypto_err)
+}
+
+/// Computes the uppercase hex SHA-1 digest of `password` split into
+/// `{ "prefix": "5-char", "suffix": "35-char" }` for HIBP k-Anonymity range queries.
+#[uniffi::export]
+#[must_use]
+pub fn hibp_sha1_prefix_suffix(password: String) -> String {
+    let (prefix, suffix) = vault_hibp_sha1_prefix_suffix(&password);
+    serde_json::json!({
+        "prefix": prefix,
+        "suffix": suffix,
+    })
+    .to_string()
+}
+
+/// Parses a Have I Been Pwned `/range/{prefix}` response body and returns the breach count.
+#[uniffi::export]
+#[must_use]
+pub fn parse_hibp_range_response(suffix: String, response_body: String) -> u64 {
+    vault_parse_hibp_range_response(&suffix, &response_body)
+}
+
+/// Analyzes vault items against Watchtower security health criteria and HIBP breach counts.
+/// Returns JSON `WatchtowerReport`. Never contains plaintext passwords.
+#[uniffi::export]
+pub fn analyze_vault_health(
+    items_json: String,
+    now_rfc3339: String,
+    breached_counts_json: String,
+) -> Result<String, PasswowldUniffiError> {
+    let items: Vec<Item> = serde_json::from_str(&items_json).map_err(invalid_request)?;
+    let now = OffsetDateTime::parse(&now_rfc3339, &Rfc3339).map_err(invalid_request)?;
+    let breached_counts: HashMap<Uuid, u64> = if breached_counts_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(&breached_counts_json).map_err(invalid_request)?
+    };
+    let report = vault_analyze_vault_health(&items, now, &breached_counts);
+    serde_json::to_string(&report).map_err(internal_err)
 }
 
 #[cfg(test)]
@@ -1969,6 +2273,356 @@ mod tests {
                 .as_str()
                 .unwrap()
                 .contains("email alias")
+        );
+    }
+
+    #[test]
+    fn phase3_passkey_es256_and_eddsa_roundtrip_and_rejections() {
+        for alg in ["ES256", "EdDSA"] {
+            let create_req = serde_json::json!({
+                "rp_id": "example.com",
+                "rp_name": "Example",
+                "user_handle_b64url": B64URL.encode(b"user-handle-42"),
+                "user_name": "alice@example.com",
+                "challenge_b64url": B64URL.encode(b"create-challenge-0123456789"),
+                "origin": "https://login.example.com",
+                "algorithm": alg,
+                "user_verified": true,
+            });
+            let created: serde_json::Value =
+                serde_json::from_str(&create_passkey(create_req.to_string()).unwrap()).unwrap();
+            let passkey_json = created["passkey"].to_string();
+            let attestation_b64url = created["attestation_object_b64url"].as_str().unwrap();
+
+            let assertion_challenge = B64URL.encode(b"assert-challenge-9876543210");
+            let assert_req = serde_json::json!({
+                "rp_id": "example.com",
+                "challenge_b64url": assertion_challenge,
+                "origin": "https://login.example.com",
+                "user_verified": true,
+            });
+            let assertion_json =
+                sign_passkey_assertion(passkey_json.clone(), assert_req.to_string()).unwrap();
+            let assertion: serde_json::Value = serde_json::from_str(&assertion_json).unwrap();
+            assert_eq!(assertion["new_sign_count"], 1);
+
+            verify_passkey_assertion(
+                attestation_b64url.to_owned(),
+                "example.com".to_owned(),
+                assertion_challenge.clone(),
+                "https://login.example.com".to_owned(),
+                assertion_json.clone(),
+            )
+            .unwrap();
+
+            // Wrong origin rejected
+            assert!(
+                verify_passkey_assertion(
+                    attestation_b64url.to_owned(),
+                    "example.com".to_owned(),
+                    assertion_challenge.clone(),
+                    "https://evil.example.net".to_owned(),
+                    assertion_json.clone(),
+                )
+                .is_err()
+            );
+
+            // Wrong challenge rejected
+            assert!(
+                verify_passkey_assertion(
+                    attestation_b64url.to_owned(),
+                    "example.com".to_owned(),
+                    B64URL.encode(b"wrong-challenge"),
+                    "https://login.example.com".to_owned(),
+                    assertion_json,
+                )
+                .is_err()
+            );
+
+            // RP ID mismatch rejected at signing time
+            let bad_req = serde_json::json!({
+                "rp_id": "phishing.example.net",
+                "challenge_b64url": assertion_challenge,
+                "origin": "https://phishing.example.net",
+                "user_verified": true,
+            });
+            assert!(sign_passkey_assertion(passkey_json, bad_req.to_string()).is_err());
+        }
+    }
+
+    #[test]
+    fn phase3_watchtower_hibp_and_kdbx_roundtrip() {
+        let split: serde_json::Value =
+            serde_json::from_str(&hibp_sha1_prefix_suffix("password".to_owned())).unwrap();
+        assert_eq!(split["prefix"], "5BAA6");
+        let suffix = split["suffix"].as_str().unwrap().to_owned();
+        assert_eq!(suffix, "1E4C9B93F3F0682250B6CF8331B7EE68FD8");
+
+        let range_body = "00000000000000000000000000000000000:1\r\n1e4c9b93f3f0682250b6cf8331b7ee68fd8:3861493\r\n";
+        assert_eq!(
+            parse_hibp_range_response(suffix, range_body.to_owned()),
+            3_861_493
+        );
+        assert_eq!(
+            parse_hibp_range_response(
+                "FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF".to_owned(),
+                range_body.to_owned()
+            ),
+            0
+        );
+
+        let now = "2026-12-20T00:00:00Z";
+        let vault_id = Uuid::now_v7();
+        let breached_id = Uuid::now_v7();
+        let weak_id = Uuid::now_v7();
+        let items_json = serde_json::json!([
+            {
+                "schema_version": 1,
+                "id": breached_id,
+                "vault_id": vault_id,
+                "title": "Breached",
+                "favorite": false,
+                "tags": [],
+                "notes": null,
+                "custom_fields": [],
+                "kind": {
+                    "type": "login",
+                    "username": "alice",
+                    "email": null,
+                    "password": "ReusedPassword!2026",
+                    "urls": [{ "uri": "https://a.example.com", "match_mode": "base_domain" }],
+                    "totp": null,
+                    "passkeys": []
+                },
+                "password_history": [],
+                "attachments": [],
+                "created_at": now,
+                "updated_at": now
+            },
+            {
+                "schema_version": 1,
+                "id": weak_id,
+                "vault_id": vault_id,
+                "title": "WeakAndReused",
+                "favorite": false,
+                "tags": [],
+                "notes": null,
+                "custom_fields": [],
+                "kind": {
+                    "type": "login",
+                    "username": "alice",
+                    "email": null,
+                    "password": "ReusedPassword!2026",
+                    "urls": [{ "uri": "https://b.example.com", "match_mode": "base_domain" }],
+                    "totp": null,
+                    "passkeys": []
+                },
+                "password_history": [],
+                "attachments": [],
+                "created_at": now,
+                "updated_at": now
+            }
+        ])
+        .to_string();
+
+        let breached_counts = serde_json::json!({ breached_id.to_string(): 1234 }).to_string();
+        let report_json =
+            analyze_vault_health(items_json.clone(), now.to_owned(), breached_counts).unwrap();
+        assert!(!report_json.contains("ReusedPassword!2026"));
+        let report: serde_json::Value = serde_json::from_str(&report_json).unwrap();
+        assert_eq!(report["summary"]["breached_count"], 1);
+        assert_eq!(report["summary"]["reused_count"], 2);
+        assert_eq!(report["summary"]["missing_2fa_count"], 2);
+
+        // KDBX export + import roundtrip (both format aliases)
+        let vaults_json = serde_json::json!([
+            {
+                "schema_version": 1,
+                "id": vault_id,
+                "name": "SharedTeam",
+                "icon": null,
+                "color": null,
+                "created_at": now,
+                "updated_at": now
+            }
+        ])
+        .to_string();
+        assert!(
+            export_vault_data(
+                "keepass_kdbx".to_owned(),
+                vaults_json.clone(),
+                items_json.clone(),
+                None
+            )
+            .is_err()
+        );
+        let kdbx_bytes = export_vault_data(
+            "kdbx".to_owned(),
+            vaults_json,
+            items_json,
+            Some("kdbx-master-pass".to_owned()),
+        )
+        .unwrap();
+        let imported: serde_json::Value = serde_json::from_str(
+            &import_vault_data(
+                "keepass_kdbx".to_owned(),
+                kdbx_bytes,
+                Some("kdbx-master-pass".to_owned()),
+            )
+            .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(imported["items"].as_array().unwrap().len(), 2);
+    }
+
+    #[test]
+    fn phase3_x25519_vault_sharing_and_attachment_roundtrip() {
+        let (_setup_a, alice, _email_a, _sk_a, _id_a, _salt_a, _pw_a, finish_a) =
+            setup_registered_client();
+        let (_setup_b, bob, _email_b, _sk_b, _id_b, _salt_b, _pw_b, finish_b) =
+            setup_registered_client();
+        let (_setup_c, _carol, _email_c, _sk_c, _id_c, _salt_c, _pw_c, finish_c) =
+            setup_registered_client();
+
+        let alice_ed25519_pub = finish_a["identity_ed25519_pub_b64"].as_str().unwrap();
+        let bob_x25519_pub = finish_b["identity_x25519_pub_b64"].as_str().unwrap();
+        let carol_ed25519_pub = finish_c["identity_ed25519_pub_b64"].as_str().unwrap();
+
+        let vault_req: serde_json::Value =
+            serde_json::from_str(&alice.create_vault("Team Secrets".to_owned()).unwrap()).unwrap();
+        let vault_id = vault_req["id"].as_str().unwrap().to_owned();
+        let alice_wvk = vault_req["wrapped_vault_key_b64"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let now_str = OffsetDateTime::now_utc().format(&Rfc3339).unwrap();
+
+        // Alice seals vault key for Bob
+        let sealed_for_bob = alice
+            .seal_vault_key_for_recipient(vault_id.clone(), bob_x25519_pub.to_owned(), 1)
+            .unwrap();
+
+        // Bob opens shared vault via decrypt_vault(wrap_kind="x25519_share")
+        let shared_env = serde_json::json!({
+            "id": vault_id,
+            "key_version": 1,
+            "wrapped_vault_key_b64": sealed_for_bob,
+            "ciphertext_b64": vault_req["ciphertext_b64"],
+            "revision": 1,
+            "sync_seq": 5,
+            "updated_at": now_str,
+            "deleted_at": null,
+            "wrap_kind": "x25519_share",
+            "granted_by_ed25519_pub_b64": alice_ed25519_pub,
+        });
+        let bob_meta: serde_json::Value =
+            serde_json::from_str(&bob.decrypt_vault(shared_env.to_string()).unwrap()).unwrap();
+        assert_eq!(bob_meta["name"], "Team Secrets");
+
+        // Wrong sender Ed25519 pubkey is rejected
+        let spoofed_env = serde_json::json!({
+            "id": vault_id,
+            "key_version": 1,
+            "wrapped_vault_key_b64": sealed_for_bob,
+            "ciphertext_b64": vault_req["ciphertext_b64"],
+            "revision": 1,
+            "sync_seq": 5,
+            "updated_at": now_str,
+            "deleted_at": null,
+            "wrap_kind": "x25519_share",
+            "granted_by_ed25519_pub_b64": carol_ed25519_pub,
+        });
+        assert!(bob.decrypt_vault(spoofed_env.to_string()).is_err());
+
+        // Missing sender pubkey is rejected
+        let missing_sender_env = serde_json::json!({
+            "id": vault_id,
+            "key_version": 1,
+            "wrapped_vault_key_b64": sealed_for_bob,
+            "ciphertext_b64": vault_req["ciphertext_b64"],
+            "revision": 1,
+            "sync_seq": 5,
+            "updated_at": now_str,
+            "deleted_at": null,
+            "wrap_kind": "x25519_share",
+            "granted_by_ed25519_pub_b64": null,
+        });
+        assert!(bob.decrypt_vault(missing_sender_env.to_string()).is_err());
+
+        // Create item in Alice's vault and roundtrip encrypted attachment across Alice -> Bob
+        let item_input = serde_json::json!({
+            "schema_version": 1,
+            "id": Uuid::nil(),
+            "vault_id": vault_id,
+            "title": "Recovery PDF",
+            "favorite": false,
+            "tags": [],
+            "notes": null,
+            "custom_fields": [],
+            "kind": { "type": "secure_note", "body_markdown": "doc" },
+            "password_history": [],
+            "attachments": [],
+            "created_at": now_str,
+            "updated_at": now_str
+        });
+        let item_req: serde_json::Value = serde_json::from_str(
+            &alice
+                .create_item(item_input.to_string(), alice_wvk)
+                .unwrap(),
+        )
+        .unwrap();
+        let item_id = item_req["id"].as_str().unwrap().to_owned();
+        let wrapped_item_key_b64 = item_req["wrapped_item_key_b64"]
+            .as_str()
+            .unwrap()
+            .to_owned();
+        let attachment_id = Uuid::now_v7().to_string();
+        let plaintext = b"top-secret-attachment-payload-v1".to_vec();
+
+        let enc: serde_json::Value = serde_json::from_str(
+            &alice
+                .encrypt_attachment(
+                    vault_id.clone(),
+                    item_id.clone(),
+                    wrapped_item_key_b64.clone(),
+                    attachment_id.clone(),
+                    1,
+                    plaintext.clone(),
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(enc["size_bytes"], plaintext.len() as u64);
+        let ct_b64 = enc["ciphertext_b64"].as_str().unwrap().to_owned();
+        let sha256_b64 = enc["sha256_b64"].as_str().unwrap().to_owned();
+
+        // Bob already cached the shared vault key via decrypt_vault, so Bob can decrypt the attachment
+        let decrypted = bob
+            .decrypt_attachment(
+                vault_id.clone(),
+                item_id.clone(),
+                wrapped_item_key_b64.clone(),
+                attachment_id.clone(),
+                1,
+                ct_b64.clone(),
+                sha256_b64.clone(),
+            )
+            .unwrap();
+        assert_eq!(decrypted, plaintext);
+
+        // Wrong SHA-256 digest rejected
+        let wrong_digest = B64.encode([0xFFu8; 32]);
+        assert!(
+            bob.decrypt_attachment(
+                vault_id,
+                item_id,
+                wrapped_item_key_b64,
+                attachment_id,
+                1,
+                ct_b64,
+                wrong_digest,
+            )
+            .is_err()
         );
     }
 }
