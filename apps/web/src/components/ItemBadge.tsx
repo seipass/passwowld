@@ -71,13 +71,17 @@ function hashIndex(seed: string, length: number): number {
 }
 
 function getInitials(title: string): string {
-  const cleaned = title.trim();
-  if (!cleaned) return "";
-  const words = cleaned.split(/\s+/).filter(Boolean);
+  const words = title
+    .trim()
+    .split(/[\s()[\]{}\-_/.:,]+/)
+    .filter((w) => w.length > 0);
   if (words.length >= 2) {
     return `${words[0][0] ?? ""}${words[1][0] ?? ""}`.toUpperCase();
   }
-  return cleaned.slice(0, 2).toUpperCase();
+  if (words.length === 1) {
+    return words[0].slice(0, 2).toUpperCase();
+  }
+  return title.trim().slice(0, 2).toUpperCase();
 }
 
 export function IconBase({
