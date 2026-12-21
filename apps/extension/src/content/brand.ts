@@ -12,7 +12,7 @@ export const OWL_BODY_PATH =
 export const OWL_BEAK_PATH = "M44 48.2 L48.8 53.6 L44 61.5 L39.2 53.6 Z";
 
 export const DESIGN_FONT_SANS =
-  '"Inter", "Hiragino Sans", "Noto Sans JP", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif';
+  '"Inter", -apple-system, BlinkMacSystemFont, "Segoe UI", "Hiragino Sans", "Noto Sans JP", sans-serif';
 
 export const DESIGN_FONT_MONO =
   '"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace';
@@ -69,26 +69,18 @@ export function createOwlSvgElement(options: OwlSvgOptions = {}): SVGSVGElement 
   return svg;
 }
 
-const BADGE_PALETTES: ReadonlyArray<{ bg: string; fg: string; border: string }> = [
-  { bg: "#EEF2FF", fg: "#2345E6", border: "#C7DCFF" },
-  { bg: "#EAF6FD", fg: "#0369A1", border: "#BAE6FD" },
-  { bg: "#ECFDF5", fg: "#15803D", border: "#BBF7D0" },
-  { bg: "#F5F3FF", fg: "#6D28D9", border: "#DDD6FE" },
-  { bg: "#FFFBEB", fg: "#B45309", border: "#FDE68A" },
-  { bg: "#FDF2F8", fg: "#BE185D", border: "#FBCFE8" },
-];
+const NEUTRAL_BADGE = {
+  bg: "#F3F5F8",
+  fg: "#4B5565",
+  border: "transparent",
+};
 
-export function getBadgeColors(seed: string): {
+export function getBadgeColors(_seed: string): {
   bg: string;
   fg: string;
   border: string;
 } {
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  const idx = Math.abs(hash) % BADGE_PALETTES.length;
-  return BADGE_PALETTES[idx]!;
+  return NEUTRAL_BADGE;
 }
 
 export function getBadgeInitial(title: string): string {

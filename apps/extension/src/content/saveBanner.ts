@@ -16,42 +16,41 @@ const BANNER_CSS = `
     right: 16px;
     z-index: 2147483647;
     font-family: ${DESIGN_FONT_SANS};
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
   }
   .card {
     box-sizing: border-box;
-    width: 332px;
+    width: 320px;
     background: #FFFFFF;
-    color: #1A1B24;
-    border: 1px solid #C7DCFF;
-    border-radius: 16px;
+    color: #111827;
+    border: 1px solid #E5EAF2;
+    border-radius: 12px;
     padding: 16px;
-    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.12), 0 4px 12px rgba(35, 69, 230, 0.08);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04);
   }
   .badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 500;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #2345E6;
-    background: #F2FAFE;
-    border: 1px solid #C7DCFF;
-    padding: 3px 9px;
-    border-radius: 9999px;
-    margin-bottom: 10px;
+    color: #717B8C;
+    margin-bottom: 8px;
   }
   .title {
     font-size: 14px;
-    font-weight: 700;
-    color: #1A1B24;
-    letter-spacing: -0.01em;
+    font-weight: 600;
+    color: #111827;
+    letter-spacing: -0.015em;
     margin: 0 0 4px;
   }
   .desc {
-    font-size: 12px;
-    color: #5B6478;
+    font-size: 12.5px;
+    font-weight: 400;
+    color: #6B7280;
     margin: 0 0 14px;
     word-break: break-all;
     line-height: 1.45;
@@ -64,31 +63,30 @@ const BANNER_CSS = `
   button {
     all: initial;
     font-family: inherit;
-    font-size: 12px;
-    font-weight: 600;
-    padding: 7px 14px;
-    border-radius: 9999px;
+    font-size: 12.5px;
+    font-weight: 500;
+    padding: 7px 13px;
+    border-radius: 8px;
     cursor: pointer;
-    transition: background 120ms ease, transform 100ms ease, box-shadow 120ms ease;
+    transition: background-color 150ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
   }
   button:active {
-    transform: scale(0.98);
+    transform: scale(0.97);
   }
   button:disabled {
-    opacity: 0.6;
+    opacity: 0.55;
     cursor: not-allowed;
   }
   .cancel {
-    color: #1A1B24;
-    background: #E5ECF4;
+    color: #374151;
+    background: #F3F5F8;
   }
   .cancel:hover:not(:disabled) {
-    background: #D8E2EE;
+    background: #E5E9F0;
   }
   .save {
     color: #FFFFFF;
     background: #2345E6;
-    box-shadow: 0 4px 12px rgba(35, 69, 230, 0.22);
   }
   .save:hover:not(:disabled) {
     background: #1C38C4;
