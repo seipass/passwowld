@@ -9,7 +9,6 @@ import type {
   UrlMatchMode,
 } from "../types";
 import {
-  cardClass,
   dangerButtonClass,
   defaultKindData,
   inputClass,
@@ -166,13 +165,13 @@ export function ItemEditor(props: {
   return (
     <section
       aria-label={props.mode === "new" ? "New item" : "Edit item"}
-      className={`${cardClass} p-5 sm:p-6`}
+      className="bg-canvas"
     >
-      <div className="mb-4 flex items-center justify-between gap-2 border-b border-hairline pb-3">
-        <h2 className="text-lg font-bold tracking-tight text-ink">
+      <div className="mb-5 flex items-center justify-between gap-2 border-b border-hairline pb-4">
+        <h2 className="text-[20px] font-semibold tracking-tight text-ink">
           {props.mode === "new" ? "New item" : `Edit: ${props.initialItem.title}`}
         </h2>
-        <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-ice px-3 py-1 text-xs font-medium text-ink">
+        <label className="flex cursor-pointer items-center gap-1.5 text-xs font-medium text-muted hover:text-ink">
           <input
             type="checkbox"
             checked={item.favorite}

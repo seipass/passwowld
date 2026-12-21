@@ -11,39 +11,49 @@ import type {
 
 export const CLIPBOARD_CLEAR_MS = 30_000;
 
-export const cardClass =
-  "rounded-2xl border border-hairline bg-canvas shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]";
+export const cardClass = "rounded-xl border border-hairline bg-canvas";
 
 export const inputClass =
-  "w-full rounded-xl border border-hairline bg-canvas px-3.5 py-2 text-sm text-body " +
-  "placeholder:text-subtle transition-colors " +
+  "w-full rounded-lg border border-hairline bg-canvas px-3 py-2 text-sm text-body " +
+  "placeholder:text-subtle transition-colors duration-150 " +
   "focus:border-owl focus:outline-none focus:ring-2 focus:ring-owl/20 " +
-  "disabled:bg-ice disabled:text-subtle";
+  "disabled:bg-page disabled:text-subtle";
 
 export const selectClass =
-  "rounded-xl border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink " +
-  "transition-colors hover:border-blue-border " +
+  "rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink " +
+  "transition-colors duration-150 hover:border-subtle/50 " +
   "focus:border-owl focus:outline-none focus:ring-2 focus:ring-owl/20 " +
-  "disabled:bg-ice disabled:text-subtle";
+  "disabled:bg-page disabled:text-subtle";
 
 export const primaryButtonClass =
-  "inline-flex items-center justify-center rounded-full bg-brand px-4 py-2 text-sm font-semibold text-white " +
-  "shadow-[0_4px_14px_rgba(35,69,230,0.24)] transition-all " +
+  "btn-tactile inline-flex items-center justify-center rounded-lg bg-brand px-3.5 py-2 text-sm font-medium text-white " +
   "hover:bg-brand-hover active:bg-brand-active " +
   "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-owl/40 focus-visible:ring-offset-2 " +
-  "disabled:cursor-not-allowed disabled:bg-subtle disabled:shadow-none";
+  "disabled:cursor-not-allowed disabled:bg-subtle/60";
 
 export const secondaryButtonClass =
-  "inline-flex items-center justify-center rounded-full border border-hairline bg-canvas px-3.5 py-1.5 text-sm font-medium " +
-  "text-ink transition-colors hover:border-blue-border hover:bg-sky " +
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-owl/30 " +
+  "btn-tactile inline-flex items-center justify-center rounded-lg border border-hairline bg-canvas px-3 py-1.5 text-sm font-medium " +
+  "text-ink hover:bg-badge " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-owl/25 " +
   "disabled:cursor-not-allowed disabled:border-hairline disabled:text-subtle disabled:hover:bg-canvas";
 
+export const ghostButtonClass =
+  "btn-tactile inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-medium " +
+  "text-muted hover:bg-badge hover:text-ink " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-owl/25 " +
+  "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
+
 export const dangerButtonClass =
-  "inline-flex items-center justify-center rounded-full border border-danger-border bg-canvas px-3.5 py-1.5 text-sm font-medium " +
-  "text-danger transition-colors hover:bg-danger-bg " +
-  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/30 " +
+  "btn-tactile inline-flex items-center justify-center rounded-lg border border-danger-border bg-canvas px-3 py-1.5 text-sm font-medium " +
+  "text-danger hover:bg-danger-bg " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/25 " +
   "disabled:cursor-not-allowed disabled:border-hairline disabled:text-subtle disabled:hover:bg-canvas";
+
+export const ghostDangerButtonClass =
+  "btn-tactile inline-flex items-center justify-center rounded-md px-2 py-1 text-xs font-medium " +
+  "text-muted hover:bg-danger-bg hover:text-danger " +
+  "focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-danger/25 " +
+  "disabled:cursor-not-allowed disabled:opacity-40 disabled:hover:bg-transparent";
 
 export function errorMessage(err: unknown): string {
   if (err instanceof ApiError) return err.message;

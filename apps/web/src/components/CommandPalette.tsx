@@ -2,10 +2,9 @@ import { useEffect, useMemo, useState } from "react";
 import type { ItemEntry } from "../types";
 import {
   copyToClipboard,
-  inputClass,
+  ghostButtonClass,
   itemKindLabel,
   itemSummary,
-  secondaryButtonClass,
 } from "../utils";
 import { generateTotp, searchItems } from "../wasm";
 import { PasswowldOwlIcon } from "./Brand";
@@ -102,36 +101,31 @@ export function CommandPalette(props: {
       onClick={props.onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-2xl border border-blue-border bg-canvas shadow-[0_18px_44px_rgba(26,27,36,0.12),0_4px_12px_rgba(35,69,230,0.08)]"
+        className="w-full max-w-xl overflow-hidden rounded-xl border border-hairline bg-canvas shadow-[0_12px_32px_rgba(15,23,42,0.1),0_2px_6px_rgba(15,23,42,0.04)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="border-b border-hairline bg-ice p-3.5">
-          <div className="mb-2 flex items-center justify-between text-xs font-medium text-muted">
-            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
-              <PasswowldOwlIcon size={16} />
-              Quick Command Palette
-            </span>
-            <span className="rounded-lg border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-subtle">
+        <div className="border-b border-hairline px-4 py-3">
+          <div className="flex items-center gap-2.5">
+            <PasswowldOwlIcon size={18} className="shrink-0" />
+            <input
+              type="text"
+              autoFocus
+              aria-label="Search vault items"
+              className="min-w-0 flex-1 bg-transparent text-sm text-body placeholder:text-subtle focus:outline-none"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Search items… (↑/↓ navigate, Enter open)"
+            />
+            <span className="shrink-0 font-mono text-[11px] text-subtle">
               ESC
             </span>
           </div>
-          <input
-            type="text"
-            autoFocus
-            aria-label="Search vault items"
-            className={inputClass}
-            value={query}
-            onChange={(e) => setQuery(e.target.value)}
-            placeholder="Type to search items… (↑/↓ navigate, Enter open, Esc close)"
-          />
           {feedback ? (
-            <p className="mt-2 rounded-lg border border-safe-border bg-safe-bg px-2.5 py-1 text-xs font-medium text-safe">
-              {feedback}
-            </p>
+            <p className="mt-2 text-xs font-medium text-safe">{feedback}</p>
           ) : null}
         </div>
 
-        <ul className="max-h-96 divide-y divide-hairline overflow-y-auto">
+        <ul className="max-h-96 divide-y divide-hairline-subtle overflow-y-auto">
           {results.length === 0 ? (
             <li className="px-4 py-8 text-center text-sm text-muted">
               No matching items.
@@ -144,8 +138,8 @@ export function CommandPalette(props: {
               return (
                 <li
                   key={entry.envelope.id}
-                  className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 transition-colors ${
-                    isActive ? "bg-brand-soft" : "hover:bg-sky/60"
+                  className={`flex flex-wrap items-center justify-between gap-2 px-4 py-2.5 ${
+                    isActive ? "bg-brand-row" : "hover:bg-page"
                   }`}
                   onMouseEnter={() => setActiveIndex(idx)}
                 >
@@ -159,22 +153,13 @@ export function CommandPalette(props: {
                   >
                     <div className="flex items-center gap-2">
                       <span
-                        className={`truncate text-sm font-semibold ${
+                        className={`truncate text-[13.5px] font-medium ${
                           isActive ? "text-brand" : "text-ink"
                         }`}
                       >
-                        {data.favorite ? (
-                          <span className="mr-1 text-warn">★</span>
-                        ) : null}
                         {data.title}
                       </span>
-                      <span
-                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
-                          isActive
-                            ? "bg-canvas text-brand"
-                            : "bg-ice text-muted"
-                        }`}
-                      >
+                      <span className="text-[11px] text-subtle">
                         {itemKindLabel(data.kind.type)}
                       </span>
                     </div>
@@ -184,11 +169,11 @@ export function CommandPalette(props: {
                   </button>
 
                   {login ? (
-                    <div className="flex shrink-0 gap-1">
+                    <div className="flex shrink-0 gap-0.5">
                       {login.username || login.email ? (
                         <button
                           type="button"
-                          className={`${secondaryButtonClass} px-2.5 py-1 text-xs`}
+                          className={ghostButtonClass}
                           onClick={() => {
                             void copyToClipboard(
                               login.username || login.email || "",
@@ -202,7 +187,7 @@ export function CommandPalette(props: {
                       {login.password ? (
                         <button
                           type="button"
-                          className={`${secondaryButtonClass} px-2.5 py-1 text-xs`}
+                          className={ghostButtonClass}
                           onClick={() => {
                             void copyToClipboard(login.password || "", true).then(
                               () => showFeedback("Password copied (clears in 30s)"),
@@ -215,7 +200,7 @@ export function CommandPalette(props: {
                       {login.totp ? (
                         <button
                           type="button"
-                          className={`${secondaryButtonClass} px-2.5 py-1 text-xs`}
+                          className={ghostButtonClass}
                           onClick={() => {
                             void generateTotp(
                               login.totp!,

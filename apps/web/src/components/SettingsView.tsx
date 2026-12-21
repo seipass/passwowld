@@ -274,8 +274,8 @@ export function SettingsView(props: {
     <div className="space-y-4">
       {/* --- Auto-lock & Quick PIN --- */}
       <section className={`${cardClass} p-5 sm:p-6`}>
-        <h2 className="text-lg font-bold tracking-tight text-ink">
-          Auto-lock & Quick PIN
+        <h2 className="text-[17px] font-semibold tracking-tight text-ink">
+          Auto-lock &amp; Quick PIN
         </h2>
         <div className="mt-3 max-w-xs">
           <Field id="auto-lock-select" label="Idle auto-lock timeout">
@@ -366,7 +366,7 @@ export function SettingsView(props: {
 
       {/* --- Account 2FA --- */}
       <section className={`${cardClass} p-5 sm:p-6`}>
-        <h2 className="text-lg font-bold tracking-tight text-ink">
+        <h2 className="text-[17px] font-semibold tracking-tight text-ink">
           Two-factor authentication (TOTP)
         </h2>
         <p className="mt-1 text-xs text-muted">
@@ -454,7 +454,7 @@ export function SettingsView(props: {
               />
             ) : null}
             <div className="flex flex-wrap items-center gap-2">
-              <code className="rounded-lg border border-blue-border bg-ice px-2.5 py-1 font-mono text-xs font-semibold text-ink">
+              <code className="rounded-md bg-page px-2.5 py-1 font-mono text-xs font-medium text-ink">
                 {setup2fa.secret_base32}
               </code>
               <CopyButton
@@ -522,7 +522,7 @@ export function SettingsView(props: {
 
       {/* --- Master Password change --- */}
       <section className={`${cardClass} p-5 sm:p-6`}>
-        <h2 className="text-lg font-bold tracking-tight text-ink">
+        <h2 className="text-[17px] font-semibold tracking-tight text-ink">
           Change master password
         </h2>
         <p className="mt-1 text-xs text-muted">
@@ -606,8 +606,8 @@ export function SettingsView(props: {
       <section className={`${cardClass} p-5 sm:p-6`}>
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
-            <h2 className="text-lg font-bold tracking-tight text-ink">
-              Active devices & sessions
+            <h2 className="text-[17px] font-semibold tracking-tight text-ink">
+              Active devices &amp; sessions
             </h2>
             <p className="text-xs text-muted">
               Revoke access from devices you no longer use.
@@ -653,10 +653,10 @@ export function SettingsView(props: {
               className="flex flex-wrap items-center justify-between gap-2 py-3"
             >
               <div>
-                <div className="flex items-center gap-2 text-sm font-semibold text-ink">
+                <div className="flex items-center gap-2 text-sm font-medium text-ink">
                   <span>{s.device_name || "Unknown device"}</span>
                   {s.is_current ? (
-                    <span className="rounded-full border border-safe-border bg-safe-bg px-2 py-0.5 text-[10px] font-semibold text-safe">
+                    <span className="text-[11px] font-medium text-safe">
                       This device
                     </span>
                   ) : null}

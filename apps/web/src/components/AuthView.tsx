@@ -49,14 +49,14 @@ export function AuthView(props: {
     return (
       <main className="mx-auto mt-4 w-full max-w-md sm:mt-8">
         <div className="mb-6 flex flex-col items-center text-center">
-          <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl border border-blue-border bg-ice shadow-[0_6px_20px_rgba(35,69,230,0.08)]">
-            <PasswowldOwlIcon size={32} />
+          <div className="mb-3 flex h-12 w-12 items-center justify-center rounded-xl bg-brand-soft">
+            <PasswowldOwlIcon size={28} />
           </div>
           <PasswowldWordmark className="text-2xl" />
         </div>
 
         <div className={`${cardClass} p-6 sm:p-7`}>
-          <h2 className="text-lg font-bold tracking-tight text-ink">
+          <h2 className="text-lg font-semibold tracking-tight text-ink">
             Two-factor verification
           </h2>
           <p className="mt-1 text-sm text-muted">
@@ -148,11 +148,11 @@ export function AuthView(props: {
   return (
     <main className="mx-auto mt-2 w-full max-w-md sm:mt-6">
       <div className="mb-6 flex flex-col items-center text-center">
-        <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-blue-border bg-canvas shadow-[0_8px_24px_rgba(35,69,230,0.08)]">
-          <PasswowldOwlIcon size={38} />
+        <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft">
+          <PasswowldOwlIcon size={32} />
         </div>
-        <PasswowldWordmark className="text-3xl" />
-        <p className="mt-2 text-sm text-muted">
+        <PasswowldWordmark className="text-[28px]" />
+        <p className="mt-2 text-[13.5px] text-muted">
           2SKD zero-knowledge encryption. Your keys never leave this device.
         </p>
       </div>
@@ -161,7 +161,7 @@ export function AuthView(props: {
         <div
           role="tablist"
           aria-label="Authentication"
-          className="mb-5 grid grid-cols-2 rounded-full border border-hairline bg-ice p-1"
+          className="mb-5 grid grid-cols-2 rounded-lg bg-surface p-0.5"
         >
           {(["login", "register"] as const).map((tab) => (
             <button
@@ -171,8 +171,8 @@ export function AuthView(props: {
               aria-selected={props.tab === tab}
               className={
                 props.tab === tab
-                  ? "rounded-full bg-canvas px-3 py-1.5 text-sm font-semibold text-brand shadow-sm transition-all"
-                  : "rounded-full px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-ink"
+                  ? "rounded-md bg-canvas px-3 py-1.5 text-[13px] font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-colors duration-150"
+                  : "rounded-md px-3 py-1.5 text-[13px] font-medium text-muted transition-colors duration-150 hover:text-ink"
               }
               onClick={() => props.onTabChange(tab)}
             >
@@ -357,11 +357,10 @@ export function EmergencyKitScreen(props: {
   return (
     <main className="mx-auto w-full max-w-2xl">
       <div className="no-print mb-5">
-        <div className="mb-2 inline-flex items-center gap-2 rounded-full border border-blue-border bg-ice px-3 py-1 text-xs font-semibold text-brand">
-          <PasswowldOwlIcon size={16} />
+        <p className="mb-1.5 text-[11px] font-medium uppercase tracking-wider text-subtle">
           Offline Recovery Backup
-        </div>
-        <h2 className="text-2xl font-bold tracking-tight text-ink">
+        </p>
+        <h2 className="text-xl font-semibold tracking-tight text-ink">
           Save your Emergency Kit
         </h2>
         <p className="mt-1.5 text-sm leading-relaxed text-muted">
@@ -380,53 +379,53 @@ export function EmergencyKitScreen(props: {
 
       <section
         aria-label="Emergency Kit"
-        className="print-area rounded-2xl border border-blue-border bg-canvas p-6 shadow-[0_1px_2px_rgba(26,27,36,0.04),0_8px_28px_rgba(35,69,230,0.06)]"
+        className="print-area rounded-xl border border-hairline bg-canvas p-6"
       >
         <div className="flex items-center justify-between gap-3 border-b border-hairline pb-4">
           <div>
-            <h3 className="text-base font-bold text-ink">
+            <h3 className="text-base font-semibold text-ink">
               Passwowld Emergency Kit
             </h3>
             <p className="text-xs text-muted">
               Keep this document safe and offline
             </p>
           </div>
-          <PasswowldOwlIcon size={32} />
+          <PasswowldOwlIcon size={28} />
         </div>
 
-        <dl className="mt-5 space-y-3 text-sm">
-          <div className="rounded-xl border border-hairline bg-page p-3">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">
+        <dl className="mt-4 divide-y divide-hairline-subtle text-sm">
+          <div className="py-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wider text-subtle">
               Server URL
             </dt>
-            <dd className="mt-0.5 break-all font-mono text-ink">
+            <dd className="mt-1 break-all font-mono text-ink">
               {kit.server_url}
             </dd>
           </div>
-          <div className="rounded-xl border border-hairline bg-page p-3">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-muted">
+          <div className="py-3">
+            <dt className="text-[11px] font-medium uppercase tracking-wider text-subtle">
               Email
             </dt>
-            <dd className="mt-0.5 break-all font-mono text-ink">{kit.email}</dd>
+            <dd className="mt-1 break-all font-mono text-ink">{kit.email}</dd>
           </div>
-          <div className="rounded-xl border border-blue-border bg-ice p-4">
-            <dt className="text-xs font-semibold uppercase tracking-wide text-brand">
+          <div className="py-3.5">
+            <dt className="text-[11px] font-medium uppercase tracking-wider text-brand">
               Secret Key
             </dt>
-            <dd className="mt-1 break-all font-mono text-base font-bold tracking-wide text-ink">
+            <dd className="mt-1 break-all font-mono text-[15px] font-medium tracking-wide text-ink">
               {kit.secret_key}
             </dd>
           </div>
         </dl>
 
         {qrDataUrl ? (
-          <figure className="mt-5 flex flex-col items-start gap-1.5 rounded-xl border border-hairline bg-page p-4 sm:flex-row sm:items-center sm:gap-5">
+          <figure className="mt-4 flex flex-col items-start gap-2 border-t border-hairline-subtle pt-4 sm:flex-row sm:items-center sm:gap-5">
             <img
               src={qrDataUrl}
               alt="QR code containing the Passwowld setup URI"
-              width={180}
-              height={180}
-              className="rounded-xl border border-hairline bg-canvas p-1.5"
+              width={168}
+              height={168}
+              className="rounded-lg border border-hairline bg-canvas p-1.5"
             />
             <figcaption className="text-xs leading-relaxed text-muted">
               Scan to set up another device.
@@ -434,7 +433,7 @@ export function EmergencyKitScreen(props: {
           </figure>
         ) : null}
 
-        <p className="mt-5 rounded-xl border border-warn-border bg-warn-bg px-3.5 py-2.5 text-xs leading-relaxed text-warn">
+        <p className="mt-4 rounded-lg border border-warn-border bg-warn-bg px-3 py-2 text-xs leading-relaxed text-warn">
           Keep this somewhere safe and offline. Anyone with this kit and your
           master password can access your vault. Your master password is not
           in this kit and cannot be recovered if forgotten.

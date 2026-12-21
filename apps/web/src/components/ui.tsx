@@ -3,7 +3,7 @@ import type { EntropyReport, TotpCodeResult, TotpConfig } from "../types";
 import {
   copyToClipboard,
   formatTotpCode,
-  secondaryButtonClass,
+  ghostButtonClass,
   strengthMeta,
 } from "../utils";
 import { estimateEntropy, generateTotp } from "../wasm";
@@ -18,7 +18,7 @@ export function Field(props: {
     <div>
       <label
         htmlFor={props.id}
-        className="mb-1.5 block text-sm font-medium text-ink"
+        className="mb-1.5 block text-[13px] font-medium text-ink"
       >
         {props.label}
       </label>
@@ -34,7 +34,7 @@ export function ErrorBanner({ message }: { message: string }) {
   return (
     <div
       role="alert"
-      className="rounded-xl border border-danger-border bg-danger-bg px-3.5 py-2.5 text-sm font-medium text-danger"
+      className="rounded-lg border border-danger-border bg-danger-bg px-3 py-2 text-[13px] font-medium text-danger"
     >
       {message}
     </div>
@@ -45,7 +45,7 @@ export function NoticeBanner({ message }: { message: string }) {
   return (
     <div
       role="status"
-      className="rounded-xl border border-safe-border bg-safe-bg px-3.5 py-2.5 text-sm font-medium text-safe"
+      className="rounded-lg border border-safe-border bg-safe-bg px-3 py-2 text-[13px] font-medium text-safe"
     >
       {message}
     </div>
@@ -67,7 +67,7 @@ export function CopyButton({
   return (
     <button
       type="button"
-      className={className ?? secondaryButtonClass}
+      className={className ?? ghostButtonClass}
       aria-label={`Copy ${label}`}
       disabled={!value}
       title={sensitive ? "Copies and clears clipboard after 30s" : undefined}
@@ -78,12 +78,12 @@ export function CopyButton({
         });
       }}
     >
-      {copied ? (sensitive ? "Copied (30s)" : "Copied") : "Copy"}
+      {copied ? (sensitive ? "Copied" : "Copied") : "Copy"}
     </button>
   );
 }
 
-/** Real-time password entropy bar backed by WASM `estimate_entropy`. */
+/** Razor-thin real-time password entropy bar backed by WASM `estimate_entropy`. */
 export function EntropyMeter({
   password,
   report: providedReport,
@@ -120,24 +120,24 @@ export function EntropyMeter({
   if (!report) return null;
   const meta = strengthMeta(report.tier);
   return (
-    <div className="mt-2 space-y-1">
-      <div className="h-1.5 w-full overflow-hidden rounded-full bg-hairline">
+    <div className="mt-2.5 flex items-center gap-3">
+      <div className="h-[3px] flex-1 overflow-hidden rounded-full bg-hairline">
         <div
-          className={`h-full rounded-full transition-all ${meta.barClass}`}
-          style={{ width: `${meta.widthPct}%` }}
+          className={`h-full rounded-full ${meta.barClass}`}
+          style={{
+            width: `${meta.widthPct}%`,
+            transition: "width 200ms cubic-bezier(0.23, 1, 0.32, 1)",
+          }}
         />
       </div>
-      <div className="flex items-center justify-between text-xs">
-        <span className={`font-semibold ${meta.textClass}`}>{meta.label}</span>
-        <span className="font-mono text-muted">
-          {Math.round(report.bits)} bits
-        </span>
-      </div>
+      <span className="shrink-0 text-[11px] font-medium tabular-nums text-subtle">
+        {meta.label}
+      </span>
     </div>
   );
 }
 
-/** Live RFC 6238 TOTP display with countdown ring, powered by WASM `generate_totp`. */
+/** Inline RFC 6238 TOTP display with quiet 18px countdown ring, powered by WASM `generate_totp`. */
 export function TotpWidget({
   config,
   compact = false,
@@ -178,12 +178,12 @@ export function TotpWidget({
     return <span className="text-xs text-danger">Invalid TOTP: {error}</span>;
   }
   if (!totp) {
-    return <span className="text-xs text-muted">Loading TOTP…</span>;
+    return <span className="text-xs text-muted">Loading code…</span>;
   }
 
   const ratio = Math.max(0, Math.min(1, totp.remaining_seconds / totp.period));
   const urgent = totp.remaining_seconds <= 5;
-  const radius = 10;
+  const radius = 7;
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - ratio);
 
@@ -192,51 +192,53 @@ export function TotpWidget({
       className={
         compact
           ? "inline-flex items-center gap-2"
-          : "flex items-center justify-between gap-3 rounded-xl border border-blue-border bg-ice px-3.5 py-2.5"
+          : "flex items-center justify-between gap-3"
       }
     >
-      <div className="flex items-center gap-3">
+      <div className="flex items-center gap-2.5">
+        <span
+          className={`font-mono font-medium tabular-nums tracking-[0.06em] ${
+            compact ? "text-sm" : "text-[22px] leading-tight"
+          } ${urgent ? "text-danger" : "text-ink"}`}
+        >
+          {formatTotpCode(totp.code)}
+        </span>
         <svg
-          width={28}
-          height={28}
-          viewBox="0 0 26 26"
+          width={18}
+          height={18}
+          viewBox="0 0 18 18"
           aria-hidden="true"
           className="shrink-0 -rotate-90"
         >
           <circle
-            cx={13}
-            cy={13}
+            cx={9}
+            cy={9}
             r={radius}
             fill="none"
-            stroke="#e5ecf4"
-            strokeWidth={2.75}
+            stroke="#eaeef4"
+            strokeWidth={2}
           />
           <circle
-            cx={13}
-            cy={13}
+            cx={9}
+            cy={9}
             r={radius}
             fill="none"
             stroke={urgent ? "#dc2626" : "#5068fc"}
-            strokeWidth={2.75}
+            strokeWidth={2}
             strokeLinecap="round"
             strokeDasharray={circumference}
             strokeDashoffset={dashOffset}
           />
         </svg>
-        <div className="flex items-baseline gap-2">
+        {!compact ? (
           <span
-            className={`font-mono font-bold tracking-wider ${
-              compact ? "text-sm" : "text-xl"
-            } ${urgent ? "text-danger" : "text-ink"}`}
+            className={`text-xs tabular-nums ${
+              urgent ? "text-danger" : "text-subtle"
+            }`}
           >
-            {formatTotpCode(totp.code)}
+            {totp.remaining_seconds}s
           </span>
-          {!compact ? (
-            <span className="rounded-full bg-canvas/80 px-2 py-0.5 text-xs font-medium text-muted">
-              {totp.remaining_seconds}s · {config.algorithm}
-            </span>
-          ) : null}
-        </div>
+        ) : null}
       </div>
       {!compact ? (
         <CopyButton value={totp.code} label="TOTP code" sensitive />
@@ -269,20 +271,20 @@ export function Modal({
       role="dialog"
       aria-modal="true"
       aria-label={title}
-      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/25 p-4 pt-12 backdrop-blur-[2px] sm:pt-20"
+      className="fixed inset-0 z-50 flex items-start justify-center overflow-y-auto bg-ink/20 p-4 pt-12 backdrop-blur-[2px] sm:pt-20"
       onClick={onClose}
     >
       <div
-        className={`w-full ${maxWidthClass} rounded-2xl border border-hairline bg-canvas p-6 shadow-[0_18px_44px_rgba(26,27,36,0.12),0_4px_12px_rgba(35,69,230,0.08)]`}
+        className={`w-full ${maxWidthClass} rounded-xl border border-hairline bg-canvas p-6 shadow-[0_12px_32px_rgba(15,23,42,0.1),0_2px_6px_rgba(15,23,42,0.04)]`}
         onClick={(e) => e.stopPropagation()}
       >
         <div className="mb-4 flex items-center justify-between gap-2 border-b border-hairline pb-3">
-          <h2 className="text-base font-bold tracking-tight text-ink">
+          <h2 className="text-[15px] font-semibold tracking-tight text-ink">
             {title}
           </h2>
           <button
             type="button"
-            className={secondaryButtonClass}
+            className={ghostButtonClass}
             onClick={onClose}
           >
             Close

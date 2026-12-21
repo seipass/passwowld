@@ -15,7 +15,6 @@ import type {
 import {
   createOwlSvgElement,
   DESIGN_FONT_SANS,
-  getBadgeColors,
   getBadgeInitial,
 } from "./brand";
 import { copyWithAutoClear } from "./domFill";
@@ -31,28 +30,30 @@ const PALETTE_CSS = `
     align-items: flex-start;
     justify-content: center;
     padding-top: 14vh;
-    background: rgba(26, 27, 36, 0.28);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    background: rgba(15, 23, 42, 0.24);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     font-family: ${DESIGN_FONT_SANS};
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
   }
   .modal {
     box-sizing: border-box;
-    width: min(540px, 92vw);
+    width: min(520px, 92vw);
     background: #FFFFFF;
-    color: #1A1B24;
-    border: 1px solid #C7DCFF;
-    border-radius: 20px;
-    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.14), 0 4px 12px rgba(35, 69, 230, 0.1);
+    color: #111827;
+    border: 1px solid #E5EAF2;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
     overflow: hidden;
   }
   .search-bar {
     display: flex;
     align-items: center;
     gap: 10px;
-    padding: 12px 16px;
-    background: #F2FAFE;
-    border-bottom: 1px solid #E5ECF4;
+    padding: 12px 14px;
+    background: #FFFFFF;
+    border-bottom: 1px solid #EAEEF4;
   }
   .search {
     box-sizing: border-box;
@@ -61,80 +62,86 @@ const PALETTE_CSS = `
     border: none;
     outline: none;
     background: transparent;
-    color: #1A1B24;
+    color: #111827;
     font-family: inherit;
-    font-size: 15px;
-    font-weight: 500;
+    font-size: 14.5px;
+    font-weight: 400;
     padding: 2px 0;
   }
   .search::placeholder {
-    color: #8A94A6;
+    color: #717B8C;
     font-weight: 400;
   }
   .kbd {
     flex-shrink: 0;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.04em;
-    text-transform: uppercase;
-    color: #5B6478;
-    background: #FFFFFF;
-    border: 1px solid #E5ECF4;
-    border-radius: 6px;
-    padding: 3px 6px;
+    font-size: 10.5px;
+    font-weight: 500;
+    letter-spacing: 0.02em;
+    color: #717B8C;
+    background: #F4F6F9;
+    border: none;
+    border-radius: 5px;
+    padding: 2px 6px;
   }
   .list {
     list-style: none;
     margin: 0;
-    padding: 8px;
+    padding: 6px;
     max-height: 320px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 3px;
+    gap: 1px;
   }
   .row {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 9px 11px;
-    border-radius: 12px;
-    transition: background 100ms ease, box-shadow 100ms ease;
+    padding: 8px 10px;
+    border-radius: 8px;
+    transition: background-color 100ms ease;
   }
   .row[data-active="true"],
   .row:hover {
-    background: #EEF2FF;
-    box-shadow: inset 0 0 0 1px #C7DCFF;
+    background: #F0F4FF;
   }
   .avatar {
     flex-shrink: 0;
     width: 32px;
     height: 32px;
-    border-radius: 10px;
+    border-radius: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 13px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    border: 1px solid rgba(35, 69, 230, 0.12);
+    font-weight: 500;
+    background: #F3F5F8;
+    color: #4B5565;
+    border: none;
+    transition: background-color 100ms ease, color 100ms ease;
+  }
+  .row[data-active="true"] .avatar,
+  .row:hover .avatar {
+    background: #E2E9FF;
+    color: #2345E6;
   }
   .meta {
     min-width: 0;
     flex: 1;
   }
   .title {
-    font-size: 13px;
-    font-weight: 600;
-    color: #1A1B24;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: #111827;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
   }
   .sub {
     font-size: 12px;
-    color: #5B6478;
+    font-weight: 400;
+    color: #6B7280;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
@@ -142,53 +149,52 @@ const PALETTE_CSS = `
   }
   .actions {
     display: flex;
-    gap: 6px;
+    align-items: center;
+    gap: 4px;
     flex-shrink: 0;
   }
   button {
     all: initial;
     font-family: inherit;
-    font-size: 11px;
-    font-weight: 600;
-    padding: 5px 11px;
-    border-radius: 9999px;
-    background: #EEF2FF;
-    color: #2345E6;
-    border: 1px solid #C7DCFF;
+    font-size: 12px;
+    font-weight: 500;
+    padding: 5px 9px;
+    border-radius: 6px;
+    background: transparent;
+    color: #4B5565;
+    border: none;
     cursor: pointer;
-    transition: background 120ms ease, color 120ms ease, border-color 120ms ease;
+    transition: background-color 120ms ease, color 120ms ease, transform 120ms cubic-bezier(0.23, 1, 0.32, 1);
   }
   button:hover {
-    background: #2345E6;
-    border-color: #2345E6;
-    color: #FFFFFF;
+    background: #E5E9F2;
+    color: #111827;
+  }
+  button:active {
+    transform: scale(0.97);
   }
   button.primary {
     background: #2345E6;
-    border-color: #2345E6;
     color: #FFFFFF;
-    box-shadow: 0 2px 8px rgba(35, 69, 230, 0.22);
   }
   button.primary:hover {
     background: #1C38C4;
-    border-color: #1C38C4;
-  }
-  button.totp {
-    background: #ECFDF5;
-    border-color: #BBF7D0;
-    color: #16A34A;
-  }
-  button.totp:hover {
-    background: #16A34A;
-    border-color: #16A34A;
     color: #FFFFFF;
   }
+  button.totp {
+    color: #6B7280;
+  }
+  button.totp:hover {
+    background: #E5E9F2;
+    color: #111827;
+  }
   .status {
-    padding: 9px 16px;
-    background: #F2FAFE;
-    border-top: 1px solid #E5ECF4;
+    padding: 8px 14px;
+    background: #FFFFFF;
+    border-top: 1px solid #EAEEF4;
     font-size: 11px;
-    color: #5B6478;
+    font-weight: 400;
+    color: #717B8C;
     display: flex;
     justify-content: space-between;
     align-items: center;
@@ -197,7 +203,7 @@ const PALETTE_CSS = `
     padding: 24px 20px;
     text-align: center;
     font-size: 13px;
-    color: #5B6478;
+    color: #6B7280;
   }
 `;
 
@@ -368,10 +374,6 @@ export class CommandPaletteController {
 
       const avatar = document.createElement("div");
       avatar.className = "avatar";
-      const colors = getBadgeColors(item.title || item.subtitle);
-      avatar.style.background = colors.bg;
-      avatar.style.color = colors.fg;
-      avatar.style.borderColor = colors.border;
       avatar.textContent = getBadgeInitial(item.title);
       avatar.setAttribute("aria-hidden", "true");
 

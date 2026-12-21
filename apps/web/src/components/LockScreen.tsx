@@ -30,21 +30,18 @@ export function LockScreen(props: {
   return (
     <main className="mx-auto mt-4 w-full max-w-md sm:mt-10">
       <div className="mb-6 flex flex-col items-center text-center">
-        <div className="mb-3 flex h-16 w-16 items-center justify-center rounded-2xl border border-blue-border bg-ice shadow-[0_8px_24px_rgba(35,69,230,0.08)]">
-          <PasswowldOwlIcon size={36} />
+        <div className="mb-3 flex h-14 w-14 items-center justify-center rounded-2xl bg-brand-soft">
+          <PasswowldOwlIcon size={32} />
         </div>
         <PasswowldWordmark className="text-2xl" />
       </div>
 
       <div className={`${cardClass} p-6 sm:p-7`}>
-        <div className="mb-1 inline-flex items-center gap-1.5 rounded-full border border-blue-border bg-brand-soft px-2.5 py-0.5 text-[11px] font-semibold text-brand">
-          Zeroized in memory
-        </div>
-        <h2 className="mt-2 text-lg font-bold tracking-tight text-ink">
+        <h2 className="text-lg font-semibold tracking-tight text-ink">
           Vault locked
         </h2>
         <p className="mt-1 text-sm text-muted">
-          Signed in as <span className="font-semibold text-ink">{props.email}</span>.
+          Signed in as <span className="font-medium text-ink">{props.email}</span>.
           All encryption keys were wiped from memory.
         </p>
 
@@ -85,7 +82,7 @@ export function LockScreen(props: {
             </button>
           </form>
         ) : (
-          <p className="mt-4 rounded-xl border border-hairline bg-ice p-3.5 text-sm text-muted">
+          <p className="mt-4 rounded-lg bg-page p-3 text-sm text-muted">
             Quick PIN is not configured on this device. Unlock using your master
             password and secret key.
           </p>

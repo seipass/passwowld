@@ -13,12 +13,8 @@ import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
-import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -28,6 +24,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Logout
@@ -40,6 +37,7 @@ import androidx.compose.material.icons.outlined.Person
 import androidx.compose.material.icons.outlined.Shield
 import androidx.compose.material3.DrawerValue
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
@@ -60,7 +58,6 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
@@ -328,6 +325,7 @@ private fun UnlockedWorkspace(
         onSelectTab(MainTab.VAULT)
     }
 
+    val drawerShape = RoundedCornerShape(12.dp)
     val drawerItemColors = NavigationDrawerItemDefaults.colors(
         selectedContainerColor = MaterialTheme.colorScheme.primaryContainer,
         selectedIconColor = MaterialTheme.colorScheme.primary,
@@ -344,51 +342,19 @@ private fun UnlockedWorkspace(
         gesturesEnabled = state.activeTab == MainTab.VAULT,
         drawerContent = {
             ModalDrawerSheet(
-                modifier = Modifier.widthIn(max = 312.dp),
-                drawerContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier.widthIn(max = 300.dp),
+                drawerContainerColor = MaterialTheme.colorScheme.surface,
                 drawerContentColor = MaterialTheme.colorScheme.onSurface,
                 drawerTonalElevation = 0.dp,
             ) {
-                // Drawer header: wordmark + account email + sync badge
+                // Clean drawer header: wordmark + quiet email (sync status lives in Profile)
                 Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 18.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                        .padding(horizontal = 20.dp, vertical = 20.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        PasswowldWordmark(fontSize = 21.sp)
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
-                            ),
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(5.dp),
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(6.dp)
-                                        .background(MaterialTheme.colorScheme.tertiary, CircleShape),
-                                )
-                                Text(
-                                    text = if (state.isLoading) "Syncing" else "seq ${state.lastSyncSeq}",
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                )
-                            }
-                        }
-                    }
+                    PasswowldWordmark(fontSize = 20.sp)
                     if (state.email.isNotBlank()) {
                         Text(
                             text = state.email,
@@ -407,25 +373,19 @@ private fun UnlockedWorkspace(
                     modifier = Modifier
                         .weight(1f)
                         .verticalScroll(rememberScrollState())
-                        .padding(vertical = 10.dp),
+                        .padding(vertical = 12.dp),
                 ) {
                     Text(
                         text = "VAULTS",
                         style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.Bold,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        letterSpacing = 0.6.sp,
                         modifier = Modifier.padding(horizontal = 24.dp, vertical = 6.dp),
                     )
                     NavigationDrawerItem(
                         label = {
                             Text(
                                 text = "All items",
-                                fontWeight = if (state.selectedVaultId == null) {
-                                    FontWeight.Bold
-                                } else {
-                                    FontWeight.Medium
-                                },
+                                fontWeight = FontWeight.Medium,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
@@ -446,15 +406,16 @@ private fun UnlockedWorkspace(
                             Text(
                                 text = "${state.items.size}",
                                 style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
+                                fontWeight = FontWeight.Normal,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         },
-                        shape = CircleShape,
+                        shape = drawerShape,
                         colors = drawerItemColors,
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                     )
 
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
 
                     state.vaults.forEach { vault ->
                         val isSelected = state.selectedVaultId == vault.id
@@ -463,7 +424,7 @@ private fun UnlockedWorkspace(
                             label = {
                                 Text(
                                     text = vault.name,
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
+                                    fontWeight = FontWeight.Medium,
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
@@ -483,10 +444,11 @@ private fun UnlockedWorkspace(
                                 Text(
                                     text = "$count",
                                     style = MaterialTheme.typography.labelMedium,
-                                    fontWeight = FontWeight.SemiBold,
+                                    fontWeight = FontWeight.Normal,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             },
-                            shape = CircleShape,
+                            shape = drawerShape,
                             colors = drawerItemColors,
                             modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                         )
@@ -512,10 +474,10 @@ private fun UnlockedWorkspace(
                             Icon(
                                 imageVector = Icons.Filled.Lock,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(19.dp),
                             )
                         },
-                        shape = CircleShape,
+                        shape = drawerShape,
                         colors = drawerItemColors,
                         modifier = Modifier.padding(NavigationDrawerItemDefaults.ItemPadding),
                     )
@@ -535,10 +497,10 @@ private fun UnlockedWorkspace(
                             Icon(
                                 imageVector = Icons.AutoMirrored.Filled.Logout,
                                 contentDescription = null,
-                                modifier = Modifier.size(20.dp),
+                                modifier = Modifier.size(19.dp),
                             )
                         },
-                        shape = CircleShape,
+                        shape = drawerShape,
                         colors = NavigationDrawerItemDefaults.colors(
                             unselectedContainerColor = Color.Transparent,
                             unselectedIconColor = MaterialTheme.colorScheme.error,
@@ -600,9 +562,9 @@ private fun UnlockedWorkspace(
                                 Text(
                                     text = "Vault",
                                     fontWeight = if (state.activeTab == MainTab.VAULT) {
-                                        FontWeight.SemiBold
-                                    } else {
                                         FontWeight.Medium
+                                    } else {
+                                        FontWeight.Normal
                                     },
                                 )
                             },
@@ -625,9 +587,9 @@ private fun UnlockedWorkspace(
                                 Text(
                                     text = "Generator",
                                     fontWeight = if (state.activeTab == MainTab.GENERATOR) {
-                                        FontWeight.SemiBold
-                                    } else {
                                         FontWeight.Medium
+                                    } else {
+                                        FontWeight.Normal
                                     },
                                 )
                             },
@@ -650,9 +612,9 @@ private fun UnlockedWorkspace(
                                 Text(
                                     text = "Profile",
                                     fontWeight = if (state.activeTab == MainTab.PROFILE) {
-                                        FontWeight.SemiBold
-                                    } else {
                                         FontWeight.Medium
+                                    } else {
+                                        FontWeight.Normal
                                     },
                                 )
                             },
@@ -668,6 +630,10 @@ private fun UnlockedWorkspace(
                         shape = CircleShape,
                         containerColor = MaterialTheme.colorScheme.primary,
                         contentColor = MaterialTheme.colorScheme.onPrimary,
+                        elevation = FloatingActionButtonDefaults.elevation(
+                            defaultElevation = 0.dp,
+                            pressedElevation = 0.dp,
+                        ),
                     ) {
                         Icon(
                             imageVector = Icons.Filled.Casino,

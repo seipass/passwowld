@@ -89,9 +89,9 @@ export function RevisionHistoryModal(props: {
       onClose={props.onClose}
       maxWidthClass="max-w-2xl"
     >
-      <p className="mb-3 rounded-xl border border-hairline bg-ice px-3 py-2 text-xs text-muted">
+      <p className="mb-3 rounded-lg bg-page px-3 py-2 text-xs text-muted">
         Current revision:{" "}
-        <span className="font-mono font-semibold text-ink">
+        <span className="font-mono font-medium tabular-nums text-ink">
           {props.item.envelope.revision}
         </span>
         . Rolling back saves the selected historical snapshot as a new revision.
@@ -106,7 +106,7 @@ export function RevisionHistoryModal(props: {
       {loading ? (
         <p className="text-sm text-muted">Loading revision history…</p>
       ) : rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-hairline bg-ice/60 py-8 text-center text-sm text-muted">
+        <p className="py-8 text-center text-sm text-subtle">
           No archived revisions yet.
         </p>
       ) : (
@@ -117,7 +117,7 @@ export function RevisionHistoryModal(props: {
               <li key={row.envelope.id} className="py-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <div className="min-w-0">
-                    <div className="text-sm font-semibold text-ink">
+                    <div className="text-sm font-medium text-ink">
                       Revision {row.envelope.revision}
                       {row.data ? ` · ${row.data.title}` : ""}
                     </div>
@@ -156,20 +156,20 @@ export function RevisionHistoryModal(props: {
                   </div>
                 </div>
                 {expanded && row.data ? (
-                  <div className="mt-2.5 space-y-1 rounded-xl border border-blue-border bg-ice p-3.5 text-xs text-ink">
+                  <div className="mt-2.5 space-y-1 rounded-lg border border-hairline bg-page p-3.5 text-xs text-ink">
                     <div>
-                      <span className="font-semibold text-muted">Summary:</span>{" "}
+                      <span className="font-medium text-muted">Summary:</span>{" "}
                       {itemSummary(row.data)}
                     </div>
                     {row.data.notes ? (
                       <div className="whitespace-pre-wrap">
-                        <span className="font-semibold text-muted">Notes:</span>{" "}
+                        <span className="font-medium text-muted">Notes:</span>{" "}
                         {row.data.notes}
                       </div>
                     ) : null}
                     {row.data.kind.type === "login" && row.data.kind.password ? (
                       <div className="font-mono">
-                        <span className="font-sans font-semibold text-muted">
+                        <span className="font-sans font-medium text-muted">
                           Password:
                         </span>{" "}
                         {row.data.kind.password}

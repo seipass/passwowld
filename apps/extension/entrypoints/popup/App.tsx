@@ -20,7 +20,6 @@ import type {
 import { OwlMark, PasswowldWordmark } from "./Brand";
 import {
   BackIcon,
-  BoltFillIcon,
   CardIcon,
   ChevronRightIcon,
   CloseIcon,
@@ -44,71 +43,40 @@ import {
 } from "./Icons";
 
 type PopupView = "vault" | "detail" | "generator";
-type ItemTypeFilter = "all" | "login" | "card" | "secure_note" | "ssh_key" | "api_credential";
+type ItemTypeFilter =
+  | "all"
+  | "login"
+  | "card"
+  | "secure_note"
+  | "ssh_key"
+  | "api_credential";
 
 const TYPE_FILTERS: ReadonlyArray<{ id: ItemTypeFilter; label: string }> = [
-  { id: "all", label: "All" },
-  { id: "login", label: "Login" },
-  { id: "card", label: "Card" },
-  { id: "secure_note", label: "Note" },
-  { id: "ssh_key", label: "SSH" },
-  { id: "api_credential", label: "API" },
+  { id: "all", label: "All types" },
+  { id: "login", label: "Logins" },
+  { id: "card", label: "Cards" },
+  { id: "secure_note", label: "Notes" },
+  { id: "ssh_key", label: "SSH keys" },
+  { id: "api_credential", label: "API credentials" },
 ];
-
-const BADGE_PALETTES: ReadonlyArray<{ bg: string; fg: string; border: string }> = [
-  { bg: "#EEF2FF", fg: "#2345E6", border: "#C7DCFF" },
-  { bg: "#EAF6FD", fg: "#0369A1", border: "#BAE6FD" },
-  { bg: "#ECFDF5", fg: "#15803D", border: "#BBF7D0" },
-  { bg: "#F5F3FF", fg: "#6D28D9", border: "#DDD6FE" },
-  { bg: "#FFFBEB", fg: "#B45309", border: "#FDE68A" },
-  { bg: "#FDF2F8", fg: "#BE185D", border: "#FBCFE8" },
-];
-
-function badgeStyleFor(seed: string, itemType?: PopupItemType): React.CSSProperties {
-  if (itemType === "card") {
-    return { background: "#EAF6FD", color: "#0369A1", borderColor: "#BAE6FD" };
-  }
-  if (itemType === "secure_note") {
-    return { background: "#FFFBEB", color: "#B45309", borderColor: "#FDE68A" };
-  }
-  if (itemType === "ssh_key") {
-    return { background: "#F5F3FF", color: "#6D28D9", borderColor: "#DDD6FE" };
-  }
-  if (itemType === "api_credential") {
-    return { background: "#ECFDF5", color: "#15803D", borderColor: "#BBF7D0" };
-  }
-  let hash = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
-  }
-  const palette = BADGE_PALETTES[Math.abs(hash) % BADGE_PALETTES.length]!;
-  return {
-    background: palette.bg,
-    color: palette.fg,
-    borderColor: palette.border,
-  };
-}
 
 function initialFor(title: string): string {
   const trimmed = title.trim();
   return trimmed ? trimmed.slice(0, 1).toUpperCase() : "P";
 }
 
-function renderItemBadge(
+function renderItemSquircle(
   title: string,
   itemType: PopupItemType = "login",
-  small = false,
 ): React.ReactElement {
-  const cls = small ? "item-badge sm" : "item-badge";
-  const style = badgeStyleFor(title, itemType);
   let content: React.ReactNode = initialFor(title);
-  if (itemType === "card") content = <CardIcon size={small ? 14 : 16} />;
-  else if (itemType === "secure_note") content = <NoteIcon size={small ? 14 : 16} />;
-  else if (itemType === "ssh_key") content = <TerminalIcon size={small ? 14 : 16} />;
-  else if (itemType === "api_credential") content = <CodeIcon size={small ? 14 : 16} />;
-  else if (itemType === "identity") content = <UserBadgeIcon size={small ? 14 : 16} />;
+  if (itemType === "card") content = <CardIcon size={15} />;
+  else if (itemType === "secure_note") content = <NoteIcon size={15} />;
+  else if (itemType === "ssh_key") content = <TerminalIcon size={15} />;
+  else if (itemType === "api_credential") content = <CodeIcon size={15} />;
+  else if (itemType === "identity") content = <UserBadgeIcon size={15} />;
   return (
-    <span className={cls} style={style} aria-hidden="true">
+    <span className="item-squircle" aria-hidden="true">
       {content}
     </span>
   );
@@ -129,15 +97,19 @@ function formatTotpCode(code: string): string {
   return code;
 }
 
-function entropyBadgeClass(tier: string): string {
+function entropyClass(tier: string): string {
   const normalized = tier.toLowerCase();
   if (normalized.includes("weak") || normalized.includes("poor")) {
-    return "entropy-pill weak";
+    return "entropy-text weak";
   }
   if (normalized.includes("fair") || normalized.includes("medium")) {
-    return "entropy-pill fair";
+    return "entropy-text fair";
   }
-  return "entropy-pill";
+  return "entropy-text";
+}
+
+function typeFilterLabel(id: ItemTypeFilter): string {
+  return TYPE_FILTERS.find((f) => f.id === id)?.label ?? id;
 }
 
 async function sendPopup<T extends PopupResponse = PopupResponse>(
@@ -215,7 +187,7 @@ export function App(): React.ReactElement {
 
   const flashNotice = useCallback((msg: string) => {
     setNotice(msg);
-    setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 3200);
+    setTimeout(() => setNotice((cur) => (cur === msg ? null : cur)), 2800);
   }, []);
 
   const loadTabMatches = useCallback(async () => {
@@ -253,7 +225,6 @@ export function App(): React.ReactElement {
         setItems(res.items);
         return;
       }
-      // Safe fallback if connected to an older backend implementing only POPUP_SEARCH.
       const fallback = await sendPopup({ type: "POPUP_SEARCH", query });
       if (fallback.ok && "results" in fallback) {
         setItems(
@@ -316,7 +287,6 @@ export function App(): React.ReactElement {
     void refreshStatus();
   }, [refreshStatus]);
 
-  // Live search + vault filter refresh
   useEffect(() => {
     if (!status?.unlocked) return;
     let cancelled = false;
@@ -335,7 +305,6 @@ export function App(): React.ReactElement {
     };
   }, [searchQuery, selectedVaultId, status?.unlocked]);
 
-  // Live TOTP countdown when viewing item detail
   useEffect(() => {
     if (view !== "detail" || !selectedItemId || !detail?.hasTotp) return;
     const timer = setInterval(() => {
@@ -351,7 +320,6 @@ export function App(): React.ReactElement {
     return () => clearInterval(timer);
   }, [detail?.hasTotp, detail?.totpPeriod, loadDetail, selectedItemId, view]);
 
-  // Auto-generate initial password when opening generator
   useEffect(() => {
     if (view !== "generator" || generated !== null || !status?.unlocked) return;
     void sendPopup({ type: "POPUP_GENERATE_PASSWORD", options: genOpts }).then(
@@ -363,7 +331,6 @@ export function App(): React.ReactElement {
     );
   }, [genOpts, generated, status?.unlocked, view]);
 
-  // Escape closes drawer / returns from detail view
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key !== "Escape") return;
@@ -474,7 +441,7 @@ export function App(): React.ReactElement {
       setStatus(res.status);
       setNewPin("");
       setShowPinSetup(false);
-      flashNotice("Quick PIN saved (encrypted in IndexedDB).");
+      flashNotice("Quick PIN saved.");
     }
   };
 
@@ -492,6 +459,7 @@ export function App(): React.ReactElement {
       setVaults([]);
       setSearchQuery("");
       setSelectedVaultId(null);
+      setTypeFilter("all");
       setView("vault");
     }
   };
@@ -510,6 +478,7 @@ export function App(): React.ReactElement {
       setVaults([]);
       setSearchQuery("");
       setSelectedVaultId(null);
+      setTypeFilter("all");
       setView("vault");
     }
   };
@@ -597,7 +566,6 @@ export function App(): React.ReactElement {
       flashNotice("Autofilled active tab.");
       return;
     }
-    // Graceful fallback: copy password if tab page has no content script (e.g. restricted URL).
     setError(res.error);
   };
 
@@ -677,9 +645,7 @@ export function App(): React.ReactElement {
     return (
       <div className="app">
         <div className="content-center">
-          <div className="auth-owl-badge">
-            <OwlMark size={26} />
-          </div>
+          <OwlMark size={32} />
           <p className="muted">Loading Passwowld…</p>
         </div>
       </div>
@@ -694,159 +660,142 @@ export function App(): React.ReactElement {
       <div className="app">
         <header className="auth-header">
           <PasswowldWordmark />
-          <span className="locked-pill">
-            <span className="sync-dot locked" aria-hidden="true" />
-            Locked
-          </span>
         </header>
 
         <div className="auth-body">
           {error && <div className="error">{error}</div>}
 
-          <div className="auth-shell">
-            <div className="auth-hero">
-              <div className="auth-owl-badge">
-                <OwlMark size={26} />
-              </div>
-              <h1 className="auth-title">
-                {challengeId
-                  ? "Verify Identity"
-                  : status?.loggedIn && status.hasQuickPin
-                    ? "Welcome back"
-                    : "Zero-Knowledge Vault"}
-              </h1>
-              <p className="auth-subtitle">
-                {challengeId
-                  ? "Enter your 2FA TOTP or recovery code."
-                  : status?.loggedIn && status.hasQuickPin
-                    ? `Signed in as ${status.accountEmail}`
-                    : "Unlock with your Master Password and 128-bit Secret Key."}
-              </p>
+          <div className="auth-hero">
+            <div className="auth-owl">
+              <OwlMark size={36} />
             </div>
-
-            {challengeId ? (
-              <form onSubmit={(e) => void handle2fa(e)} className="list">
-                <label>
-                  Verification code
-                  <input
-                    className="mono"
-                    type="text"
-                    value={twoFactorCode}
-                    onChange={(e) => setTwoFactorCode(e.target.value)}
-                    placeholder="123456"
-                    required
-                    autoFocus
-                  />
-                </label>
-                <button className="btn btn-full" type="submit" disabled={busy}>
-                  Verify &amp; Unlock
-                </button>
-              </form>
-            ) : status?.loggedIn && status.hasQuickPin ? (
-              <form onSubmit={(e) => void handleUnlockPin(e)} className="list">
-                <label>
-                  Quick PIN
-                  <input
-                    type="password"
-                    value={pin}
-                    onChange={(e) => setPin(e.target.value)}
-                    placeholder="Enter PIN"
-                    required
-                    autoFocus
-                  />
-                </label>
-                <button className="btn btn-full" type="submit" disabled={busy}>
-                  Unlock
-                </button>
-                <button
-                  className="btn btn-secondary btn-full"
-                  type="button"
-                  onClick={() => void handleLogout()}
-                >
-                  Sign in with Master Password
-                </button>
-              </form>
-            ) : (
-              <form onSubmit={(e) => void handleLogin(e)} className="list">
-                <label>
-                  Server URL
-                  <input
-                    className="mono"
-                    type="url"
-                    value={serverUrl}
-                    onChange={(e) => setServerUrl(e.target.value)}
-                    required
-                  />
-                </label>
-                <label>
-                  Email
-                  <input
-                    type="email"
-                    value={email}
-                    onChange={(e) => setEmail(e.target.value)}
-                    placeholder="you@example.com"
-                    required
-                  />
-                </label>
-                <label>
-                  Master Password
-                  <input
-                    type="password"
-                    value={masterPassword}
-                    onChange={(e) => setMasterPassword(e.target.value)}
-                    required
-                  />
-                </label>
-                <label>
-                  Secret Key (PW1-...)
-                  <input
-                    className="mono"
-                    type="text"
-                    value={secretKey}
-                    onChange={(e) => setSecretKey(e.target.value)}
-                    placeholder="PW1-..."
-                    required
-                  />
-                </label>
-                <button className="btn btn-full" type="submit" disabled={busy}>
-                  {busy ? "Signing in…" : "Sign in"}
-                </button>
-              </form>
-            )}
+            <h1 className="auth-title">
+              {challengeId
+                ? "Verify identity"
+                : status?.loggedIn && status.hasQuickPin
+                  ? "Welcome back"
+                  : "Sign in to Passwowld"}
+            </h1>
+            <p className="auth-subtitle">
+              {challengeId
+                ? "Enter your 2FA code or recovery code."
+                : status?.loggedIn && status.hasQuickPin
+                  ? `Signed in as ${status.accountEmail}`
+                  : "Unlock with your Master Password and 128-bit Secret Key."}
+            </p>
           </div>
-        </div>
 
-        <footer className="bottom-bar">
-          <span className="footer-meta">
-            <span className="sync-dot locked" aria-hidden="true" />
-            <span>
-              {status
-                ? `seq ${status.lastSyncSeq} • ${status.itemCount} items`
-                : "Disconnected"}
-            </span>
-          </span>
-        </footer>
+          {challengeId ? (
+            <form onSubmit={(e) => void handle2fa(e)} className="auth-form">
+              <label>
+                Verification code
+                <input
+                  className="mono"
+                  type="text"
+                  value={twoFactorCode}
+                  onChange={(e) => setTwoFactorCode(e.target.value)}
+                  placeholder="123456"
+                  required
+                  autoFocus
+                />
+              </label>
+              <button className="btn btn-full" type="submit" disabled={busy}>
+                Verify &amp; Unlock
+              </button>
+            </form>
+          ) : status?.loggedIn && status.hasQuickPin ? (
+            <form onSubmit={(e) => void handleUnlockPin(e)} className="auth-form">
+              <label>
+                Quick PIN
+                <input
+                  type="password"
+                  value={pin}
+                  onChange={(e) => setPin(e.target.value)}
+                  placeholder="Enter PIN"
+                  required
+                  autoFocus
+                />
+              </label>
+              <button className="btn btn-full" type="submit" disabled={busy}>
+                Unlock
+              </button>
+              <button
+                className="auth-link-btn"
+                type="button"
+                onClick={() => void handleLogout()}
+              >
+                Sign in with Master Password
+              </button>
+            </form>
+          ) : (
+            <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
+              <label>
+                Server URL
+                <input
+                  className="mono"
+                  type="url"
+                  value={serverUrl}
+                  onChange={(e) => setServerUrl(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Email
+                <input
+                  type="email"
+                  value={email}
+                  onChange={(e) => setEmail(e.target.value)}
+                  placeholder="you@example.com"
+                  required
+                />
+              </label>
+              <label>
+                Master Password
+                <input
+                  type="password"
+                  value={masterPassword}
+                  onChange={(e) => setMasterPassword(e.target.value)}
+                  required
+                />
+              </label>
+              <label>
+                Secret Key
+                <input
+                  className="mono"
+                  type="text"
+                  value={secretKey}
+                  onChange={(e) => setSecretKey(e.target.value)}
+                  placeholder="PW1-..."
+                  required
+                />
+              </label>
+              <button className="btn btn-full" type="submit" disabled={busy}>
+                {busy ? "Signing in…" : "Sign in"}
+              </button>
+            </form>
+          )}
+        </div>
       </div>
     );
   }
 
   // ---------------------------------------------------------------------------
-  // Unlocked Proton Pass-Inspired Workspace
+  // Unlocked Clean Workspace
   // ---------------------------------------------------------------------------
   return (
     <div className="app">
-      {/* Unified Top Header Bar */}
+      {/* Top Header Bar (48px) */}
       <header className="top-header">
         <button
           type="button"
-          className="menu-btn"
+          className="icon-ghost-btn"
           aria-label="Open menu"
           aria-expanded={drawerOpen}
-          title="Vaults & account menu"
+          title="Vaults and menu"
           onClick={() => setDrawerOpen(true)}
         >
           <MenuIcon size={18} />
-          {selectedVaultId && (
+          {(selectedVaultId !== null || typeFilter !== "all") && (
             <span className="menu-active-dot" aria-hidden="true" />
           )}
         </button>
@@ -858,11 +807,11 @@ export function App(): React.ReactElement {
           <input
             type="text"
             className="header-search-input"
-            aria-label="Search in Passwowld"
+            aria-label="Search Passwowld"
             placeholder={
               activeVaultName
-                ? `Search in ${activeVaultName}…`
-                : "Search in Passwowld…"
+                ? `Search ${activeVaultName}…`
+                : "Search Passwowld…"
             }
             value={searchQuery}
             onChange={(e) => {
@@ -882,14 +831,14 @@ export function App(): React.ReactElement {
               aria-label="Clear search"
               onClick={() => setSearchQuery("")}
             >
-              <CloseIcon size={11} />
+              <CloseIcon size={12} />
             </button>
           )}
         </div>
 
         <button
           type="button"
-          className={`quick-fab ${view === "generator" ? "active" : ""}`}
+          className={`icon-ghost-btn ${view === "generator" ? "active" : ""}`}
           aria-label={
             view === "generator" ? "Back to vault" : "Open password generator"
           }
@@ -907,48 +856,35 @@ export function App(): React.ReactElement {
             }
           }}
         >
-          {view === "generator" ? (
-            <ShieldIcon size={16} />
-          ) : (
-            <SparkleKeyIcon size={16} />
-          )}
+          <SparkleKeyIcon size={16} />
         </button>
       </header>
 
-      {/* Compact Type Filter & Status Strip */}
-      {view === "vault" && (
-        <div className="filter-strip">
-          <div className="filter-chips" role="tablist" aria-label="Filter items">
-            {TYPE_FILTERS.map((f) => (
-              <button
-                key={f.id}
-                type="button"
-                role="tab"
-                aria-selected={typeFilter === f.id}
-                className={`chip ${typeFilter === f.id ? "active" : ""}`}
-                onClick={() => setTypeFilter(f.id)}
-              >
-                {f.label}
-              </button>
-            ))}
-          </div>
-          <span className={`sync-pill ${status.syncing ? "syncing" : ""}`}>
-            <span
-              className={`sync-dot ${status.syncing ? "syncing" : ""}`}
-              aria-hidden="true"
-            />
-            {status.syncing ? "Syncing" : "Synced"}
-          </span>
+      {/* Quiet filter context line — only shown when narrowed by type in the drawer */}
+      {view === "vault" && typeFilter !== "all" && (
+        <div className="active-filter-bar">
+          <span>Filtered by {typeFilterLabel(typeFilter)}</span>
+          <button
+            type="button"
+            className="active-filter-clear"
+            onClick={() => setTypeFilter("all")}
+          >
+            Clear
+          </button>
         </div>
       )}
 
       {/* Main Scrollable Workspace */}
       <main className="scroll-body">
-        {error && <div className="error">{error}</div>}
-        {notice && <div className="notice">{notice}</div>}
+        {(error || notice) && (
+          <div className="banner-stack">
+            {error && <div className="error">{error}</div>}
+            {notice && <div className="notice">{notice}</div>}
+          </div>
+        )}
 
         {showPinSetup && (
-          <form onSubmit={(e) => void handleSetPin(e)} className="list pin-card">
+          <form onSubmit={(e) => void handleSetPin(e)} className="pin-setup">
             <label>
               New Quick PIN (min 4 chars)
               <input
@@ -962,89 +898,54 @@ export function App(): React.ReactElement {
             <div className="row">
               <button
                 type="button"
-                className="btn btn-secondary btn-xs"
+                className="btn btn-secondary btn-sm"
                 onClick={() => setShowPinSetup(false)}
               >
                 Cancel
               </button>
-              <button type="submit" className="btn btn-xs">
+              <button type="submit" className="btn btn-sm">
                 Save PIN
               </button>
             </div>
           </form>
         )}
 
-        {/* Mode A: Unified Vault List (Suggestions + All Items) */}
+        {/* Mode A: Unified Vault List */}
         {view === "vault" && (
           <>
             {showSuggestions && visibleSuggestions.length > 0 && (
               <section className="section-block" aria-label="Tab suggestions">
                 <div className="section-header">
-                  <span className="section-label suggestions">
-                    SUGGESTIONS FOR {(currentHost || "THIS TAB").toUpperCase()}
+                  <span className="section-label">
+                    SUGGESTED FOR {(currentHost || "THIS TAB").toUpperCase()}
                   </span>
                   <span className="section-count">
                     {visibleSuggestions.length}
                   </span>
                 </div>
-                <div className="grouped-card suggestions">
+                <div className="item-list">
                   {visibleSuggestions.map((m) => (
-                    <div key={m.itemId} className="suggestion-row">
-                      <div className="suggestion-top">
-                        <button
-                          type="button"
-                          className="item-row-main"
-                          onClick={() => void handleOpenDetail(m.itemId)}
-                        >
-                          {renderItemBadge(m.title, "login")}
-                          <div className="item-meta">
-                            <div className="item-title">{m.title}</div>
-                            <div className="item-sub">
-                              {m.username || currentHost || "Login"}
-                            </div>
+                    <div key={m.itemId} className="item-row">
+                      <button
+                        type="button"
+                        className="item-row-main"
+                        onClick={() => void handleOpenDetail(m.itemId)}
+                      >
+                        {renderItemSquircle(m.title, "login")}
+                        <div className="item-meta">
+                          <div className="item-title">{m.title}</div>
+                          <div className="item-sub">
+                            {m.username || currentHost || "Login"}
                           </div>
-                          <ChevronRightIcon size={14} className="chevron" />
-                        </button>
-                      </div>
-                      <div className="suggestion-actions">
-                        <button
-                          type="button"
-                          className="btn btn-xs"
-                          onClick={() => void handleFillItem(m.itemId)}
-                        >
-                          <BoltFillIcon size={11} />
-                          Fill
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-soft btn-xs"
-                          onClick={() =>
-                            void handleCopyItemField(m.itemId, "username")
-                          }
-                        >
-                          User
-                        </button>
-                        <button
-                          type="button"
-                          className="btn btn-soft btn-xs"
-                          onClick={() =>
-                            void handleCopyItemField(m.itemId, "password")
-                          }
-                        >
-                          Pass
-                        </button>
-                        {m.hasTotp && (
-                          <button
-                            type="button"
-                            className="btn btn-totp btn-xs"
-                            onClick={() =>
-                              void handleCopyItemField(m.itemId, "totp")
-                            }
-                          >
-                            2FA
-                          </button>
-                        )}
-                      </div>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        className="fill-btn"
+                        onClick={() => void handleFillItem(m.itemId)}
+                      >
+                        Fill
+                      </button>
                     </div>
                   ))}
                 </div>
@@ -1055,26 +956,24 @@ export function App(): React.ReactElement {
               <div className="section-header">
                 <span className="section-label">
                   {searchQuery.trim()
-                    ? "SEARCH RESULTS"
+                    ? "RESULTS"
                     : activeVaultName
                       ? activeVaultName.toUpperCase()
-                      : showSuggestions && visibleSuggestions.length > 0
-                        ? "OTHER ITEMS"
-                        : "ALL ITEMS"}
+                      : "ALL ITEMS"}
                 </span>
                 <span className="section-count">{filteredItems.length}</span>
               </div>
 
               {filteredItems.length === 0 ? (
-                <div className="empty-card">
+                <div className="empty-state">
                   {searchQuery.trim()
                     ? `No items match "${searchQuery.trim()}".`
                     : visibleSuggestions.length > 0
-                      ? "All matching items are shown in suggestions above."
+                      ? "All matching items are suggested above."
                       : "No items in this view yet."}
                 </div>
               ) : (
-                <div className="grouped-card">
+                <div className="item-list">
                   {filteredItems.map((item) => (
                     <div key={item.itemId} className="item-row">
                       <button
@@ -1082,7 +981,7 @@ export function App(): React.ReactElement {
                         className="item-row-main"
                         onClick={() => void handleOpenDetail(item.itemId)}
                       >
-                        {renderItemBadge(item.title, item.itemType)}
+                        {renderItemSquircle(item.title, item.itemType)}
                         <div className="item-meta">
                           <div className="item-title-row">
                             <span className="item-title">{item.title}</span>
@@ -1096,9 +995,7 @@ export function App(): React.ReactElement {
                         </div>
                       </button>
                       <div className="item-trailing">
-                        {item.hasTotp && (
-                          <span className="badge-2fa">2FA</span>
-                        )}
+                        {item.hasTotp && <span className="tag-2fa">2FA</span>}
                         <ChevronRightIcon size={14} className="chevron" />
                       </div>
                     </div>
@@ -1109,45 +1006,46 @@ export function App(): React.ReactElement {
           </>
         )}
 
-        {/* Mode B: In-Popup Item Detail View */}
+        {/* Mode B: Item Detail View */}
         {view === "detail" && (
-          <div className="list">
-            <div className="detail-topbar">
+          <div className="detail-view">
+            <div className="detail-header">
               <button
                 type="button"
-                className="back-btn"
+                className="icon-ghost-btn"
+                aria-label="Back to vault"
                 onClick={handleBackToVault}
               >
-                <BackIcon size={15} />
-                Back
+                <BackIcon size={17} />
               </button>
-              {detail && renderItemBadge(detail.title, detail.itemType, true)}
+              {detail && renderItemSquircle(detail.title, detail.itemType)}
               <div className="detail-title-wrap">
                 <div className="detail-title">
                   {detail ? detail.title : "Loading…"}
                 </div>
                 {detail && (
-                  <span className="detail-vault-pill">{detail.vaultName}</span>
+                  <div className="detail-vault-name">{detail.vaultName}</div>
                 )}
               </div>
             </div>
 
             {!detail ? (
-              <div className="empty-card">Loading item details…</div>
+              <div className="empty-state">Loading item details…</div>
             ) : (
               <>
                 {detail.itemType === "login" && selectedDetailMatchesTab && (
-                  <button
-                    type="button"
-                    className="btn btn-full"
-                    onClick={() => void handleFillItem(detail.itemId)}
-                  >
-                    <BoltFillIcon size={13} />
-                    Fill on {currentHost || "this site"}
-                  </button>
+                  <div className="detail-cta-wrap">
+                    <button
+                      type="button"
+                      className="btn btn-full"
+                      onClick={() => void handleFillItem(detail.itemId)}
+                    >
+                      Fill on {currentHost || "this site"}
+                    </button>
+                  </div>
                 )}
 
-                <div className="grouped-card">
+                <div className="detail-fields">
                   {detail.itemType === "login" && (
                     <>
                       {detail.username && (
@@ -1160,13 +1058,14 @@ export function App(): React.ReactElement {
                           </div>
                           <button
                             type="button"
-                            className="btn btn-soft btn-xs"
+                            className="icon-ghost-btn sm"
+                            aria-label="Copy username"
+                            title="Copy username"
                             onClick={() =>
                               void handleCopyItemField(detail.itemId, "username")
                             }
                           >
-                            <CopyIcon size={12} />
-                            Copy
+                            <CopyIcon size={15} />
                           </button>
                         </div>
                       )}
@@ -1181,7 +1080,9 @@ export function App(): React.ReactElement {
                           </div>
                           <button
                             type="button"
-                            className="btn btn-soft btn-xs"
+                            className="icon-ghost-btn sm"
+                            aria-label="Copy email"
+                            title="Copy email"
                             onClick={() =>
                               void handleCopyExtraField(
                                 detail.itemId,
@@ -1190,8 +1091,7 @@ export function App(): React.ReactElement {
                               )
                             }
                           >
-                            <CopyIcon size={12} />
-                            Copy
+                            <CopyIcon size={15} />
                           </button>
                         </div>
                       )}
@@ -1207,8 +1107,13 @@ export function App(): React.ReactElement {
                           <div className="detail-field-actions">
                             <button
                               type="button"
-                              className="btn btn-secondary btn-icon-xs"
+                              className="icon-ghost-btn sm"
                               aria-label={
+                                revealedPassword
+                                  ? "Hide password"
+                                  : "Reveal password"
+                              }
+                              title={
                                 revealedPassword
                                   ? "Hide password"
                                   : "Reveal password"
@@ -1218,14 +1123,16 @@ export function App(): React.ReactElement {
                               }
                             >
                               {revealedPassword ? (
-                                <EyeOffIcon size={14} />
+                                <EyeOffIcon size={15} />
                               ) : (
-                                <EyeIcon size={14} />
+                                <EyeIcon size={15} />
                               )}
                             </button>
                             <button
                               type="button"
-                              className="btn btn-xs"
+                              className="icon-ghost-btn sm"
+                              aria-label="Copy password"
+                              title="Copy password"
                               onClick={() =>
                                 void handleCopyItemField(
                                   detail.itemId,
@@ -1233,77 +1140,80 @@ export function App(): React.ReactElement {
                                 )
                               }
                             >
-                              <CopyIcon size={12} />
-                              Copy
+                              <CopyIcon size={15} />
                             </button>
                           </div>
                         </div>
                       )}
 
                       {detail.hasTotp && (
-                        <div className="totp-block">
-                          <div>
+                        <div className="detail-field">
+                          <div className="detail-field-info">
                             <div className="detail-field-label">
-                              One-Time Code (2FA)
+                              One-time code
                             </div>
-                            <div className="totp-code">
-                              {detail.totpCode
-                                ? formatTotpCode(detail.totpCode)
-                                : "------"}
-                            </div>
-                            <div className="totp-timer">
-                              <span>
-                                Refreshes in{" "}
-                                {totpRemaining ?? detail.totpPeriod ?? 30}s
+                            <div className="totp-inline">
+                              <span className="totp-code">
+                                {detail.totpCode
+                                  ? formatTotpCode(detail.totpCode)
+                                  : "------"}
+                              </span>
+                              <span className="totp-countdown">
+                                {(() => {
+                                  const period = detail.totpPeriod ?? 30;
+                                  const rem = totpRemaining ?? period;
+                                  const r = 7;
+                                  const c = 2 * Math.PI * r;
+                                  const offset =
+                                    c * (1 - Math.max(0, rem) / period);
+                                  return (
+                                    <svg
+                                      className="totp-ring"
+                                      viewBox="0 0 18 18"
+                                      aria-hidden="true"
+                                    >
+                                      <circle
+                                        cx="9"
+                                        cy="9"
+                                        r={r}
+                                        fill="none"
+                                        stroke="#EAEEF4"
+                                        strokeWidth="2"
+                                      />
+                                      <circle
+                                        cx="9"
+                                        cy="9"
+                                        r={r}
+                                        fill="none"
+                                        stroke={
+                                          rem <= 5 ? "#D97706" : "#5068FC"
+                                        }
+                                        strokeWidth="2"
+                                        strokeDasharray={c}
+                                        strokeDashoffset={offset}
+                                        strokeLinecap="round"
+                                        transform="rotate(-90 9 9)"
+                                      />
+                                    </svg>
+                                  );
+                                })()}
+                                <span>
+                                  {totpRemaining ?? detail.totpPeriod ?? 30}s
+                                </span>
                               </span>
                             </div>
                           </div>
-                          <div className="detail-field-actions">
-                            {(() => {
-                              const period = detail.totpPeriod ?? 30;
-                              const rem = totpRemaining ?? period;
-                              const r = 11;
-                              const c = 2 * Math.PI * r;
-                              const offset = c * (1 - Math.max(0, rem) / period);
-                              return (
-                                <svg
-                                  className="totp-ring"
-                                  viewBox="0 0 28 28"
-                                  aria-hidden="true"
-                                >
-                                  <circle
-                                    cx="14"
-                                    cy="14"
-                                    r={r}
-                                    fill="none"
-                                    stroke="#C7DCFF"
-                                    strokeWidth="2.5"
-                                  />
-                                  <circle
-                                    cx="14"
-                                    cy="14"
-                                    r={r}
-                                    fill="none"
-                                    stroke={rem <= 5 ? "#D97706" : "#5068FC"}
-                                    strokeWidth="2.5"
-                                    strokeDasharray={c}
-                                    strokeDashoffset={offset}
-                                    strokeLinecap="round"
-                                    transform="rotate(-90 14 14)"
-                                  />
-                                </svg>
-                              );
-                            })()}
-                            <button
-                              type="button"
-                              className="btn btn-totp btn-xs"
-                              onClick={() =>
-                                void handleCopyItemField(detail.itemId, "totp")
-                              }
-                            >
-                              Copy
-                            </button>
-                          </div>
+                          <button
+                            type="button"
+                            className="icon-ghost-btn sm"
+                            aria-label="Copy one-time code"
+                            title="Copy one-time code"
+                            onClick={() =>
+                              void handleCopyItemField(detail.itemId, "totp")
+                            }
+                          >
+                            <CopyIcon size={15} />
+                          </button>
                         </div>
                       )}
                     </>
@@ -1331,7 +1241,9 @@ export function App(): React.ReactElement {
                           </div>
                           <button
                             type="button"
-                            className="btn btn-soft btn-xs"
+                            className="icon-ghost-btn sm"
+                            aria-label="Copy card number"
+                            title="Copy card number"
                             onClick={() =>
                               void handleCopyExtraField(
                                 detail.itemId,
@@ -1340,7 +1252,7 @@ export function App(): React.ReactElement {
                               )
                             }
                           >
-                            Copy
+                            <CopyIcon size={15} />
                           </button>
                         </div>
                       )}
@@ -1354,7 +1266,7 @@ export function App(): React.ReactElement {
                           </div>
                           <button
                             type="button"
-                            className="btn btn-soft btn-xs"
+                            className="btn btn-secondary btn-sm"
                             onClick={() =>
                               void handleCopyExtraField(
                                 detail.itemId,
@@ -1363,7 +1275,7 @@ export function App(): React.ReactElement {
                               )
                             }
                           >
-                            CVV
+                            Copy CVV
                           </button>
                         </div>
                       )}
@@ -1375,7 +1287,7 @@ export function App(): React.ReactElement {
                       {detail.identityFullName && (
                         <div className="detail-field">
                           <div className="detail-field-info">
-                            <div className="detail-field-label">Full Name</div>
+                            <div className="detail-field-label">Full name</div>
                             <div className="detail-field-value">
                               {detail.identityFullName}
                             </div>
@@ -1392,7 +1304,9 @@ export function App(): React.ReactElement {
                           </div>
                           <button
                             type="button"
-                            className="btn btn-soft btn-xs"
+                            className="icon-ghost-btn sm"
+                            aria-label="Copy email"
+                            title="Copy email"
                             onClick={() =>
                               void handleCopyExtraField(
                                 detail.itemId,
@@ -1401,7 +1315,7 @@ export function App(): React.ReactElement {
                               )
                             }
                           >
-                            Copy
+                            <CopyIcon size={15} />
                           </button>
                         </div>
                       )}
@@ -1418,7 +1332,7 @@ export function App(): React.ReactElement {
                       </div>
                       <button
                         type="button"
-                        className="btn btn-soft btn-xs"
+                        className="btn btn-secondary btn-sm"
                         onClick={() =>
                           void handleCopyExtraField(
                             detail.itemId,
@@ -1427,7 +1341,7 @@ export function App(): React.ReactElement {
                           )
                         }
                       >
-                        Public Key
+                        Public key
                       </button>
                     </div>
                   )}
@@ -1444,7 +1358,7 @@ export function App(): React.ReactElement {
                           </div>
                           <button
                             type="button"
-                            className="btn btn-soft btn-xs"
+                            className="btn btn-secondary btn-sm"
                             onClick={() =>
                               void handleCopyExtraField(
                                 detail.itemId,
@@ -1453,7 +1367,7 @@ export function App(): React.ReactElement {
                               )
                             }
                           >
-                            Key
+                            Copy key
                           </button>
                         </div>
                       )}
@@ -1468,7 +1382,7 @@ export function App(): React.ReactElement {
                           {detail.hasPassword && (
                             <button
                               type="button"
-                              className="btn btn-xs"
+                              className="btn btn-secondary btn-sm"
                               onClick={() =>
                                 void handleCopyExtraField(
                                   detail.itemId,
@@ -1484,40 +1398,40 @@ export function App(): React.ReactElement {
                       )}
                     </>
                   )}
-                </div>
 
-                {(detail.urls.length > 0 || detail.passkeyCount > 0) && (
-                  <div className="grouped-card">
-                    {detail.urls.map((url) => (
-                      <div key={url} className="detail-field">
-                        <div className="detail-field-info">
-                          <div className="detail-field-label">Website</div>
-                          <div className="detail-url">{url}</div>
-                        </div>
+                  {detail.urls.map((url) => (
+                    <div key={url} className="detail-field">
+                      <div className="detail-field-info">
+                        <div className="detail-field-label">Website</div>
+                        <div className="detail-url">{url}</div>
                       </div>
-                    ))}
-                    {detail.passkeyCount > 0 && (
-                      <div className="detail-field">
-                        <div className="detail-field-info">
-                          <div className="detail-field-label">Passkeys</div>
-                          <div className="detail-field-value">
-                            {detail.passkeyCount} hardware-bound{" "}
-                            {detail.passkeyCount === 1 ? "passkey" : "passkeys"}
-                          </div>
-                        </div>
-                        <span className="sync-pill">Active</span>
-                      </div>
-                    )}
-                  </div>
-                )}
+                    </div>
+                  ))}
 
-                {detail.notes && (
-                  <div className="grouped-card">
+                  {detail.passkeyCount > 0 && (
                     <div className="detail-field">
-                      <div className="detail-field-label">Notes</div>
+                      <div className="detail-field-info">
+                        <div className="detail-field-label">Passkeys</div>
+                        <div className="detail-field-value">
+                          {detail.passkeyCount}{" "}
+                          {detail.passkeyCount === 1 ? "passkey" : "passkeys"}
+                        </div>
+                      </div>
+                      <span className="detail-status-text">Active</span>
+                    </div>
+                  )}
+
+                  {detail.notes && (
+                    <div className="detail-field">
+                      <div className="detail-field-info">
+                        <div className="detail-field-label">Notes</div>
+                        <div className="detail-notes">{detail.notes}</div>
+                      </div>
                       <button
                         type="button"
-                        className="btn btn-soft btn-xs"
+                        className="icon-ghost-btn sm"
+                        aria-label="Copy notes"
+                        title="Copy notes"
                         onClick={() =>
                           void handleCopyExtraField(
                             detail.itemId,
@@ -1526,13 +1440,11 @@ export function App(): React.ReactElement {
                           )
                         }
                       >
-                        <CopyIcon size={12} />
-                        Copy
+                        <CopyIcon size={15} />
                       </button>
                     </div>
-                    <div className="detail-notes">{detail.notes}</div>
-                  </div>
-                )}
+                  )}
+                </div>
 
                 <div className="detail-updated">
                   Updated {detail.updatedAt.slice(0, 10)}
@@ -1544,131 +1456,132 @@ export function App(): React.ReactElement {
 
         {/* Mode C: Password Generator */}
         {view === "generator" && (
-          <div className="list">
-            <h2 className="gen-heading">Password Generator</h2>
-            <div className="gen-card">
-              {generated && (
-                <>
+          <div className="gen-view">
+            <h2 className="gen-heading">Password generator</h2>
+            {generated && (
+              <>
+                <div className="gen-output-box">
                   <div className="gen-output">{generated.secret}</div>
-                  <div className="row">
-                    <span className={entropyBadgeClass(generated.entropy.tier)}>
-                      {generated.entropy.bits.toFixed(0)} bits •{" "}
-                      {generated.entropy.tier.replace("_", " ")}
-                    </span>
-                    <button
-                      type="button"
-                      className="btn btn-soft btn-xs"
-                      onClick={() => {
-                        void copySecret(
-                          generated.secret,
-                          CLIPBOARD_AUTO_CLEAR_MS,
-                        );
-                        flashNotice("Copied password (auto-clears in 30s).");
-                      }}
-                    >
-                      <CopyIcon size={12} />
-                      Copy
-                    </button>
-                  </div>
-                </>
-              )}
-              <label>
-                Length: {genOpts.length}
+                  <button
+                    type="button"
+                    className="icon-ghost-btn sm"
+                    aria-label="Copy generated password"
+                    title="Copy password"
+                    onClick={() => {
+                      void copySecret(
+                        generated.secret,
+                        CLIPBOARD_AUTO_CLEAR_MS,
+                      );
+                      flashNotice("Copied password (clears in 30s).");
+                    }}
+                  >
+                    <CopyIcon size={15} />
+                  </button>
+                </div>
+                <div className="gen-meta-row">
+                  <span className={entropyClass(generated.entropy.tier)}>
+                    {generated.entropy.tier.replace("_", " ")}
+                  </span>
+                  <span>{generated.entropy.bits.toFixed(0)} bits</span>
+                </div>
+              </>
+            )}
+            <label className="gen-slider-label">
+              <span>Length: {genOpts.length}</span>
+              <input
+                type="range"
+                min={8}
+                max={64}
+                value={genOpts.length}
+                onChange={(e) =>
+                  setGenOpts((o) => ({
+                    ...o,
+                    length: Number(e.target.value),
+                  }))
+                }
+              />
+            </label>
+            <div className="gen-options">
+              <label className="gen-checkbox">
                 <input
-                  type="range"
-                  min={8}
-                  max={64}
-                  value={genOpts.length}
+                  type="checkbox"
+                  checked={genOpts.uppercase}
                   onChange={(e) =>
                     setGenOpts((o) => ({
                       ...o,
-                      length: Number(e.target.value),
+                      uppercase: e.target.checked,
                     }))
                   }
                 />
+                Uppercase (A–Z)
               </label>
-              <div className="checkbox-row">
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={genOpts.uppercase}
-                    onChange={(e) =>
-                      setGenOpts((o) => ({
-                        ...o,
-                        uppercase: e.target.checked,
-                      }))
-                    }
-                  />
-                  A-Z
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={genOpts.lowercase}
-                    onChange={(e) =>
-                      setGenOpts((o) => ({
-                        ...o,
-                        lowercase: e.target.checked,
-                      }))
-                    }
-                  />
-                  a-z
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={genOpts.digits}
-                    onChange={(e) =>
-                      setGenOpts((o) => ({ ...o, digits: e.target.checked }))
-                    }
-                  />
-                  0-9
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={genOpts.symbols}
-                    onChange={(e) =>
-                      setGenOpts((o) => ({ ...o, symbols: e.target.checked }))
-                    }
-                  />
-                  Symbols
-                </label>
-                <label>
-                  <input
-                    type="checkbox"
-                    checked={genOpts.exclude_ambiguous}
-                    onChange={(e) =>
-                      setGenOpts((o) => ({
-                        ...o,
-                        exclude_ambiguous: e.target.checked,
-                      }))
-                    }
-                  />
-                  No ambiguous
-                </label>
-              </div>
-              <button
-                type="button"
-                className="btn btn-full"
-                onClick={() => void handleGenerate()}
-              >
-                <RefreshIcon size={14} />
-                Generate Password
-              </button>
+              <label className="gen-checkbox">
+                <input
+                  type="checkbox"
+                  checked={genOpts.lowercase}
+                  onChange={(e) =>
+                    setGenOpts((o) => ({
+                      ...o,
+                      lowercase: e.target.checked,
+                    }))
+                  }
+                />
+                Lowercase (a–z)
+              </label>
+              <label className="gen-checkbox">
+                <input
+                  type="checkbox"
+                  checked={genOpts.digits}
+                  onChange={(e) =>
+                    setGenOpts((o) => ({ ...o, digits: e.target.checked }))
+                  }
+                />
+                Numbers (0–9)
+              </label>
+              <label className="gen-checkbox">
+                <input
+                  type="checkbox"
+                  checked={genOpts.symbols}
+                  onChange={(e) =>
+                    setGenOpts((o) => ({ ...o, symbols: e.target.checked }))
+                  }
+                />
+                Symbols
+              </label>
+              <label className="gen-checkbox">
+                <input
+                  type="checkbox"
+                  checked={genOpts.exclude_ambiguous}
+                  onChange={(e) =>
+                    setGenOpts((o) => ({
+                      ...o,
+                      exclude_ambiguous: e.target.checked,
+                    }))
+                  }
+                />
+                Avoid ambiguous
+              </label>
             </div>
+            <button
+              type="button"
+              className="btn btn-full"
+              onClick={() => void handleGenerate()}
+            >
+              <RefreshIcon size={14} />
+              Regenerate
+            </button>
           </div>
         )}
       </main>
 
-      {/* Slim Bottom Utility Bar */}
+      {/* Minimal Bottom Bar (44px, borderless 2-tab + ghost Lock) */}
       <footer className="bottom-bar">
-        <div className="bottom-switch" role="tablist" aria-label="View switch">
+        <div className="bottom-tabs" role="tablist" aria-label="View switch">
           <button
             type="button"
             role="tab"
             aria-selected={view === "vault" || view === "detail"}
-            className={`switch-btn ${view === "vault" || view === "detail" ? "active" : ""}`}
+            className={`bottom-tab ${view === "vault" || view === "detail" ? "active" : ""}`}
             onClick={() => {
               if (view === "detail") {
                 handleBackToVault();
@@ -1677,14 +1590,14 @@ export function App(): React.ReactElement {
               }
             }}
           >
-            <ShieldIcon size={12} />
+            <ShieldIcon size={14} />
             Vault
           </button>
           <button
             type="button"
             role="tab"
             aria-selected={view === "generator"}
-            className={`switch-btn ${view === "generator" ? "active" : ""}`}
+            className={`bottom-tab ${view === "generator" ? "active" : ""}`}
             onClick={() => {
               setSelectedItemId(null);
               setDetail(null);
@@ -1692,29 +1605,19 @@ export function App(): React.ReactElement {
               setView("generator");
             }}
           >
-            <SparkleKeyIcon size={12} />
+            <SparkleKeyIcon size={14} />
             Generator
           </button>
         </div>
 
-        <span className="footer-meta">
-          <span
-            className={`sync-dot ${status.syncing ? "syncing" : ""}`}
-            aria-hidden="true"
-          />
-          <span>
-            seq {status.lastSyncSeq} • {status.itemCount} items
-          </span>
-        </span>
-
         <button
           type="button"
-          className="footer-lock-btn"
+          className="icon-ghost-btn sm"
           aria-label="Lock vault"
+          title="Lock vault"
           onClick={() => void handleLock()}
         >
-          <LockIcon size={12} />
-          Lock
+          <LockIcon size={15} />
         </button>
       </footer>
 
@@ -1736,7 +1639,7 @@ export function App(): React.ReactElement {
               <PasswowldWordmark />
               <button
                 type="button"
-                className="drawer-close"
+                className="icon-ghost-btn sm"
                 aria-label="Close menu"
                 onClick={() => setDrawerOpen(false)}
               >
@@ -1753,7 +1656,7 @@ export function App(): React.ReactElement {
                   {status.accountEmail ?? "Passwowld account"}
                 </div>
                 <div className="account-sub">
-                  {status.syncing ? "Syncing vault…" : "Zero-knowledge synced"}
+                  {status.syncing ? "Syncing…" : "Synced"}
                 </div>
               </div>
             </div>
@@ -1771,8 +1674,8 @@ export function App(): React.ReactElement {
                       setDrawerOpen(false);
                     }}
                   >
-                    <span className="drawer-vault-badge" aria-hidden="true">
-                      <ShieldIcon size={13} />
+                    <span className="drawer-icon" aria-hidden="true">
+                      <ShieldIcon size={14} />
                     </span>
                     <span className="drawer-item-label">All items</span>
                     <span className="drawer-count">{totalVaultItemCount}</span>
@@ -1789,16 +1692,8 @@ export function App(): React.ReactElement {
                         setDrawerOpen(false);
                       }}
                     >
-                      <span
-                        className="drawer-vault-badge"
-                        style={
-                          v.color
-                            ? { background: `${v.color}1a`, color: v.color }
-                            : undefined
-                        }
-                        aria-hidden="true"
-                      >
-                        <FolderIcon size={13} />
+                      <span className="drawer-icon" aria-hidden="true">
+                        <FolderIcon size={14} />
                       </span>
                       <span className="drawer-item-label">{v.name}</span>
                       <span className="drawer-count">{v.itemCount}</span>
@@ -1810,7 +1705,29 @@ export function App(): React.ReactElement {
               <div className="drawer-divider" />
 
               <div>
-                <div className="drawer-section-label">Account &amp; Sync</div>
+                <div className="drawer-section-label">Type</div>
+                <div className="drawer-list">
+                  {TYPE_FILTERS.map((f) => (
+                    <button
+                      key={f.id}
+                      type="button"
+                      className={`drawer-item ${typeFilter === f.id ? "active" : ""}`}
+                      onClick={() => {
+                        setTypeFilter(f.id);
+                        setView("vault");
+                        setDrawerOpen(false);
+                      }}
+                    >
+                      <span className="drawer-item-label">{f.label}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+
+              <div className="drawer-divider" />
+
+              <div>
+                <div className="drawer-section-label">Account</div>
                 <div className="drawer-list">
                   <button
                     type="button"
@@ -1821,7 +1738,9 @@ export function App(): React.ReactElement {
                       void handleSync();
                     }}
                   >
-                    <RefreshIcon size={15} />
+                    <span className="drawer-icon" aria-hidden="true">
+                      <RefreshIcon size={14} />
+                    </span>
                     <span className="drawer-item-label">
                       {status.syncing ? "Syncing…" : "Sync now"}
                     </span>
@@ -1836,7 +1755,9 @@ export function App(): React.ReactElement {
                       setShowPinSetup(true);
                     }}
                   >
-                    <PinIcon size={15} />
+                    <span className="drawer-icon" aria-hidden="true">
+                      <PinIcon size={14} />
+                    </span>
                     <span className="drawer-item-label">
                       {status.hasQuickPin ? "Change PIN" : "Set PIN"}
                     </span>
@@ -1847,7 +1768,9 @@ export function App(): React.ReactElement {
                     className="drawer-item"
                     onClick={() => void handleLock()}
                   >
-                    <LockIcon size={15} />
+                    <span className="drawer-icon" aria-hidden="true">
+                      <LockIcon size={14} />
+                    </span>
                     <span className="drawer-item-label">Lock vault</span>
                   </button>
 
@@ -1856,7 +1779,9 @@ export function App(): React.ReactElement {
                     className="drawer-item danger"
                     onClick={() => void handleLogout()}
                   >
-                    <LogOutIcon size={15} />
+                    <span className="drawer-icon" aria-hidden="true">
+                      <LogOutIcon size={14} />
+                    </span>
                     <span className="drawer-item-label">Sign out</span>
                   </button>
                 </div>
@@ -1869,7 +1794,8 @@ export function App(): React.ReactElement {
                 aria-hidden="true"
               />
               <span>
-                seq {status.lastSyncSeq} • {status.itemCount} items
+                {status.syncing ? "Syncing" : `Synced · seq ${status.lastSyncSeq}`} ·{" "}
+                {status.itemCount} items
               </span>
             </div>
           </aside>

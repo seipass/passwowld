@@ -4,10 +4,10 @@ import type { ApiClient } from "../api";
 import type { EncryptedItemEnvelope, ItemData, VaultEntry } from "../types";
 import {
   cardClass,
-  dangerButtonClass,
   errorMessage,
+  ghostButtonClass,
+  ghostDangerButtonClass,
   itemKindLabel,
-  secondaryButtonClass,
 } from "../utils";
 import { decryptItem } from "../wasm";
 import { ErrorBanner, NoticeBanner } from "./ui";
@@ -124,14 +124,14 @@ export function TrashView(props: {
     >
       <div className="mb-4 flex items-center justify-between gap-2 border-b border-hairline pb-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-ink">Trash</h2>
-          <p className="mt-0.5 text-xs text-muted">
+          <h2 className="text-xl font-semibold tracking-tight text-ink">Trash</h2>
+          <p className="mt-0.5 text-[13px] text-muted">
             Deleted items can be restored or permanently removed.
           </p>
         </div>
         <button
           type="button"
-          className={secondaryButtonClass}
+          className={ghostButtonClass}
           onClick={() => void loadTrash()}
           disabled={loading}
         >
@@ -153,7 +153,7 @@ export function TrashView(props: {
       {loading ? (
         <p className="text-sm text-muted">Loading trash…</p>
       ) : rows.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-hairline bg-ice/60 py-10 text-center text-sm text-muted">
+        <p className="py-10 text-center text-sm text-subtle">
           Trash is empty.
         </p>
       ) : (
@@ -165,11 +165,11 @@ export function TrashView(props: {
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="truncate text-sm font-semibold text-ink">
+                  <span className="truncate text-sm font-medium text-ink">
                     {row.data?.title ?? "(undecryptable item)"}
                   </span>
                   {row.data ? (
-                    <span className="rounded-full bg-ice px-2 py-0.5 text-[10px] font-semibold text-muted">
+                    <span className="text-xs text-subtle">
                       {itemKindLabel(row.data.kind.type)}
                     </span>
                   ) : null}
@@ -181,13 +181,13 @@ export function TrashView(props: {
                         row.envelope.deleted_at
                           ? new Date(row.envelope.deleted_at).toLocaleString()
                           : "recently"
-                      } · rev ${row.envelope.revision}`}
+                      }`}
                 </p>
               </div>
-              <div className="flex shrink-0 gap-1.5">
+              <div className="flex shrink-0 gap-1">
                 <button
                   type="button"
-                  className={secondaryButtonClass}
+                  className={ghostButtonClass}
                   disabled={busyId === row.envelope.id}
                   onClick={() => void handleRestore(row)}
                 >
@@ -195,7 +195,7 @@ export function TrashView(props: {
                 </button>
                 <button
                   type="button"
-                  className={dangerButtonClass}
+                  className={ghostDangerButtonClass}
                   disabled={busyId === row.envelope.id}
                   onClick={() => void handlePermanentDelete(row)}
                 >

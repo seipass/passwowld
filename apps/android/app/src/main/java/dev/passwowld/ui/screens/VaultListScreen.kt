@@ -1,24 +1,23 @@
 package dev.passwowld.ui.screens
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
-import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -28,10 +27,9 @@ import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Star
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.FloatingActionButton
+import androidx.compose.material3.FloatingActionButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -44,10 +42,12 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.passwowld.core.Item
 import dev.passwowld.core.ItemKind
 import dev.passwowld.core.VaultMetadata
@@ -90,6 +90,10 @@ fun VaultListScreen(
                 shape = CircleShape,
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
+                elevation = FloatingActionButtonDefaults.elevation(
+                    defaultElevation = 0.dp,
+                    pressedElevation = 0.dp,
+                ),
             ) {
                 Icon(Icons.Filled.Casino, contentDescription = "Password generator")
             }
@@ -105,8 +109,8 @@ fun VaultListScreen(
 }
 
 /**
- * Proton Pass-style unified Pill Search Top Bar with leading Vault Drawer
- * trigger (Owl / Vault badge), central pill search field, and trailing Sync.
+ * Calm Pill Search Top Bar: leading Owl / Vault drawer button, quiet
+ * `#F4F6F9` search field, and trailing sync trigger.
  */
 @Composable
 fun VaultSearchTopBar(
@@ -118,6 +122,11 @@ fun VaultSearchTopBar(
     onSync: () -> Unit,
 ) {
     val vaultLabel = selectedVault?.name ?: "All items"
+    val searchBg = if (isSystemInDarkTheme()) {
+        MaterialTheme.colorScheme.surfaceVariant
+    } else {
+        Color(0xFFF4F6F9)
+    }
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -129,7 +138,7 @@ fun VaultSearchTopBar(
                     .fillMaxWidth()
                     .padding(horizontal = 8.dp, vertical = 10.dp),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 IconButton(onClick = onOpenDrawer) {
                     if (selectedVault == null) {
@@ -137,11 +146,10 @@ fun VaultSearchTopBar(
                             modifier = Modifier.size(34.dp),
                             shape = CircleShape,
                             color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                         ) {
                             Box(contentAlignment = Alignment.Center) {
                                 PasswowldOwlIcon(
-                                    modifier = Modifier.size(20.dp),
+                                    modifier = Modifier.size(19.dp),
                                     contentDescription = "Open vault drawer",
                                 )
                             }
@@ -157,17 +165,14 @@ fun VaultSearchTopBar(
                 Surface(
                     modifier = Modifier
                         .weight(1f)
-                        .height(44.dp),
+                        .height(42.dp),
                     shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surfaceVariant,
-                    border = BorderStroke(
-                        1.dp,
-                        if (searchQuery.isNotEmpty()) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.outline
-                        },
-                    ),
+                    color = searchBg,
+                    border = if (searchQuery.isNotEmpty()) {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.45f))
+                    } else {
+                        null
+                    },
                 ) {
                     Row(
                         modifier = Modifier
@@ -209,7 +214,7 @@ fun VaultSearchTopBar(
                         if (searchQuery.isNotEmpty()) {
                             IconButton(
                                 onClick = { onSearchChange("") },
-                                modifier = Modifier.size(32.dp),
+                                modifier = Modifier.size(30.dp),
                             ) {
                                 Icon(
                                     imageVector = Icons.Filled.Close,
@@ -225,7 +230,7 @@ fun VaultSearchTopBar(
                 IconButton(onClick = onSync, enabled = !isLoading) {
                     if (isLoading) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(20.dp),
+                            modifier = Modifier.size(18.dp),
                             strokeWidth = 2.dp,
                             color = MaterialTheme.colorScheme.primary,
                         )
@@ -234,6 +239,7 @@ fun VaultSearchTopBar(
                             imageVector = Icons.Filled.Refresh,
                             contentDescription = "Sync vault",
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(20.dp),
                         )
                     }
                 }
@@ -244,11 +250,10 @@ fun VaultSearchTopBar(
 }
 
 /**
- * Proton Pass-inspired Vault Home body:
- * - Horizontal `ItemTypeFilterList` with per-type counts (no Email Alias)
- * - Compact `PinCarousel` when starred items exist
- * - Count + Emerald sync pill row
- * - Icon-led item rows with `2FA` / `Passkey` trailing pills
+ * Clean, calm flat Vault list:
+ * - Minimal borderless filter strip (no counts or inactive borders)
+ * - Pure white rows separated by subtle inset hairline dividers
+ * - Sync status intentionally lives in the Profile tab (zero header clutter)
  */
 @Composable
 fun VaultListContent(
@@ -260,21 +265,6 @@ fun VaultListContent(
     val selectedVault = remember(state.vaults, state.selectedVaultId) {
         state.vaults.firstOrNull { it.id == state.selectedVaultId }
     }
-    val vaultItems = remember(state.items, state.selectedVaultId) {
-        if (state.selectedVaultId == null) {
-            state.items
-        } else {
-            state.items.filter { it.vaultId == state.selectedVaultId }
-        }
-    }
-    val typeCounts = remember(vaultItems) {
-        ItemTypeFilter.entries.associateWith { filter ->
-            vaultItems.count { filter.matches(it.kind) }
-        }
-    }
-    val pinnedItems = remember(vaultItems, state.selectedTypeFilter) {
-        vaultItems.filter { it.favorite && state.selectedTypeFilter.matches(it.kind) }
-    }
     val displayedItems = remember(state.visibleItems, state.selectedVaultId, state.selectedTypeFilter) {
         state.visibleItems.filter { item ->
             (state.selectedVaultId == null || item.vaultId == state.selectedVaultId) &&
@@ -285,37 +275,32 @@ fun VaultListContent(
     Column(modifier = modifier.fillMaxSize()) {
         if (state.isLoading) {
             LinearProgressIndicator(
-                modifier = Modifier.fillMaxWidth(),
-                color = MaterialTheme.colorScheme.secondary,
-                trackColor = MaterialTheme.colorScheme.surfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(2.dp),
+                color = MaterialTheme.colorScheme.primary,
+                trackColor = Color.Transparent,
             )
         }
 
         ItemTypeFilterList(
             selected = state.selectedTypeFilter,
-            counts = typeCounts,
             onSelect = onSelectTypeFilter,
         )
 
         if (state.errorMessage != null) {
-            Card(
+            Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 4.dp),
+                    .padding(horizontal = 16.dp, vertical = 6.dp),
                 shape = RoundedCornerShape(12.dp),
-                colors = CardDefaults.cardColors(
-                    containerColor = MaterialTheme.colorScheme.errorContainer,
-                ),
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.error.copy(alpha = 0.25f),
-                ),
+                color = MaterialTheme.colorScheme.errorContainer,
             ) {
                 Text(
                     text = state.errorMessage,
                     color = MaterialTheme.colorScheme.onErrorContainer,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(12.dp),
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp),
                 )
             }
         }
@@ -332,13 +317,12 @@ fun VaultListContent(
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
                     Surface(
-                        modifier = Modifier.size(68.dp),
-                        shape = RoundedCornerShape(20.dp),
+                        modifier = Modifier.size(64.dp),
+                        shape = RoundedCornerShape(18.dp),
                         color = MaterialTheme.colorScheme.surfaceVariant,
-                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     ) {
                         Box(contentAlignment = Alignment.Center) {
-                            PasswowldOwlIcon(modifier = Modifier.size(40.dp))
+                            PasswowldOwlIcon(modifier = Modifier.size(36.dp))
                         }
                     }
                     Text(
@@ -359,46 +343,22 @@ fun VaultListContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(bottom = 88.dp),
+                contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp),
             ) {
-                if (pinnedItems.isNotEmpty() && state.searchQuery.isBlank()) {
-                    item(key = "pin_carousel") {
-                        PinCarousel(
-                            items = pinnedItems,
-                            onOpenItem = onOpenItem,
+                itemsIndexed(
+                    items = displayedItems,
+                    key = { _, item -> item.id },
+                ) { index, item ->
+                    if (index > 0) {
+                        HorizontalDivider(
+                            modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                            color = MaterialTheme.colorScheme.outline,
                         )
                     }
-                }
-
-                item(key = "status_row") {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 8.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "${selectedVault?.name ?: "All items"} • ${displayedItems.size} items",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            fontWeight = FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f),
-                        )
-                        Spacer(modifier = Modifier.size(8.dp))
-                        SyncStatusPill(
-                            isLoading = state.isLoading,
-                            lastSyncSeq = state.lastSyncSeq,
-                        )
-                    }
-                }
-
-                items(displayedItems, key = { it.id }) { item ->
-                    Box(modifier = Modifier.padding(horizontal = 16.dp, vertical = 5.dp)) {
-                        ItemRowCard(item = item, onClick = { onOpenItem(item) })
-                    }
+                    ItemRow(
+                        item = item,
+                        onClick = { onOpenItem(item) },
+                    )
                 }
             }
         }
@@ -408,262 +368,111 @@ fun VaultListContent(
 @Composable
 private fun ItemTypeFilterList(
     selected: ItemTypeFilter,
-    counts: Map<ItemTypeFilter, Int>,
     onSelect: (ItemTypeFilter) -> Unit,
 ) {
     LazyRow(
         modifier = Modifier.fillMaxWidth(),
         contentPadding = PaddingValues(horizontal = 16.dp, vertical = 10.dp),
-        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        horizontalArrangement = Arrangement.spacedBy(4.dp),
     ) {
         items(ItemTypeFilter.entries, key = { it.name }) { filter ->
             val isSelected = filter == selected
-            val count = counts[filter] ?: 0
             Surface(
                 onClick = { onSelect(filter) },
                 shape = CircleShape,
                 color = if (isSelected) {
-                    MaterialTheme.colorScheme.primary
+                    MaterialTheme.colorScheme.primaryContainer
                 } else {
-                    MaterialTheme.colorScheme.surface
-                },
-                border = if (isSelected) {
-                    null
-                } else {
-                    BorderStroke(1.dp, MaterialTheme.colorScheme.outline)
+                    Color.Transparent
                 },
             ) {
-                Row(
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(5.dp),
-                ) {
-                    Text(
-                        text = filter.label,
-                        style = MaterialTheme.typography.labelMedium,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary
-                        } else {
-                            MaterialTheme.colorScheme.onSurface
-                        },
-                        maxLines = 1,
-                    )
-                    Text(
-                        text = "$count",
-                        style = MaterialTheme.typography.labelSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = if (isSelected) {
-                            MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.85f)
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        maxLines = 1,
-                    )
-                }
+                Text(
+                    text = filter.label,
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = if (isSelected) FontWeight.Medium else FontWeight.Normal,
+                    color = if (isSelected) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurfaceVariant
+                    },
+                    maxLines = 1,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                )
             }
         }
     }
 }
 
 @Composable
-private fun PinCarousel(
-    items: List<Item>,
-    onOpenItem: (Item) -> Unit,
-) {
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 2.dp, bottom = 6.dp),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(5.dp),
-        ) {
-            Icon(
-                imageVector = Icons.Filled.Star,
-                contentDescription = null,
-                tint = PasswowldColors.WarnAmber,
-                modifier = Modifier.size(13.dp),
-            )
-            Text(
-                text = "PINNED",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.Bold,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        }
-        LazyRow(
-            modifier = Modifier.fillMaxWidth(),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 4.dp),
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            items(items, key = { "pin_${it.id}" }) { item ->
-                Surface(
-                    onClick = { onOpenItem(item) },
-                    shape = CircleShape,
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .widthIn(max = 180.dp)
-                            .padding(start = 6.dp, end = 12.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    ) {
-                        ItemIconBadge(
-                            item = item,
-                            size = 26.dp,
-                            cornerRadius = 8.dp,
-                        )
-                        Text(
-                            text = item.title,
-                            style = MaterialTheme.typography.labelMedium,
-                            fontWeight = FontWeight.SemiBold,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                        )
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun SyncStatusPill(
-    isLoading: Boolean,
-    lastSyncSeq: Long,
-) {
-    Surface(
-        shape = CircleShape,
-        color = MaterialTheme.colorScheme.tertiaryContainer,
-        border = BorderStroke(
-            1.dp,
-            MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
-        ),
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp),
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(6.dp)
-                    .background(MaterialTheme.colorScheme.tertiary, CircleShape),
-            )
-            Text(
-                text = if (isLoading) "Syncing" else "Synced • #$lastSyncSeq",
-                style = MaterialTheme.typography.labelSmall,
-                fontWeight = FontWeight.SemiBold,
-                color = MaterialTheme.colorScheme.onTertiaryContainer,
-            )
-        }
-    }
-}
-
-@Composable
-private fun ItemRowCard(
+private fun ItemRow(
     item: Item,
     onClick: () -> Unit,
 ) {
     val hasPasskey = (item.kind as? ItemKind.Login)?.passkeys?.isNotEmpty() == true
+    val trailingBadge = when {
+        item.hasTotp -> "2FA"
+        hasPasskey -> "Passkey"
+        else -> null
+    }
 
-    Card(
+    Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(16.dp),
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            .clickable(onClick = onClick)
+            .padding(horizontal = 16.dp, vertical = 12.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(12.dp),
+        ItemIconBadge(
+            item = item,
+            size = 40.dp,
+            cornerRadius = 10.dp,
+        )
+        Column(
+            modifier = Modifier.weight(1f),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
         ) {
-            ItemIconBadge(
-                item = item,
-                size = 40.dp,
-                cornerRadius = 12.dp,
-            )
-            Column(modifier = Modifier.weight(1f)) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(4.dp),
-                ) {
-                    Text(
-                        text = item.title,
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (item.favorite) {
-                        Icon(
-                            imageVector = Icons.Filled.Star,
-                            contentDescription = "Pinned",
-                            tint = PasswowldColors.WarnAmber,
-                            modifier = Modifier.size(14.dp),
-                        )
-                    }
-                }
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
-                    text = item.displaySubtitle,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    text = item.title,
+                    fontSize = 15.sp,
+                    lineHeight = 20.sp,
+                    fontWeight = FontWeight.Medium,
+                    letterSpacing = (-0.1).sp,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
-            }
-            if (item.hasTotp || hasPasskey) {
-                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                    if (item.hasTotp) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.tertiaryContainer,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.tertiary.copy(alpha = 0.25f),
-                            ),
-                        ) {
-                            Text(
-                                text = "2FA",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.tertiary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
-                    if (hasPasskey) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant,
-                            ),
-                        ) {
-                            Text(
-                                text = "Passkey",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                            )
-                        }
-                    }
+                if (item.favorite) {
+                    Icon(
+                        imageVector = Icons.Filled.Star,
+                        contentDescription = "Favorite",
+                        tint = PasswowldColors.WarnAmber,
+                        modifier = Modifier.size(13.dp),
+                    )
                 }
             }
+            Text(
+                text = item.displaySubtitle,
+                fontSize = 13.sp,
+                lineHeight = 18.sp,
+                fontWeight = FontWeight.Normal,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+        if (trailingBadge != null) {
+            Text(
+                text = trailingBadge,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+            )
         }
     }
 }

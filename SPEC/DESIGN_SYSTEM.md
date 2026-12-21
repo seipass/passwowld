@@ -176,3 +176,34 @@ All three clients adopt a cohesive **Proton Pass-inspired structural layout** (w
   - Top bar with back arrow, title, favorite star, and vault badge.
   - **Grouped Rounded-2xl Field Cards** with subtle `HorizontalDivider` between Username / Email / Password / Ice-blue TOTP card / Passkeys / Websites / Notes.
 
+---
+
+## 7. Anti-Slop, Typography & Visual Restraint Rules (MANDATORY)
+
+To keep Passwowld genuinely calm, low-cognitive-load, and free of "AI Slop", EVERY client MUST follow these strict craft rules:
+
+1. **Real Bundled Typography (Zero OS-Fallback Soup)**:
+   - `apps/web` and `apps/extension` MUST import `@fontsource-variable/inter` (`"Inter Variable"`) and `@fontsource-variable/jetbrains-mono` (`"JetBrains Mono Variable"`) locally so typography renders crisply on Linux, macOS, and Windows with zero external CDN requests.
+   - Enable `font-feature-settings: "cv02", "cv03", "cv04", "cv11"` on Inter and `font-variant-numeric: tabular-nums` on counts, TOTP codes, and timers.
+   - Weight restraint: Body `400`, Nav/List titles/Buttons `500`, Headings/Wordmark `600`–`700`. Never apply `font-bold` to secondary buttons, labels, or small chips.
+   - Android (`apps/android`) MUST define an explicit, refined Material 3 `Typography` object in `Theme.kt` with restrained weights (`Normal`, `Medium`, `SemiBold`) and optical letter-spacing.
+2. **Zero Pill Spam & Zero Boxes-Inside-Boxes**:
+   - **Never wrap plain counts, section headers, or secondary actions in bordered pills.**
+     - Sidebar counts: plain muted text (`5`, `2`), never pills.
+     - Section headings (`SUGGESTIONS FOR GITHUB.COM`, `VAULTS`): plain muted `11px` uppercase text, never bordered blue pills.
+     - Secondary actions (`Copy`, `Reveal`, `History`, `Star`, `Trash`, `Lock`, `Settings`): borderless ghost text/icon buttons (`hover:bg-[#F3F6FA]`), never bordered pill stacks.
+   - **Never nest bordered boxes inside bordered cards** (e.g., no bordered TOTP box or Passkey box inside a field card). Prefer clean pure-white surfaces (`#FFFFFF`) with single `1px solid #EAEEF4` hairline dividers and generous whitespace.
+   - **Maximum ONE flat solid `#2345E6` primary CTA per view** — **zero glowing colored drop shadows** (`no shadow-[0_4px_14px_rgba(35,69,230,0.24)]`).
+3. **Calm Neutral Palette (90% White & Quiet Slate, 10% Brand Blue)**:
+   - Sidebar uses whisper-quiet cool off-white `#F7F9FC` (NOT saturated blue).
+   - Main workspace, list, detail, and extension popup use pure `#FFFFFF` with `1px solid #EAEEF4` structural hairlines.
+   - Active row selection uses a soft wash (`#F0F4FF` with `#2345E6` text) with **no outer border box**.
+   - Item icons use cohesive, restrained neutral-slate squircles (`bg-[#F3F6FA] text-[#475569]`, active `bg-[#EEF2FF] text-[#2345E6]`) — **no rainbow pastel green/yellow/purple/pink badge clutter**.
+4. **Zero Technical Noise in Primary Views**:
+   - Do NOT display `seq 51`, `rev 4`, `Live SSE`, `SHA1`, `base_domain`, or raw ISO timestamps in primary headers or item list rows. Keep sync status as a quiet tiny `6px` dot (with hover tooltip) and show technical metadata only in Settings / Revision History.
+   - Web Vault: Remove redundant horizontal `PINNED` strips and overflowing horizontal 7-pill filter bars; use one compact type dropdown (`All types ▾`) + plain sort toggle.
+   - Extension Popup: Remove overflowing filter-chip strips and 4-button action stacks (`⚡ Fill` / `User` / `Pass` / `2FA`) under every row; show clean single-line rows with ONE quiet `Fill` trigger on hover/right (click row for clean Detail view), and a minimal borderless bottom nav (`Vault` / `Generator` + quiet `Lock` icon).
+5. **Tactile Restraint**:
+   - Pressable buttons use `transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease, color 150ms ease` and `:active { transform: scale(0.97); }` (never `transition: all`). Zero animation on keyboard-triggered actions (`⌘K`, arrow keys).
+
+
