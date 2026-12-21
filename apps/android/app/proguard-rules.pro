@@ -1,6 +1,8 @@
 # Keep UniFFI / JNA bindings
 -keep class com.sun.jna.** { *; }
 -keepclassmembers class * extends com.sun.jna.** { public *; }
+-dontwarn java.awt.**
+-dontwarn javax.swing.**
 -keep class uniffi.passwowld_bindings_uniffi.** { *; }
 
 # Keep kotlinx.serialization DTOs
