@@ -123,3 +123,56 @@ All clients MUST render the exact same canonical Owl Mark geometry (`viewBox="0 
    - `PasswowldOwlIcon` & `PasswowldWordmark` composables + `ic_passwowld_owl.xml` vector drawable.
    - `PasswowldTheme` defaults to crisp Material 3 Light (`#F7FBFF` background, `#FFFFFF` cards, `#F2FAFE` ice-blue containers, `#2345E6` primary, `#5068FC` owl accent) and smoothly adapts to harmonious Deep Navy Dark when system dark mode is active.
    - Primary buttons use `CircleShape` (pill), cards use `RoundedCornerShape(16.dp)` with subtle `1.dp` `#E5ECF4` outline.
+
+---
+
+## 6. Cross-Platform Layout Architecture (Proton Pass-Inspired)
+
+All three clients adopt a cohesive **Proton Pass-inspired structural layout** (without Email Alias UI, which is explicitly out of scope per `AGENTS.md` §1.5), styled exclusively with Passwowld Clean Light tokens and Owl branding:
+
+### 6.1 Web Vault (`apps/web`) — Full-Viewport Master-Detail App Shell
+- **Viewport Frame**: Edge-to-edge `h-screen overflow-hidden flex` desktop workspace (responsive collapse on mobile) — no floating outer boxed container.
+- **Left Navigation Sidebar (`248px` fixed, full viewport height, `#F2FAFE` ice-blue surface, right border `#E5ECF4`)**:
+  - Top brand bar: `<PasswowldWordmark />` + compact `Live SSE` emerald indicator.
+  - `VAULTS` section with inline `+` vault-create icon button, `All items` (with total count), individual vaults (colored icon pill + name + count + hover share/rename/delete actions), and `Trash`.
+  - `TOOLS` / `SECURITY` section: `Watchtower`, `Password generator`, `Import / Export`.
+  - Pinned bottom account footer: user avatar initial + email, `Settings`, `Lock`, and `Sign out`.
+- **Right Workspace Column (`flex-1 flex flex-col min-w-0`)**:
+  - **Top Action Header (`56px` height, `#FFFFFF`, bottom border `#E5ECF4`)**:
+    - Prominent pill Global Search bar (`Search in <current vault>… ⌘K`) occupying the main horizontal span.
+    - Primary `#2345E6` rounded-full **`+ Create item ▾`** button with dropdown for item kinds (`Login`, `Secure note`, `Card`, `Identity`, `SSH key`, `API credential`).
+  - **Pinned / Favorites Strip** (rendered below header when favorite items exist): compact horizontal scrollable pill buttons (item icon + title) for one-click jump to starred items.
+  - **Split Master-Detail Body (`flex-1 flex min-h-0`)**:
+    - **Middle Item List Pane (`340px`, `#FFFFFF`, right border `#E5ECF4`, scrollable)**: compact top toolbar showing item type filter chips/selector + sort/count, followed by dense icon-led item rows (36px rounded-xl category/initial icon badge, title, subtitle, subtle `2FA` / `★` indicators, `#EEF2FF` selected highlight).
+    - **Right Item Detail Panel (`flex-1`, `#F7FBFF` / `#FFFFFF`, scrollable)**:
+      - Sticky header with 44px rounded-xl item icon, large title, vault pill badge, star toggle, `Edit` pill CTA, `History`, and `Trash`.
+      - **Grouped Field Cards**: related fields grouped inside crisp white `rounded-2xl` cards (`1px solid #E5ECF4`) separated by internal `#E5ECF4` hairline dividers (Credentials card: Username / Email / Password + strength bar / Ice-blue TOTP block; Websites & Passkeys card; Custom Fields card; Notes card; Encrypted Attachments card).
+
+### 6.2 Browser Extension Popup (`apps/extension`) — Unified Search Header + Drawer + Suggestions/All List
+- **Compact `380px × 580px` Viewport** (`#F7FBFF` / `#FFFFFF`, flex column):
+  - **Unified Top Header**:
+    - Left: Menu button (`☰`, toggles slide-over Vault & Account Drawer with `Passw[🦉]wld` header, vault filter list, Sync, Change PIN, Lock, Sign out).
+    - Center: Always-accessible pill Search bar (`Search in Passwowld…`) — no separate Search tab needed.
+    - Right: Vivid `#2345E6` circular quick-action button (Generator / quick tools).
+  - **Compact Type Filter Strip**: horizontal pill chips (`All`, `Login`, `Card`, `Note`, `SSH`, `API`) + subtle sync status pill (`Synced`).
+  - **Main Scrollable Body**:
+    - **Section 1 — Suggestions for `<current-host>`** (when matches exist for active tab): prominent ice-blue/white grouped card with icon-led rows and quick `Fill` / `User` / `Pass` / `2FA` pill buttons.
+    - **Section 2 — All Items**: scrollable list of remaining vault items with 34px rounded-xl icon badges; clicking any row opens an in-popup **Item Detail View** (back arrow + grouped credential card + one-tap copy + live TOTP).
+  - **Slim Bottom Utility Bar**: `Vault` / `Generator` switcher + sync cursor (`seq … • N items`) + `Lock`.
+
+### 6.3 Android App (`apps/android`) — Modal Vault Drawer + Collapsible Search Top Bar + 3-Tab Bottom Bar
+- **`ModalNavigationDrawer`** (Proton Pass Vault Drawer):
+  - Header with `<PasswowldWordmark />` and account email/sync pill.
+  - `All items` (count), individual vaults with colored icon badges and counts, `Lock vault`, and `Settings`.
+- **`Scaffold` with 3-Tab `NavigationBar` (Bottom Bar)**:
+  - `Vault` (Home list), `Generator` (inline/sheet password & passphrase generator), `Profile` (Settings, Sync status, Biometric Quick Unlock, Lock/Sign out).
+- **Home (`VaultListScreen.kt`)**:
+  - **Search Top Bar**: leading Vault Drawer icon button (Owl/Vault badge), central pill search input (`Search in All items…`), trailing Sync icon button.
+  - **Horizontal `ItemTypeFilterList`**: scrollable pill chips with per-type counts (`All`, `Logins`, `Notes`, `Cards`, `Identities`, `SSH`, `API`).
+  - **Pinned Carousel (`PinCarousel`)**: compact horizontal row of starred items when favorites exist.
+  - **Icon-Led Item Rows**: 40dp rounded-xl category/monogram icon badge, bold title, muted subtitle, trailing `2FA` / `Passkey` pills.
+  - **Circular Primary FAB** (`#2345E6`, white icon) for quick Generator/action access.
+- **Detail (`ItemDetailScreen.kt`)**:
+  - Top bar with back arrow, title, favorite star, and vault badge.
+  - **Grouped Rounded-2xl Field Cards** with subtle `HorizontalDivider` between Username / Email / Password / Ice-blue TOTP card / Passkeys / Websites / Notes.
+
