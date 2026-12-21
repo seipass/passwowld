@@ -7,9 +7,9 @@
         android:name=".PasswowldApp"
         android:allowBackup="false"
         android:fullBackupContent="false"
-        android:icon="@drawable/ic_passwowld"
+        android:icon="@mipmap/ic_launcher"
         android:label="@string/app_name"
-        android:roundIcon="@drawable/ic_passwowld"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.Passwowld"
         android:usesCleartextTraffic="false">
