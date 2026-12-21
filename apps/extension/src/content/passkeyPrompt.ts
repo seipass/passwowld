@@ -7,6 +7,7 @@
  * - Uses ONLY `document.createElement` + `textContent` (zero `innerHTML`).
  */
 import type { PasskeySummary } from "../shared/messages";
+import { createOwlSvgElement, DESIGN_FONT_SANS } from "./brand";
 
 const PROMPT_CSS = `
   :host {
@@ -18,49 +19,54 @@ const PROMPT_CSS = `
     align-items: flex-start;
     justify-content: center;
     padding-top: 12vh;
-    background: rgba(2, 6, 23, 0.58);
-    backdrop-filter: blur(2px);
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    background: rgba(26, 27, 36, 0.28);
+    backdrop-filter: blur(6px);
+    -webkit-backdrop-filter: blur(6px);
+    font-family: ${DESIGN_FONT_SANS};
   }
   .card {
     box-sizing: border-box;
     width: min(420px, 92vw);
-    background: #0f172a;
-    color: #f8fafc;
-    border: 1px solid #334155;
-    border-radius: 14px;
-    padding: 18px;
-    box-shadow: 0 24px 64px rgba(2, 6, 23, 0.7);
+    background: #FFFFFF;
+    color: #1A1B24;
+    border: 1px solid #C7DCFF;
+    border-radius: 20px;
+    padding: 20px;
+    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.14), 0 4px 12px rgba(35, 69, 230, 0.08);
   }
   .badge {
-    display: inline-block;
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: 11px;
     font-weight: 700;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #93c5fd;
-    background: #1e3a8a;
-    padding: 3px 8px;
-    border-radius: 999px;
-    margin-bottom: 10px;
+    color: #2345E6;
+    background: #F2FAFE;
+    border: 1px solid #C7DCFF;
+    padding: 4px 10px;
+    border-radius: 9999px;
+    margin-bottom: 12px;
   }
   .title {
     font-size: 16px;
     font-weight: 700;
+    letter-spacing: -0.015em;
     margin: 0 0 6px;
-    color: #f8fafc;
+    color: #1A1B24;
     word-break: break-word;
   }
   .desc {
     font-size: 13px;
-    line-height: 1.45;
-    color: #cbd5e1;
-    margin: 0 0 14px;
+    line-height: 1.5;
+    color: #5B6478;
+    margin: 0 0 16px;
     word-break: break-word;
   }
   .list {
     list-style: none;
-    margin: 0 0 14px;
+    margin: 0 0 16px;
     padding: 0;
     display: flex;
     flex-direction: column;
@@ -72,32 +78,34 @@ const PROMPT_CSS = `
     box-sizing: border-box;
     width: 100%;
     text-align: left;
-    border: 1px solid #334155;
-    background: #1e293b;
-    color: #f8fafc;
-    border-radius: 10px;
+    border: 1px solid #E5ECF4;
+    background: #F7FBFF;
+    color: #1A1B24;
+    border-radius: 12px;
     padding: 10px 12px;
     cursor: pointer;
     font-family: inherit;
     display: flex;
     flex-direction: column;
     gap: 2px;
+    transition: background 120ms ease, border-color 120ms ease;
   }
   .option[data-selected="true"] {
-    border-color: #3b82f6;
-    background: #172554;
+    border-color: #5068FC;
+    background: #EEF2FF;
   }
   .option:hover {
-    border-color: #60a5fa;
+    border-color: #C7DCFF;
+    background: #EAF6FD;
   }
   .opt-title {
     font-size: 13px;
     font-weight: 600;
-    color: #f8fafc;
+    color: #1A1B24;
   }
   .opt-user {
     font-size: 12px;
-    color: #94a3b8;
+    color: #5B6478;
     word-break: break-all;
   }
   .actions {
@@ -110,24 +118,34 @@ const PROMPT_CSS = `
     font-family: inherit;
     font-size: 13px;
     font-weight: 600;
-    padding: 8px 14px;
-    border-radius: 8px;
+    padding: 9px 16px;
+    border-radius: 9999px;
     cursor: pointer;
+    transition: background 120ms ease, transform 100ms ease, box-shadow 120ms ease;
+  }
+  button.btn:active {
+    transform: scale(0.98);
   }
   button.cancel {
-    color: #e2e8f0;
-    background: #1e293b;
-    border: 1px solid #334155;
+    color: #1A1B24;
+    background: #E5ECF4;
+    border: 1px solid #E5ECF4;
   }
   button.cancel:hover {
-    background: #334155;
+    background: #D8E2EE;
   }
   button.primary {
-    color: #ffffff;
-    background: #2563eb;
+    color: #FFFFFF;
+    background: #2345E6;
+    box-shadow: 0 4px 14px rgba(35, 69, 230, 0.24);
   }
   button.primary:hover {
-    background: #1d4ed8;
+    background: #1C38C4;
+  }
+  button.primary:focus-visible,
+  button.cancel:focus-visible {
+    outline: 2px solid #5068FC;
+    outline-offset: 2px;
   }
 `;
 
@@ -158,7 +176,10 @@ export class PasskeyPromptController {
 
       const badge = document.createElement("span");
       badge.className = "badge";
-      badge.textContent = "Passwowld Passkey";
+      badge.append(
+        createOwlSvgElement({ size: 13 }),
+        document.createTextNode("Passwowld Passkey"),
+      );
 
       const title = document.createElement("h3");
       title.className = "title";
@@ -246,7 +267,10 @@ export class PasskeyPromptController {
 
       const badge = document.createElement("span");
       badge.className = "badge";
-      badge.textContent = "Passwowld Passkey";
+      badge.append(
+        createOwlSvgElement({ size: 13 }),
+        document.createTextNode("Passwowld Passkey"),
+      );
 
       const title = document.createElement("h3");
       title.className = "title";

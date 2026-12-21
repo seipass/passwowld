@@ -13,6 +13,7 @@ import {
   CLIPBOARD_AUTO_CLEAR_MS,
   type OriginMatchSummary,
 } from "../shared/messages";
+import { createOwlSvgElement, DESIGN_FONT_SANS } from "./brand";
 import { copyWithAutoClear, fillInputElement } from "./domFill";
 import type { DetectedLoginForm } from "./formDetector";
 import { sendContentMessage } from "./runtime";
@@ -30,43 +31,51 @@ interface Attachment {
   cleanup: () => void;
 }
 
+const TRIGGER_WIDTH = 28;
+const TRIGGER_HEIGHT = 22;
+
 const ICON_CSS = `
   :host {
     all: initial;
     position: fixed;
     z-index: 2147483646;
-    width: 24px;
-    height: 24px;
+    width: ${TRIGGER_WIDTH}px;
+    height: ${TRIGGER_HEIGHT}px;
     pointer-events: auto;
   }
   button {
     all: initial;
     box-sizing: border-box;
-    width: 24px;
-    height: 24px;
-    border-radius: 6px;
+    width: ${TRIGGER_WIDTH}px;
+    height: ${TRIGGER_HEIGHT}px;
+    border-radius: 9999px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #1d4ed8;
-    color: #ffffff;
+    background: #EEF4FF;
+    border: 1px solid #C7DCFF;
+    color: #5068FC;
     cursor: pointer;
-    box-shadow: 0 1px 3px rgba(15, 23, 42, 0.25);
-    transition: transform 120ms ease, background 120ms ease;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    box-shadow: 0 1px 3px rgba(35, 69, 230, 0.14);
+    transition: transform 120ms ease, background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+    font-family: ${DESIGN_FONT_SANS};
   }
   button:hover {
-    background: #1e40af;
+    background: #E2EBFF;
+    border-color: #5068FC;
+    box-shadow: 0 2px 8px rgba(80, 104, 252, 0.22);
     transform: scale(1.05);
   }
+  button:active {
+    transform: scale(0.97);
+  }
   button:focus-visible {
-    outline: 2px solid #93c5fd;
-    outline-offset: 1px;
+    outline: 2px solid #5068FC;
+    outline-offset: 2px;
   }
   svg {
-    width: 14px;
-    height: 14px;
     display: block;
+    pointer-events: none;
   }
 `;
 
@@ -76,51 +85,73 @@ const POPOVER_CSS = `
     position: fixed;
     z-index: 2147483647;
     pointer-events: auto;
-    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+    font-family: ${DESIGN_FONT_SANS};
   }
   .panel {
     box-sizing: border-box;
-    min-width: 260px;
-    max-width: 340px;
-    background: #0f172a;
-    color: #f8fafc;
-    border: 1px solid #334155;
-    border-radius: 10px;
-    box-shadow: 0 12px 32px rgba(2, 6, 23, 0.45);
+    min-width: 276px;
+    max-width: 348px;
+    background: #FFFFFF;
+    color: #1A1B24;
+    border: 1px solid #C7DCFF;
+    border-radius: 16px;
+    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.12), 0 4px 12px rgba(35, 69, 230, 0.08);
     overflow: hidden;
   }
   .header {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 12px;
+    gap: 8px;
+    padding: 9px 12px;
+    background: #F2FAFE;
+    border-bottom: 1px solid #E5ECF4;
+  }
+  .brand {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-size: 11px;
-    font-weight: 600;
-    letter-spacing: 0.04em;
+    font-weight: 800;
+    letter-spacing: 0.06em;
     text-transform: uppercase;
-    color: #94a3b8;
-    border-bottom: 1px solid #1e293b;
+    color: #1A1B24;
+  }
+  .hint {
+    font-size: 10px;
+    font-weight: 600;
+    color: #5B6478;
+    background: #FFFFFF;
+    border: 1px solid #E5ECF4;
+    border-radius: 6px;
+    padding: 2px 6px;
+    letter-spacing: 0.02em;
   }
   .list {
     list-style: none;
     margin: 0;
-    padding: 4px;
-    max-height: 220px;
+    padding: 6px;
+    max-height: 232px;
     overflow-y: auto;
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
   }
   .item {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 8px;
-    padding: 8px 10px;
-    border-radius: 6px;
+    gap: 10px;
+    padding: 9px 10px;
+    border-radius: 12px;
     cursor: pointer;
     font-size: 13px;
+    transition: background 100ms ease, box-shadow 100ms ease;
   }
   .item[data-active="true"],
   .item:hover {
-    background: #1e293b;
+    background: #EEF2FF;
+    box-shadow: inset 0 0 0 1px #C7DCFF;
   }
   .meta {
     min-width: 0;
@@ -129,14 +160,15 @@ const POPOVER_CSS = `
     gap: 2px;
   }
   .title {
-    color: #f8fafc;
+    color: #1A1B24;
     font-weight: 600;
+    font-size: 13px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .username {
-    color: #94a3b8;
+    color: #5B6478;
     font-size: 12px;
     white-space: nowrap;
     overflow: hidden;
@@ -145,33 +177,44 @@ const POPOVER_CSS = `
   .badge {
     flex-shrink: 0;
     font-size: 10px;
-    font-weight: 600;
-    padding: 2px 6px;
-    border-radius: 999px;
-    background: #1d4ed8;
-    color: #eff6ff;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    padding: 2px 7px;
+    border-radius: 9999px;
+    background: #ECFDF5;
+    color: #16A34A;
+    border: 1px solid #BBF7D0;
   }
   .footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 6px 12px;
-    border-top: 1px solid #1e293b;
+    padding: 8px 12px;
+    background: #F2FAFE;
+    border-top: 1px solid #E5ECF4;
     font-size: 11px;
-    color: #94a3b8;
+    color: #5B6478;
   }
   .toggle {
-    display: flex;
+    display: inline-flex;
     align-items: center;
-    gap: 5px;
+    gap: 6px;
     cursor: pointer;
     user-select: none;
+    font-weight: 500;
+    color: #5B6478;
+  }
+  .toggle input[type="checkbox"] {
+    accent-color: #2345E6;
+    margin: 0;
+    cursor: pointer;
   }
   .empty {
-    padding: 12px;
+    padding: 16px 14px;
     font-size: 12px;
-    color: #94a3b8;
+    color: #5B6478;
     text-align: center;
+    line-height: 1.45;
   }
 `;
 
@@ -256,8 +299,7 @@ export class InlineAutofillController {
     iconButton.type = "button";
     iconButton.title = "Autofill with Passwowld";
     iconButton.setAttribute("aria-label", "Autofill with Passwowld");
-    iconButton.innerHTML =
-      '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2 4 5v6c0 5 3.4 9.7 8 11 4.6-1.3 8-6 8-11V5l-8-3z"/><path d="M9.5 12.2 11.3 14l3.5-4"/></svg>';
+    iconButton.append(createOwlSvgElement({ size: 14 }));
     iconShadow.append(iconStyle, iconButton);
 
     // 2. Popover dropdown inside Closed Shadow DOM (host.shadowRoot === null).
@@ -413,11 +455,16 @@ export class InlineAutofillController {
 
     const header = document.createElement("div");
     header.className = "header";
-    const title = document.createElement("span");
-    title.textContent = "Passwowld";
+    const brand = document.createElement("span");
+    brand.className = "brand";
+    brand.append(
+      createOwlSvgElement({ size: 14 }),
+      document.createTextNode("Passwowld"),
+    );
     const hint = document.createElement("span");
+    hint.className = "hint";
     hint.textContent = "↑↓ Enter";
-    header.append(title, hint);
+    header.append(brand, hint);
     panel.append(header);
 
     if (this.locked) {
@@ -550,9 +597,8 @@ export class InlineAutofillController {
     }
 
     att.iconHost.style.display = "block";
-    const iconSize = 24;
-    const top = Math.round(rect.top + (rect.height - iconSize) / 2);
-    const left = Math.round(rect.right - iconSize - 6);
+    const top = Math.round(rect.top + (rect.height - TRIGGER_HEIGHT) / 2);
+    const left = Math.round(rect.right - TRIGGER_WIDTH - 6);
     att.iconHost.style.top = `${Math.max(4, top)}px`;
     att.iconHost.style.left = `${Math.max(4, left)}px`;
 
@@ -560,7 +606,7 @@ export class InlineAutofillController {
       const popTop = Math.round(rect.bottom + 6);
       const popLeft = Math.min(
         Math.max(8, Math.round(rect.left)),
-        Math.max(8, window.innerWidth - 348),
+        Math.max(8, window.innerWidth - 356),
       );
       att.popoverHost.style.top = `${popTop}px`;
       att.popoverHost.style.left = `${popLeft}px`;

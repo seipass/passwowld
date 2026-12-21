@@ -9,11 +9,13 @@ import type {
   UrlMatchMode,
 } from "../types";
 import {
+  cardClass,
   dangerButtonClass,
   defaultKindData,
   inputClass,
   primaryButtonClass,
   secondaryButtonClass,
+  selectClass,
 } from "../utils";
 import { parseTotpInput } from "../wasm";
 import { GeneratorModal } from "./GeneratorModal";
@@ -164,13 +166,13 @@ export function ItemEditor(props: {
   return (
     <section
       aria-label={props.mode === "new" ? "New item" : "Edit item"}
-      className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm"
+      className={`${cardClass} p-5 sm:p-6`}
     >
-      <div className="mb-4 flex items-center justify-between gap-2">
-        <h2 className="text-base font-semibold text-neutral-900">
+      <div className="mb-4 flex items-center justify-between gap-2 border-b border-hairline pb-3">
+        <h2 className="text-lg font-bold tracking-tight text-ink">
           {props.mode === "new" ? "New item" : `Edit: ${props.initialItem.title}`}
         </h2>
-        <label className="flex items-center gap-1.5 text-sm text-neutral-700">
+        <label className="flex cursor-pointer items-center gap-1.5 rounded-full border border-hairline bg-ice px-3 py-1 text-xs font-medium text-ink">
           <input
             type="checkbox"
             checked={item.favorite}
@@ -224,7 +226,7 @@ export function ItemEditor(props: {
 
         {/* --- Login --- */}
         {item.kind.type === "login" ? (
-          <div className="space-y-3 border-t border-neutral-100 pt-3">
+          <div className="space-y-3 border-t border-hairline pt-3">
             <div className="grid gap-3 sm:grid-cols-2">
               <Field id="login-username" label="Username">
                 <input
@@ -314,13 +316,13 @@ export function ItemEditor(props: {
                 </button>
               </div>
               {totpError ? (
-                <p className="mt-1 text-xs text-red-700">{totpError}</p>
+                <p className="mt-1 text-xs text-danger">{totpError}</p>
               ) : null}
             </Field>
 
             <div className="space-y-2">
               <div className="flex items-center justify-between">
-                <span className="text-sm font-medium text-neutral-700">
+                <span className="text-sm font-medium text-ink">
                   Websites / URIs
                 </span>
                 <button
@@ -360,7 +362,7 @@ export function ItemEditor(props: {
                   />
                   <select
                     aria-label={`Match mode ${idx + 1}`}
-                    className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-xs"
+                    className={selectClass}
                     value={u.match_mode}
                     onChange={(e) => {
                       if (item.kind.type !== "login") return;
@@ -420,7 +422,7 @@ export function ItemEditor(props: {
 
         {/* --- Card --- */}
         {item.kind.type === "card" ? (
-          <div className="grid gap-3 border-t border-neutral-100 pt-3 sm:grid-cols-2">
+          <div className="grid gap-3 border-t border-hairline pt-3 sm:grid-cols-2">
             <Field id="card-holder" label="Cardholder name">
               <input
                 id="card-holder"
@@ -529,7 +531,7 @@ export function ItemEditor(props: {
 
         {/* --- Identity --- */}
         {item.kind.type === "identity" ? (
-          <div className="grid gap-3 border-t border-neutral-100 pt-3 sm:grid-cols-2">
+          <div className="grid gap-3 border-t border-hairline pt-3 sm:grid-cols-2">
             {(
               [
                 ["full_name", "Full name"],
@@ -571,7 +573,7 @@ export function ItemEditor(props: {
 
         {/* --- SSH key --- */}
         {item.kind.type === "ssh_key" ? (
-          <div className="space-y-3 border-t border-neutral-100 pt-3">
+          <div className="space-y-3 border-t border-hairline pt-3">
             <Field id="ssh-pub" label="Public key">
               <textarea
                 id="ssh-pub"
@@ -632,7 +634,7 @@ export function ItemEditor(props: {
 
         {/* --- API credential --- */}
         {item.kind.type === "api_credential" ? (
-          <div className="grid gap-3 border-t border-neutral-100 pt-3 sm:grid-cols-2">
+          <div className="grid gap-3 border-t border-hairline pt-3 sm:grid-cols-2">
             <Field id="api-service" label="Service">
               <input
                 id="api-service"
@@ -684,7 +686,7 @@ export function ItemEditor(props: {
         ) : null}
 
         {/* --- Common fields: tags, custom fields, notes --- */}
-        <div className="space-y-3 border-t border-neutral-100 pt-3">
+        <div className="space-y-3 border-t border-hairline pt-3">
           <Field id="item-tags" label="Tags (comma-separated)">
             <input
               id="item-tags"
@@ -697,7 +699,7 @@ export function ItemEditor(props: {
 
           <div className="space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-sm font-medium text-neutral-700">
+              <span className="text-sm font-medium text-ink">
                 Custom fields
               </span>
               <button
@@ -734,7 +736,7 @@ export function ItemEditor(props: {
                 />
                 <select
                   aria-label="Field kind"
-                  className="rounded-md border border-neutral-300 bg-white px-2 py-2 text-xs"
+                  className={selectClass}
                   value={cf.kind}
                   onChange={(e) =>
                     updateCustomField(idx, {

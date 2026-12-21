@@ -13,6 +13,7 @@ import {
   inputClass,
   primaryButtonClass,
   secondaryButtonClass,
+  selectClass,
 } from "../utils";
 import {
   confirmVaultKeyRotation,
@@ -202,9 +203,9 @@ export function VaultSharingModal(props: {
       onClose={props.onClose}
       maxWidthClass="max-w-xl"
     >
-      <p className="mb-3 text-xs text-neutral-500">
-        Key version <span className="font-mono">{props.vault.envelope.key_version}</span> ·{" "}
-        revision <span className="font-mono">{props.vault.envelope.revision}</span>. Vault
+      <p className="mb-3 rounded-xl border border-hairline bg-ice px-3 py-2 text-xs text-muted">
+        Key version <span className="font-mono font-semibold text-ink">{props.vault.envelope.key_version}</span> ·{" "}
+        revision <span className="font-mono font-semibold text-ink">{props.vault.envelope.revision}</span>. Vault
         keys are sealed with ephemeral X25519 ECDH and signed with your Ed25519 identity key.
       </p>
 
@@ -220,30 +221,30 @@ export function VaultSharingModal(props: {
       ) : null}
 
       <div className="mb-4">
-        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
           Members ({members.length})
         </h3>
         {loading ? (
-          <p className="text-sm text-neutral-500">Loading members…</p>
+          <p className="text-sm text-muted">Loading members…</p>
         ) : (
-          <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
+          <ul className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-page">
             {members.map((m) => {
               const isSelf = m.account_id === props.currentAccountId;
               return (
                 <li
                   key={m.account_id}
-                  className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-neutral-900">
+                    <div className="truncate text-sm font-semibold text-ink">
                       {m.email_normalized}
                       {isSelf ? (
-                        <span className="ml-1.5 text-xs font-normal text-neutral-500">
-                          (you)
+                        <span className="ml-1.5 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">
+                          you
                         </span>
                       ) : null}
                     </div>
-                    <div className="text-xs text-neutral-500">
+                    <div className="text-xs text-muted">
                       {m.wrap_kind} · kv {m.key_version}
                     </div>
                   </div>
@@ -251,7 +252,7 @@ export function VaultSharingModal(props: {
                     {isOwner ? (
                       <select
                         aria-label={`Role for ${m.email_normalized}`}
-                        className="rounded-md border border-neutral-300 bg-white px-2 py-1 text-xs"
+                        className={selectClass}
                         value={m.role}
                         disabled={busy}
                         onChange={(e) =>
@@ -268,7 +269,7 @@ export function VaultSharingModal(props: {
                         ))}
                       </select>
                     ) : (
-                      <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-700">
+                      <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand">
                         {m.role}
                       </span>
                     )}
@@ -291,12 +292,12 @@ export function VaultSharingModal(props: {
       </div>
 
       {isOwner ? (
-        <div className="space-y-4 border-t border-neutral-100 pt-4">
+        <div className="space-y-4 border-t border-hairline pt-4">
           <form onSubmit={(e) => void handleShare(e)} className="space-y-3">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
               Add member by email
             </h3>
-            <div className="grid gap-2 sm:grid-cols-[1fr_7rem]">
+            <div className="grid gap-2.5 sm:grid-cols-[1fr_7.5rem]">
               <Field id="share-email" label="Account email">
                 <input
                   id="share-email"
@@ -334,12 +335,12 @@ export function VaultSharingModal(props: {
             </button>
           </form>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-md border border-neutral-200 bg-neutral-50 p-3">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-border bg-ice p-3.5">
             <div>
-              <div className="text-sm font-medium text-neutral-900">
+              <div className="text-sm font-semibold text-ink">
                 Rotate Vault Key
               </div>
-              <div className="text-xs text-neutral-500">
+              <div className="text-xs text-muted">
                 Generate a fresh VaultKey and re-seal for all current members.
               </div>
             </div>

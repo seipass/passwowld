@@ -3,6 +3,7 @@ import type { PasswowldClient } from "@passwowld/wasm";
 import type { ApiClient } from "../api";
 import type { EncryptedItemEnvelope, ItemData, VaultEntry } from "../types";
 import {
+  cardClass,
   dangerButtonClass,
   errorMessage,
   itemKindLabel,
@@ -119,12 +120,12 @@ export function TrashView(props: {
   return (
     <section
       aria-label="Trash"
-      className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm"
+      className={`${cardClass} p-5 sm:p-6`}
     >
-      <div className="mb-4 flex items-center justify-between gap-2">
+      <div className="mb-4 flex items-center justify-between gap-2 border-b border-hairline pb-4">
         <div>
-          <h2 className="text-base font-semibold text-neutral-900">Trash</h2>
-          <p className="text-xs text-neutral-500">
+          <h2 className="text-xl font-bold tracking-tight text-ink">Trash</h2>
+          <p className="mt-0.5 text-xs text-muted">
             Deleted items can be restored or permanently removed.
           </p>
         </div>
@@ -150,13 +151,13 @@ export function TrashView(props: {
       ) : null}
 
       {loading ? (
-        <p className="text-sm text-neutral-500">Loading trash…</p>
+        <p className="text-sm text-muted">Loading trash…</p>
       ) : rows.length === 0 ? (
-        <p className="py-8 text-center text-sm text-neutral-500">
+        <p className="rounded-xl border border-dashed border-hairline bg-ice/60 py-10 text-center text-sm text-muted">
           Trash is empty.
         </p>
       ) : (
-        <ul className="divide-y divide-neutral-100">
+        <ul className="divide-y divide-hairline">
           {rows.map((row) => (
             <li
               key={row.envelope.id}
@@ -164,16 +165,16 @@ export function TrashView(props: {
             >
               <div className="min-w-0">
                 <div className="flex items-center gap-2">
-                  <span className="truncate text-sm font-medium text-neutral-900">
+                  <span className="truncate text-sm font-semibold text-ink">
                     {row.data?.title ?? "(undecryptable item)"}
                   </span>
                   {row.data ? (
-                    <span className="rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] text-neutral-600">
+                    <span className="rounded-full bg-ice px-2 py-0.5 text-[10px] font-semibold text-muted">
                       {itemKindLabel(row.data.kind.type)}
                     </span>
                   ) : null}
                 </div>
-                <p className="text-xs text-neutral-500">
+                <p className="mt-0.5 text-xs text-muted">
                   {row.decryptError
                     ? `Decrypt failed: ${row.decryptError}`
                     : `Deleted ${

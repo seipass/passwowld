@@ -1,0 +1,125 @@
+# Passwowld Design System & Brand Guidelines (`SPEC/DESIGN_SYSTEM.md`)
+
+> **Single Source of Truth** for visual identity, brand assets, color tokens, typography, shapes, and UI patterns across **Web Vault (`apps/web`)**, **Browser Extension (`apps/extension`)**, and **Android (`apps/android`)**.
+
+---
+
+## 1. Brand Personality & Visual Philosophy
+
+Passwowld embodies **"Clean, Airy, Watchful Trust"** (記憶はフクロウに。あなたは仕事へ。):
+
+- **Clean Light-First Canvas**: Pure crisp white (`#FFFFFF`) elevated cards over airy ice-blue surfaces (`#F7FBFF` / `#F2FAFE` / `#EAF6FD`), avoiding heavy monochrome black buttons or dark-hacker visual clutter.
+- **Friendly Precision**: Friendly rounded squircle geometry (`16px–20px` cards, `rounded-full` pill primary CTAs) paired with razor-sharp hairline cool borders (`#E5ECF4` / `#C7DCFF`) and generous whitespace.
+- **Watchful Owl Presence**: The vibrant Periwinkle Cobalt Owl Mark (`#5068FC`) serves as both the standalone emblem and the **`o`** inside the `Passw[🦉]wld` wordmark, and appears subtly inside browser autofill controls (`[🦉 Autofill]`).
+- **Clear Security Signaling**: Verified/safe states use crisp emerald green (`#16A34A` on `#ECFDF5`); warnings use warm amber (`#D97706` on `#FFFBEB`); breaches/phishing/destructive actions use clean coral red (`#DC2626` on `#FEF2F2`).
+
+---
+
+## 2. Canonical Brand Marks
+
+### 2.1 Owl Mark (Standalone Emblem)
+
+All clients MUST render the exact same canonical Owl Mark geometry (`viewBox="0 0 88 80"`):
+
+```svg
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 88 80" fill="none">
+  <path
+    d="M27.5 2 C34 1 54 1 60.5 2 L59.5 11.2 L67.2 3.8 C78.5 8.5 85.5 20.5 85.5 39.5 C85.5 68 75.5 78.2 44 78.2 C12.5 78.2 2.5 68 2.5 39.5 C2.5 20.5 9.5 8.5 20.8 3.8 L28.5 11.2 Z"
+    fill="#5068FC"
+  />
+  <circle cx="26.5" cy="36" r="13.4" fill="#FFFFFF" />
+  <circle cx="32.2" cy="35" r="6.3" fill="#5068FC" />
+  <circle cx="61.5" cy="36" r="13.4" fill="#FFFFFF" />
+  <circle cx="67.2" cy="35" r="6.3" fill="#5068FC" />
+  <path d="M44 48.2 L48.8 53.6 L44 61.5 L39.2 53.6 Z" fill="#FFFFFF" />
+</svg>
+```
+
+- **Default brand fill**: `#5068FC` (eyes & beak `#FFFFFF`).
+- **On vivid blue backgrounds** (e.g., inside a `#2345E6` button): invert fill to `#FFFFFF` with `#2345E6` eyes/beak cutouts.
+- **Minimum clear size**: `16px` (extension badge / inline pill), `24px–32px` (headers), `48px–64px` (auth / lock screens).
+
+### 2.2 `Passw[🦉]wld` Wordmark
+
+- Text: `Passw` + `<OwlMark />` + `wld`
+- Weight: Bold / ExtraBold (`700`–`800`), tight tracking (`-0.03em`), color `#1A1B24` (light mode) / `#F4F7FF` (dark mode).
+- The Owl Mark replaces the `o` at roughly `0.86em` width × `0.78em` height, optically aligned to the x-height baseline (`margin-bottom: -0.05em`, horizontal gap `0.04em`).
+
+---
+
+## 3. Color Tokens
+
+### 3.1 Light Theme (Canonical Default — Web, Extension, Android Light)
+
+| Token | Hex | Usage |
+| :--- | :--- | :--- |
+| `bg.canvas` | `#FFFFFF` | Cards, inputs, modals, primary header, popup main body |
+| `bg.page` | `#F7FBFF` | App shell background (Web Vault page backdrop, Android screen background) |
+| `bg.ice` | `#F2FAFE` | Ice-blue feature containers, sidebar tint, Watchtower score card, autofill header/footer |
+| `bg.sky` | `#EAF6FD` | Subtle hover surfaces, secondary chips, inactive pill backgrounds |
+| `brand.owl` | `#5068FC` | Owl logo mark, focus rings, icon accents, TOTP countdown ring |
+| `brand.primary` | `#2345E6` | Primary CTA pill buttons, active navigation state, links |
+| `brand.primaryHover` | `#1C38C4` | Hover state for primary CTA buttons |
+| `brand.primaryActive` | `#172FA6` | Pressed state for primary CTA buttons |
+| `brand.soft` | `#EEF2FF` | Soft brand pill fills (e.g., inline `[🦉 Autofill]` badge, active sidebar tint, selected row) |
+| `brand.glow` | `#6F8BFF` | Subtle decorative gradient / secondary accents |
+| `text.ink` | `#1A1B24` | Wordmark, headings, item titles |
+| `text.body` | `#202124` | Primary body copy, input values |
+| `text.muted` | `#5B6478` | Secondary metadata, subtitles, section labels |
+| `text.subtle` | `#8A94A6` | Placeholders, timestamps, keyboard hints |
+| `border.hairline` | `#E5ECF4` | Default cool hairline borders on cards, dividers, inputs |
+| `border.blue` | `#C7DCFF` | Highlighted borders (inline autofill card, active focus, ice-blue containers) |
+| `status.safe` | `#16A34A` | Verified domain, strong password, Live SSE dot (bg `#ECFDF5`, border `#BBF7D0`) |
+| `status.warn` | `#D97706` | Fair score, expiring card, reused/weak warning (bg `#FFFBEB`, border `#FDE68A`) |
+| `status.danger` | `#DC2626` | Breached password, phishing alert, destructive button (bg `#FEF2F2`, border `#FECACA`) |
+
+### 3.2 Dark Theme (Android System Dark Mode)
+
+| Token | Hex | Usage |
+| :--- | :--- | :--- |
+| `bg.page` | `#0E1322` | Deep cool-navy canvas |
+| `bg.surface` | `#151C2F` | Elevated cards, top bar, bottom sheets |
+| `bg.surfaceVariant` | `#1E2842` | Chips, search bar, subtle containers |
+| `brand.owl` | `#6B82FF` | Owl mark accent (or `#5068FC` for mark fill) |
+| `brand.primary` | `#6F8BFF` | Primary CTA fill (`onPrimary: #0E1322`) |
+| `brand.secondary` | `#34D399` | Safe / verified / TOTP accent |
+| `text.ink` | `#F4F7FF` | Primary text |
+| `text.muted` | `#9BA8C4` | Secondary text |
+| `border.hairline` | `#263352` | Dividers & outlines |
+| `status.danger` | `#F87171` | Error / destructive text (`errorContainer: #3B1820`) |
+
+---
+
+## 4. Typography, Radii & Elevation
+
+- **Font Stack**:
+  - Sans: `"Inter", "Hiragino Sans", "Noto Sans JP", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif`
+  - Mono (passwords, TOTP codes, Secret Key `PW1-...`, URLs): `"JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`
+- **Border Radii**:
+  - Primary CTA & status pills: `9999px` (`rounded-full` / `CircleShape`)
+  - Modals, feature cards, main panels: `16px–20px` (`rounded-2xl` / `RoundedCornerShape(16.dp)`)
+  - Inputs, list rows, secondary buttons: `12px` (`rounded-xl` / `RoundedCornerShape(12.dp)`)
+  - Small tags & keyboard badges: `8px` (`rounded-lg`)
+- **Elevation (Light Mode)**:
+  - Card subtle shadow: `0 1px 2px rgba(26, 27, 36, 0.04), 0 6px 20px rgba(35, 69, 230, 0.04)`
+  - Floating overlay (dropdown, palette, modal): `0 18px 44px rgba(26, 27, 36, 0.12), 0 4px 12px rgba(35, 69, 230, 0.08)`
+  - Primary CTA shadow: `0 4px 14px rgba(35, 69, 230, 0.24)`
+
+---
+
+## 5. Cross-Client Component Alignment
+
+1. **Web Vault (`apps/web`)**:
+   - Crisp white header bar with `<PasswowldWordmark />` and emerald `Live SSE` pill.
+   - `#F7FBFF` app canvas with pure `#FFFFFF` rounded-2xl panels (`#E5ECF4` border), active navigation pill in `#2345E6` (white text) or soft `#EEF2FF` (`#2345E6` text), primary actions as `#2345E6` rounded-full pill buttons.
+   - Auth / Lock screens sit on a soft `#F2FAFE` → `#FFFFFF` airy backdrop with centered `<PasswowldWordmark />`.
+2. **Browser Extension (`apps/extension`)**:
+   - Toolbar icon: Passwowld Owl Mark (`#5068FC`) in `16 / 32 / 48 / 128px` PNGs.
+   - Popup (`380×580`): Clean Light theme matching Web Vault (`#FFFFFF` + `#F2FAFE` ice-blue cards, `<PasswowldWordmark />`, `#2345E6` pill CTAs, emerald sync badge).
+   - Closed Shadow DOM Overlays:
+     - **Inline Trigger**: Clean soft-blue pill `[🦉 Autofill]` (`#EEF4FF` fill, `#C7DCFF` border, `#5068FC` owl, `#2345E6` label) anchored neatly inside the right edge of login inputs.
+     - **Inline Dropdown / `Ctrl+K` Palette / Passkey Prompt**: Crisp `#FFFFFF` surface, `#F2FAFE` header/footer, `#C7DCFF` border, `#1A1B24` text, `#EEF2FF` active item highlight, `#2345E6` primary pill buttons, `#16A34A` emerald verified/TOTP pills.
+3. **Android (`apps/android`)**:
+   - `PasswowldOwlIcon` & `PasswowldWordmark` composables + `ic_passwowld_owl.xml` vector drawable.
+   - `PasswowldTheme` defaults to crisp Material 3 Light (`#F7FBFF` background, `#FFFFFF` cards, `#F2FAFE` ice-blue containers, `#2345E6` primary, `#5068FC` owl accent) and smoothly adapts to harmonious Deep Navy Dark when system dark mode is active.
+   - Primary buttons use `CircleShape` (pill), cards use `RoundedCornerShape(16.dp)` with subtle `1.dp` `#E5ECF4` outline.
