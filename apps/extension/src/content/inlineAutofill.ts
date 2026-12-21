@@ -17,7 +17,6 @@ import {
 import {
   createOwlSvgElement,
   DESIGN_FONT_SANS,
-  getBadgeColors,
   getBadgeInitial,
 } from "./brand";
 import { copyWithAutoClear, fillInputElement } from "./domFill";
@@ -54,30 +53,28 @@ const ICON_CSS = `
     box-sizing: border-box;
     width: ${TRIGGER_WIDTH}px;
     height: ${TRIGGER_HEIGHT}px;
-    border-radius: 9999px;
+    border-radius: 6px;
     display: flex;
     align-items: center;
     justify-content: center;
-    background: #EEF4FF;
-    border: 1px solid #C7DCFF;
+    background: #FFFFFF;
+    border: 1px solid #E5EAF2;
     color: #5068FC;
     cursor: pointer;
-    box-shadow: 0 1px 3px rgba(35, 69, 230, 0.14);
-    transition: transform 120ms ease, background 120ms ease, border-color 120ms ease, box-shadow 120ms ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.06);
+    transition: transform 150ms cubic-bezier(0.23, 1, 0.32, 1), background-color 150ms ease, border-color 150ms ease;
     font-family: ${DESIGN_FONT_SANS};
   }
   button:hover {
-    background: #E2EBFF;
-    border-color: #5068FC;
-    box-shadow: 0 2px 8px rgba(80, 104, 252, 0.22);
-    transform: scale(1.05);
+    background: #F4F6F9;
+    border-color: #D2DAE6;
   }
   button:active {
-    transform: scale(0.97);
+    transform: scale(0.95);
   }
   button:focus-visible {
     outline: 2px solid #5068FC;
-    outline-offset: 2px;
+    outline-offset: 1px;
   }
   svg {
     display: block;
@@ -92,16 +89,18 @@ const POPOVER_CSS = `
     z-index: 2147483647;
     pointer-events: auto;
     font-family: ${DESIGN_FONT_SANS};
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
   }
   .panel {
     box-sizing: border-box;
     min-width: 276px;
-    max-width: 348px;
+    max-width: 344px;
     background: #FFFFFF;
-    color: #1A1B24;
-    border: 1px solid #C7DCFF;
-    border-radius: 16px;
-    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.12), 0 4px 12px rgba(35, 69, 230, 0.08);
+    color: #111827;
+    border: 1px solid #E5EAF2;
+    border-radius: 12px;
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.10), 0 2px 6px rgba(15, 23, 42, 0.04);
     overflow: hidden;
   }
   .header {
@@ -109,111 +108,110 @@ const POPOVER_CSS = `
     align-items: center;
     justify-content: space-between;
     gap: 8px;
-    padding: 9px 12px;
-    background: #F2FAFE;
-    border-bottom: 1px solid #E5ECF4;
+    padding: 8px 12px;
+    background: #FFFFFF;
+    border-bottom: 1px solid #EAEEF4;
   }
   .brand {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 11px;
-    font-weight: 800;
-    letter-spacing: 0.06em;
+    font-weight: 500;
+    letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #1A1B24;
+    color: #717B8C;
   }
   .hint {
-    font-size: 10px;
-    font-weight: 600;
-    color: #5B6478;
-    background: #FFFFFF;
-    border: 1px solid #E5ECF4;
-    border-radius: 6px;
-    padding: 2px 6px;
-    letter-spacing: 0.02em;
+    font-size: 10.5px;
+    font-weight: 400;
+    color: #717B8C;
+    letter-spacing: 0.01em;
   }
   .list {
     list-style: none;
     margin: 0;
-    padding: 6px;
+    padding: 4px;
     max-height: 232px;
     overflow-y: auto;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   .item {
     display: flex;
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 8px 10px;
-    border-radius: 12px;
+    padding: 8px 9px;
+    border-radius: 8px;
     cursor: pointer;
     font-size: 13px;
-    transition: background 100ms ease, box-shadow 100ms ease;
+    transition: background-color 120ms ease;
   }
   .item[data-active="true"],
   .item:hover {
-    background: #EEF2FF;
-    box-shadow: inset 0 0 0 1px #C7DCFF;
+    background: #F0F4FF;
   }
   .avatar {
     flex-shrink: 0;
     width: 30px;
     height: 30px;
-    border-radius: 10px;
+    border-radius: 8px;
     display: flex;
     align-items: center;
     justify-content: center;
     font-size: 12px;
-    font-weight: 800;
-    letter-spacing: -0.02em;
-    border: 1px solid rgba(35, 69, 230, 0.12);
+    font-weight: 500;
+    background: #F3F5F8;
+    color: #4B5565;
+    border: none;
+    transition: background-color 120ms ease, color 120ms ease;
+  }
+  .item[data-active="true"] .avatar,
+  .item:hover .avatar {
+    background: #E2E9FF;
+    color: #2345E6;
   }
   .meta {
     min-width: 0;
     flex: 1;
     display: flex;
     flex-direction: column;
-    gap: 2px;
+    gap: 1px;
   }
   .title {
-    color: #1A1B24;
-    font-weight: 600;
+    color: #111827;
+    font-weight: 500;
     font-size: 13px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .username {
-    color: #5B6478;
+    color: #6B7280;
     font-size: 12px;
+    font-weight: 400;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
   .badge {
     flex-shrink: 0;
-    font-size: 10px;
-    font-weight: 700;
-    letter-spacing: 0.03em;
-    padding: 2px 7px;
-    border-radius: 9999px;
-    background: #ECFDF5;
-    color: #16A34A;
-    border: 1px solid #BBF7D0;
+    font-size: 11px;
+    font-weight: 400;
+    color: #717B8C;
+    letter-spacing: 0.02em;
   }
   .footer {
     display: flex;
     align-items: center;
     justify-content: space-between;
     padding: 8px 12px;
-    background: #F2FAFE;
-    border-top: 1px solid #E5ECF4;
-    font-size: 11px;
-    color: #5B6478;
+    background: #FFFFFF;
+    border-top: 1px solid #EAEEF4;
+    font-size: 11.5px;
+    color: #6B7280;
   }
   .toggle {
     display: inline-flex;
@@ -221,8 +219,8 @@ const POPOVER_CSS = `
     gap: 6px;
     cursor: pointer;
     user-select: none;
-    font-weight: 500;
-    color: #5B6478;
+    font-weight: 400;
+    color: #6B7280;
   }
   .toggle input[type="checkbox"] {
     accent-color: #2345E6;
@@ -232,7 +230,7 @@ const POPOVER_CSS = `
   .empty {
     padding: 16px 14px;
     font-size: 12px;
-    color: #5B6478;
+    color: #6B7280;
     text-align: center;
     line-height: 1.45;
   }
@@ -509,10 +507,6 @@ export class InlineAutofillController {
 
         const avatar = document.createElement("div");
         avatar.className = "avatar";
-        const colors = getBadgeColors(entry.title || entry.username);
-        avatar.style.background = colors.bg;
-        avatar.style.color = colors.fg;
-        avatar.style.borderColor = colors.border;
         avatar.textContent = getBadgeInitial(entry.title);
         avatar.setAttribute("aria-hidden", "true");
 

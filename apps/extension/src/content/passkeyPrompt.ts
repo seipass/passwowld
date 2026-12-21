@@ -19,48 +19,47 @@ const PROMPT_CSS = `
     align-items: flex-start;
     justify-content: center;
     padding-top: 12vh;
-    background: rgba(26, 27, 36, 0.28);
-    backdrop-filter: blur(6px);
-    -webkit-backdrop-filter: blur(6px);
+    background: rgba(15, 23, 42, 0.24);
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
     font-family: ${DESIGN_FONT_SANS};
+    font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+    -webkit-font-smoothing: antialiased;
   }
   .card {
     box-sizing: border-box;
-    width: min(420px, 92vw);
+    width: min(400px, 92vw);
     background: #FFFFFF;
-    color: #1A1B24;
-    border: 1px solid #C7DCFF;
-    border-radius: 20px;
+    color: #111827;
+    border: 1px solid #E5EAF2;
+    border-radius: 12px;
     padding: 20px;
-    box-shadow: 0 18px 44px rgba(26, 27, 36, 0.14), 0 4px 12px rgba(35, 69, 230, 0.08);
+    box-shadow: 0 12px 32px rgba(15, 23, 42, 0.12), 0 2px 6px rgba(15, 23, 42, 0.04);
   }
   .badge {
     display: inline-flex;
     align-items: center;
     gap: 6px;
     font-size: 11px;
-    font-weight: 700;
+    font-weight: 500;
     letter-spacing: 0.04em;
     text-transform: uppercase;
-    color: #2345E6;
-    background: #F2FAFE;
-    border: 1px solid #C7DCFF;
-    padding: 4px 10px;
-    border-radius: 9999px;
-    margin-bottom: 12px;
+    color: #717B8C;
+    margin-bottom: 10px;
   }
   .title {
-    font-size: 16px;
-    font-weight: 700;
+    font-size: 15.5px;
+    font-weight: 600;
     letter-spacing: -0.015em;
     margin: 0 0 6px;
-    color: #1A1B24;
+    color: #111827;
     word-break: break-word;
   }
   .desc {
     font-size: 13px;
+    font-weight: 400;
     line-height: 1.5;
-    color: #5B6478;
+    color: #6B7280;
     margin: 0 0 16px;
     word-break: break-word;
   }
@@ -70,7 +69,7 @@ const PROMPT_CSS = `
     padding: 0;
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 4px;
     max-height: 240px;
     overflow-y: auto;
   }
@@ -78,34 +77,34 @@ const PROMPT_CSS = `
     box-sizing: border-box;
     width: 100%;
     text-align: left;
-    border: 1px solid #E5ECF4;
-    background: #F7FBFF;
-    color: #1A1B24;
-    border-radius: 12px;
+    border: 1px solid #EAEEF4;
+    background: #FFFFFF;
+    color: #111827;
+    border-radius: 8px;
     padding: 10px 12px;
     cursor: pointer;
     font-family: inherit;
     display: flex;
     flex-direction: column;
-    gap: 2px;
-    transition: background 120ms ease, border-color 120ms ease;
+    gap: 1px;
+    transition: background-color 120ms ease, border-color 120ms ease;
   }
   .option[data-selected="true"] {
-    border-color: #5068FC;
-    background: #EEF2FF;
+    border-color: #2345E6;
+    background: #F0F4FF;
   }
-  .option:hover {
-    border-color: #C7DCFF;
-    background: #EAF6FD;
+  .option:hover:not([data-selected="true"]) {
+    background: #F4F6F9;
   }
   .opt-title {
     font-size: 13px;
-    font-weight: 600;
-    color: #1A1B24;
+    font-weight: 500;
+    color: #111827;
   }
   .opt-user {
     font-size: 12px;
-    color: #5B6478;
+    font-weight: 400;
+    color: #6B7280;
     word-break: break-all;
   }
   .actions {
@@ -117,27 +116,25 @@ const PROMPT_CSS = `
     all: initial;
     font-family: inherit;
     font-size: 13px;
-    font-weight: 600;
-    padding: 9px 16px;
-    border-radius: 9999px;
+    font-weight: 500;
+    padding: 8px 14px;
+    border-radius: 8px;
     cursor: pointer;
-    transition: background 120ms ease, transform 100ms ease, box-shadow 120ms ease;
+    transition: background-color 150ms ease, transform 150ms cubic-bezier(0.23, 1, 0.32, 1);
   }
   button.btn:active {
-    transform: scale(0.98);
+    transform: scale(0.97);
   }
   button.cancel {
-    color: #1A1B24;
-    background: #E5ECF4;
-    border: 1px solid #E5ECF4;
+    color: #374151;
+    background: #F3F5F8;
   }
   button.cancel:hover {
-    background: #D8E2EE;
+    background: #E5E9F0;
   }
   button.primary {
     color: #FFFFFF;
     background: #2345E6;
-    box-shadow: 0 4px 14px rgba(35, 69, 230, 0.24);
   }
   button.primary:hover {
     background: #1C38C4;
