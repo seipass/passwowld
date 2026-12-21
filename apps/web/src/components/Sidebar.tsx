@@ -465,10 +465,10 @@ export function Sidebar(props: {
           </button>
         </div>
 
-        <div className="flex items-center justify-between gap-0.5">
+        <div className="flex items-center justify-between gap-1">
           <button
             type="button"
-            className={`btn-tactile inline-flex flex-1 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[11.5px] font-medium ${
+            className={`btn-tactile inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11.5px] font-medium ${
               props.nav.type === "settings"
                 ? "bg-brand-soft text-brand"
                 : "text-muted hover:bg-badge hover:text-ink"
@@ -476,23 +476,23 @@ export function Sidebar(props: {
             aria-current={props.nav.type === "settings" ? "true" : undefined}
             onClick={() => handleSelectNav({ type: "settings" })}
           >
-            <IconSettings className="h-3.5 w-3.5" />
+            <IconSettings className="h-3.5 w-3.5 shrink-0" />
             <span>Settings</span>
           </button>
           <button
             type="button"
-            className="btn-tactile inline-flex flex-1 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[11.5px] font-medium text-muted hover:bg-badge hover:text-ink"
+            className="btn-tactile inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11.5px] font-medium text-muted hover:bg-badge hover:text-ink"
             onClick={props.onLock}
           >
-            <IconLock className="h-3.5 w-3.5" />
+            <IconLock className="h-3.5 w-3.5 shrink-0" />
             <span>Lock</span>
           </button>
           <button
             type="button"
-            className="btn-tactile inline-flex flex-1 items-center justify-center gap-1 rounded-md px-1.5 py-1.5 text-[11.5px] font-medium text-muted hover:bg-danger-bg hover:text-danger"
+            className="btn-tactile inline-flex items-center justify-center gap-1 whitespace-nowrap rounded-md px-1.5 py-1.5 text-[11.5px] font-medium text-muted hover:bg-danger-bg hover:text-danger"
             onClick={props.onLogout}
           >
-            <IconLogout className="h-3.5 w-3.5" />
+            <IconLogout className="h-3.5 w-3.5 shrink-0" />
             <span>Sign out</span>
           </button>
         </div>
