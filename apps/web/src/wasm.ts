@@ -11,23 +11,34 @@
  */
 import type { PasswowldClient } from "@passwowld/wasm";
 import type {
+  AttachmentUploadRequest,
   EmergencyKit,
   EncryptedItemEnvelope,
   EncryptedVaultEnvelope,
   EntropyReport,
   ExportFormatId,
   GeneratedSecretResult,
+  HibpPrefixSuffix,
   ImportFormatId,
   ImportResult,
   ItemData,
   ItemRevisionEnvelope,
   ParsedOtpAuth,
+  PasskeyAssertionRequest,
+  PasskeyAssertionResult,
+  PasskeyCreateRequest,
+  PasskeyCreateResult,
+  PasskeyCredential,
+  PasskeySignOutput,
   PassphraseOptions,
   PasswordOptions,
+  RotateVaultKeyRequest,
+  RotationRecipientInput,
   SearchHit,
   TotpCodeResult,
   TotpConfig,
   VaultMetadata,
+  WatchtowerReport,
 } from "./types";
 
 type WasmModule = typeof import("@passwowld/wasm");
@@ -235,6 +246,158 @@ export function decryptItemRevision(
       wrappedVaultKeyB64 ?? null,
     ),
   ) as ItemData;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3 Rust engine wrappers (Passkey, Watchtower, Sharing, Attachments)
+// ---------------------------------------------------------------------------
+
+export async function createPasskey(
+  request: PasskeyCreateRequest,
+): Promise<PasskeyCreateResult> {
+  const mod = await loadModule();
+  return JSON.parse(
+    mod.create_passkey(JSON.stringify(request)),
+  ) as PasskeyCreateResult;
+}
+
+export async function signPasskeyAssertion(
+  passkey: PasskeyCredential,
+  request: PasskeyAssertionRequest,
+): Promise<PasskeySignOutput> {
+  const mod = await loadModule();
+  return JSON.parse(
+    mod.sign_passkey_assertion(JSON.stringify(passkey), JSON.stringify(request)),
+  ) as PasskeySignOutput;
+}
+
+export async function verifyPasskeyAssertion(
+  publicKeyOrAttestationB64url: string,
+  rpId: string,
+  challengeB64url: string,
+  origin: string,
+  assertion: PasskeyAssertionResult,
+): Promise<void> {
+  const mod = await loadModule();
+  mod.verify_passkey_assertion(
+    publicKeyOrAttestationB64url,
+    rpId,
+    challengeB64url,
+    origin,
+    JSON.stringify(assertion),
+  );
+}
+
+export async function hibpSha1PrefixSuffix(
+  password: string,
+): Promise<HibpPrefixSuffix> {
+  const mod = await loadModule();
+  return JSON.parse(mod.hibp_sha1_prefix_suffix(password)) as HibpPrefixSuffix;
+}
+
+export async function parseHibpRangeResponse(
+  suffix: string,
+  responseBody: string,
+): Promise<number> {
+  const mod = await loadModule();
+  return Number(mod.parse_hibp_range_response(suffix, responseBody));
+}
+
+export async function analyzeVaultHealth(
+  items: ItemData[],
+  nowRfc3339Str: string,
+  breachedCounts: Record<string, number> = {},
+): Promise<WatchtowerReport> {
+  const mod = await loadModule();
+  return JSON.parse(
+    mod.analyze_vault_health(
+      JSON.stringify(items),
+      nowRfc3339Str,
+      JSON.stringify(breachedCounts),
+    ),
+  ) as WatchtowerReport;
+}
+
+export function sealVaultKeyForRecipient(
+  client: PasswowldClient,
+  vaultId: string,
+  recipientX25519PubB64: string,
+  keyVersion: number,
+): string {
+  return client.seal_vault_key_for_recipient(
+    vaultId,
+    recipientX25519PubB64,
+    keyVersion,
+  );
+}
+
+export function prepareVaultKeyRotation(
+  client: PasswowldClient,
+  vaultId: string,
+  vaultMetadata: VaultMetadata,
+  newKeyVersion: number,
+  expectedRevision: number,
+  recipients: RotationRecipientInput[],
+): RotateVaultKeyRequest {
+  return JSON.parse(
+    client.prepare_vault_key_rotation(
+      vaultId,
+      JSON.stringify(vaultMetadata),
+      newKeyVersion,
+      expectedRevision,
+      JSON.stringify(recipients),
+    ),
+  ) as RotateVaultKeyRequest;
+}
+
+export function confirmVaultKeyRotation(
+  client: PasswowldClient,
+  vaultId: string,
+  newKeyVersion: number,
+): void {
+  client.confirm_vault_key_rotation(vaultId, newKeyVersion);
+}
+
+export function encryptAttachment(
+  client: PasswowldClient,
+  vaultId: string,
+  itemId: string,
+  wrappedItemKeyB64: string,
+  attachmentId: string,
+  keyVersion: number,
+  plaintext: Uint8Array,
+): AttachmentUploadRequest {
+  return JSON.parse(
+    client.encrypt_attachment(
+      vaultId,
+      itemId,
+      wrappedItemKeyB64,
+      attachmentId,
+      keyVersion,
+      plaintext,
+    ),
+  ) as AttachmentUploadRequest;
+}
+
+export function decryptAttachment(
+  client: PasswowldClient,
+  vaultId: string,
+  itemId: string,
+  wrappedItemKeyB64: string,
+  attachmentId: string,
+  keyVersion: number,
+  ciphertextB64: string,
+  expectedSha256B64: string,
+): Uint8Array {
+  return client.decrypt_attachment(
+    vaultId,
+    itemId,
+    wrappedItemKeyB64,
+    attachmentId,
+    keyVersion,
+    ciphertextB64,
+    expectedSha256B64,
+  );
 }
 
 /** Current time as an RFC 3339 UTC string, as expected by the WASM API. */

@@ -1,14 +1,24 @@
-import { useState } from "react";
-import type { CustomField, ItemData, ItemEntry } from "../types";
+import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import type { PasswowldClient } from "@passwowld/wasm";
+import type { ApiClient } from "../api";
+import type {
+  AttachmentMetadataResponse,
+  AttachmentRef,
+  CustomField,
+  ItemData,
+  ItemEntry,
+} from "../types";
 import {
   dangerButtonClass,
+  downloadBytes,
+  errorMessage,
   itemKindLabel,
   maskSecret,
   primaryButtonClass,
   secondaryButtonClass,
 } from "../utils";
-import { CopyButton, EntropyMeter, TotpWidget } from "./ui";
-import { parseTotpInput } from "../wasm";
+import { CopyButton, EntropyMeter, ErrorBanner, TotpWidget } from "./ui";
+import { decryptAttachment, encryptAttachment, parseTotpInput } from "../wasm";
 
 function SecretRow({
   label,
@@ -130,12 +140,228 @@ function CustomFieldRow({ field }: { field: CustomField }) {
   );
 }
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
+function AttachmentsSection(props: {
+  api: ApiClient;
+  client: PasswowldClient;
+  item: ItemEntry;
+  data: ItemData;
+  onUpdateItem: (updated: ItemData) => Promise<void>;
+}) {
+  const [attachments, setAttachments] = useState<AttachmentMetadataResponse[]>(
+    [],
+  );
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const vaultId = props.item.envelope.vault_id;
+  const itemId = props.item.envelope.id;
+  const wrappedItemKeyB64 = props.item.envelope.wrapped_item_key_b64;
+
+  const refresh = useCallback(async () => {
+    setLoading(true);
+    try {
+      const res = await props.api.listAttachments(vaultId, itemId);
+      setAttachments(res.attachments);
+      setError(null);
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setLoading(false);
+    }
+  }, [props.api, vaultId, itemId]);
+
+  useEffect(() => {
+    void refresh();
+  }, [refresh]);
+
+  const refById = new Map(props.data.attachments.map((r) => [r.id, r]));
+
+  const handleUpload = async (e: ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    setBusy(true);
+    setError(null);
+    try {
+      const plaintext = new Uint8Array(await file.arrayBuffer());
+      const attachmentId = crypto.randomUUID();
+      const keyVersion = props.item.envelope.key_version;
+      const uploadReq = encryptAttachment(
+        props.client,
+        vaultId,
+        itemId,
+        wrappedItemKeyB64,
+        attachmentId,
+        keyVersion,
+        plaintext,
+      );
+      await props.api.uploadAttachment(vaultId, itemId, uploadReq);
+
+      const newRef: AttachmentRef = {
+        id: attachmentId,
+        filename: file.name,
+        content_type: file.type || "application/octet-stream",
+        size_bytes: uploadReq.size_bytes,
+        sha256_b64: uploadReq.sha256_b64,
+      };
+      await props.onUpdateItem({
+        ...props.data,
+        attachments: [...props.data.attachments, newRef],
+      });
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDownload = async (meta: AttachmentMetadataResponse) => {
+    setBusy(true);
+    setError(null);
+    try {
+      const downloaded = await props.api.downloadAttachment(
+        vaultId,
+        itemId,
+        meta.id,
+      );
+      const plaintext = decryptAttachment(
+        props.client,
+        vaultId,
+        itemId,
+        wrappedItemKeyB64,
+        meta.id,
+        downloaded.key_version,
+        downloaded.ciphertext_b64,
+        downloaded.sha256_b64,
+      );
+      const ref = refById.get(meta.id);
+      downloadBytes(
+        ref?.filename ?? `attachment-${meta.id.slice(0, 8)}.bin`,
+        plaintext,
+        ref?.content_type ?? "application/octet-stream",
+      );
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDelete = async (meta: AttachmentMetadataResponse) => {
+    const ref = refById.get(meta.id);
+    const label = ref?.filename ?? `attachment-${meta.id.slice(0, 8)}`;
+    if (!window.confirm(`Delete attachment "${label}"?`)) return;
+    setBusy(true);
+    setError(null);
+    try {
+      await props.api.deleteAttachment(vaultId, itemId, meta.id);
+      if (ref) {
+        await props.onUpdateItem({
+          ...props.data,
+          attachments: props.data.attachments.filter((r) => r.id !== meta.id),
+        });
+      }
+      await refresh();
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <div className="mt-4 border-t border-neutral-100 pt-4">
+      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+          Attachments ({attachments.length})
+        </h3>
+        <label
+          className={`${secondaryButtonClass} cursor-pointer ${busy ? "pointer-events-none opacity-60" : ""}`}
+        >
+          <span>{busy ? "Working…" : "Upload encrypted file"}</span>
+          <input
+            type="file"
+            className="hidden"
+            disabled={busy}
+            onChange={(e) => void handleUpload(e)}
+          />
+        </label>
+      </div>
+
+      {error ? (
+        <div className="mb-2">
+          <ErrorBanner message={error} />
+        </div>
+      ) : null}
+
+      {loading && attachments.length === 0 ? (
+        <p className="text-xs text-neutral-500">Loading attachments…</p>
+      ) : attachments.length === 0 ? (
+        <p className="text-xs text-neutral-500">
+          No encrypted attachments yet. Filenames and contents are encrypted
+          end-to-end with this item&apos;s key.
+        </p>
+      ) : (
+        <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
+          {attachments.map((att) => {
+            const ref = refById.get(att.id);
+            return (
+              <li
+                key={att.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+              >
+                <div className="min-w-0">
+                  <div className="truncate text-sm font-medium text-neutral-900">
+                    {ref?.filename ?? `attachment-${att.id.slice(0, 8)}`}
+                  </div>
+                  <div className="text-xs text-neutral-500">
+                    {formatBytes(att.size_bytes)} · kv {att.key_version}
+                  </div>
+                </div>
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    className={secondaryButtonClass}
+                    disabled={busy}
+                    onClick={() => void handleDownload(att)}
+                  >
+                    Download
+                  </button>
+                  <button
+                    type="button"
+                    className={dangerButtonClass}
+                    disabled={busy}
+                    onClick={() => void handleDelete(att)}
+                  >
+                    Delete
+                  </button>
+                </div>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 export function ItemDetail(props: {
+  api: ApiClient;
+  client: PasswowldClient;
   item: ItemEntry;
   vaultName: string;
   busy: boolean;
   onEdit: () => void;
   onToggleFavorite: (data: ItemData) => void;
+  onUpdateItem: (updated: ItemData) => Promise<void>;
   onOpenHistory: () => void;
   onDelete: () => void;
 }) {
@@ -370,6 +596,14 @@ export function ItemDetail(props: {
             </p>
           </div>
         ) : null}
+
+        <AttachmentsSection
+          api={props.api}
+          client={props.client}
+          item={props.item}
+          data={data}
+          onUpdateItem={props.onUpdateItem}
+        />
       </div>
     </section>
   );

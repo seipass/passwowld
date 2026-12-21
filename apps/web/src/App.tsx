@@ -13,6 +13,8 @@ import { RevisionHistoryModal } from "./components/RevisionHistoryModal";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type NavSection } from "./components/Sidebar";
 import { TrashView } from "./components/TrashView";
+import { VaultSharingModal } from "./components/VaultSharingModal";
+import { WatchtowerView } from "./components/WatchtowerView";
 import { ErrorBanner } from "./components/ui";
 import {
   clearQuickPin,
@@ -160,6 +162,7 @@ export default function App() {
   const [showGenerator, setShowGenerator] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showImportExport, setShowImportExport] = useState(false);
+  const [sharingVaultId, setSharingVaultId] = useState<string | null>(null);
   const [historyItem, setHistoryItem] = useState<ItemEntry | null>(null);
 
   useEffect(() => {
@@ -309,6 +312,7 @@ export default function App() {
     setShowCommandPalette(false);
     setShowGenerator(false);
     setShowImportExport(false);
+    setSharingVaultId(null);
     setWorkspaceError(null);
     setEditorConflict(null);
   }, []);
@@ -900,16 +904,13 @@ export default function App() {
     }
   };
 
-  const handleRollbackItem = async (
-    entry: ItemEntry,
-    restoredData: ItemData,
-  ) => {
+  const handleUpdateItemData = async (entry: ItemEntry, updated: ItemData) => {
     const current = sessionRef.current;
     const vault = vaults.find((v) => v.envelope.id === entry.envelope.vault_id);
     if (!current || !vault) return;
     await runMutation(async () => {
       const payload: ItemData = {
-        ...restoredData,
+        ...updated,
         id: entry.envelope.id,
         vault_id: entry.envelope.vault_id,
       };
@@ -927,6 +928,13 @@ export default function App() {
         body,
       );
     });
+  };
+
+  const handleRollbackItem = async (
+    entry: ItemEntry,
+    restoredData: ItemData,
+  ) => {
+    await handleUpdateItemData(entry, restoredData);
   };
 
   // -------------------------------------------------------------------------
@@ -1125,6 +1133,7 @@ export default function App() {
               busy={mutationBusy}
               onCreateVault={handleCreateVault}
               onRenameVault={handleRenameVault}
+              onShareVault={(vault) => setSharingVaultId(vault.envelope.id)}
               onDeleteVault={handleDeleteVault}
               onOpenGenerator={() => setShowGenerator(true)}
               onOpenCommandPalette={() => setShowCommandPalette(true)}
@@ -1132,7 +1141,16 @@ export default function App() {
             />
 
             <div className="min-w-0">
-              {nav.type === "trash" ? (
+              {nav.type === "watchtower" ? (
+                <WatchtowerView
+                  items={items}
+                  onSelectItem={(itemId) => {
+                    setNav({ type: "all" });
+                    setSelectedItemId(itemId);
+                    setEditor(null);
+                  }}
+                />
+              ) : nav.type === "trash" ? (
                 <TrashView
                   api={session.api}
                   client={session.client}
@@ -1228,6 +1246,8 @@ export default function App() {
                       />
                     ) : selectedItem ? (
                       <ItemDetail
+                        api={session.api}
+                        client={session.client}
                         item={selectedItem}
                         vaultName={
                           selectedItemVault?.metadata?.name ?? "Unknown vault"
@@ -1246,6 +1266,9 @@ export default function App() {
                         }}
                         onToggleFavorite={(data) =>
                           void handleToggleFavorite(selectedItem, data)
+                        }
+                        onUpdateItem={(updated) =>
+                          handleUpdateItemData(selectedItem, updated)
                         }
                         onOpenHistory={() => setHistoryItem(selectedItem)}
                         onDelete={() => void handleTrashItem(selectedItem)}
@@ -1288,6 +1311,25 @@ export default function App() {
           onImported={() => void sync()}
           onClose={() => setShowImportExport(false)}
         />
+      ) : null}
+
+      {sharingVaultId && session ? (
+        (() => {
+          const targetVault = vaults.find(
+            (v) => v.envelope.id === sharingVaultId,
+          );
+          if (!targetVault) return null;
+          return (
+            <VaultSharingModal
+              api={session.api}
+              client={session.client}
+              vault={targetVault}
+              currentAccountId={session.accountId}
+              onChanged={() => void sync()}
+              onClose={() => setSharingVaultId(null)}
+            />
+          );
+        })()
       ) : null}
 
       {historyItem && session ? (

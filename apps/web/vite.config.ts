@@ -55,6 +55,12 @@ function wasmStubPlugin(): Plugin {
         `export const search_items = ${thrower};`,
         `export const import_vault_data = ${thrower};`,
         `export const export_vault_data = ${thrower};`,
+        `export const create_passkey = ${thrower};`,
+        `export const sign_passkey_assertion = ${thrower};`,
+        `export const verify_passkey_assertion = ${thrower};`,
+        `export const hibp_sha1_prefix_suffix = ${thrower};`,
+        `export const parse_hibp_range_response = ${thrower};`,
+        `export const analyze_vault_health = ${thrower};`,
         `export class PasswowldClient { constructor() { throw new Error(${JSON.stringify(STUB_MESSAGE)}); } }`,
       ].join("\n");
     },

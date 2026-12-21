@@ -7,6 +7,7 @@ export type NavSection =
   | { type: "all" }
   | { type: "favorites" }
   | { type: "vault"; vaultId: string }
+  | { type: "watchtower" }
   | { type: "trash" }
   | { type: "settings" };
 
@@ -18,6 +19,7 @@ export function Sidebar(props: {
   busy: boolean;
   onCreateVault: (name: string) => Promise<void>;
   onRenameVault: (vault: VaultEntry, newName: string) => Promise<void>;
+  onShareVault: (vault: VaultEntry) => void;
   onDeleteVault: (vault: VaultEntry) => Promise<void>;
   onOpenGenerator: () => void;
   onOpenCommandPalette: () => void;
@@ -75,6 +77,13 @@ export function Sidebar(props: {
         >
           <span>Favorites</span>
           <span className="text-xs opacity-75">{favoriteCount}</span>
+        </button>
+        <button
+          type="button"
+          className={navButtonClass(props.nav.type === "watchtower")}
+          onClick={() => props.onSelectNav({ type: "watchtower" })}
+        >
+          <span>Watchtower</span>
         </button>
         <button
           type="button"
@@ -174,7 +183,14 @@ export function Sidebar(props: {
                         ) : null}
                       </button>
                       {isSelected && vault.metadata ? (
-                        <div className="mt-2 flex gap-1">
+                        <div className="mt-2 flex flex-wrap gap-1">
+                          <button
+                            type="button"
+                            className="rounded border border-neutral-600 px-2 py-0.5 text-xs hover:bg-neutral-700"
+                            onClick={() => props.onShareVault(vault)}
+                          >
+                            Share
+                          </button>
                           <button
                             type="button"
                             className="rounded border border-neutral-600 px-2 py-0.5 text-xs hover:bg-neutral-700"

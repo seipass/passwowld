@@ -24,6 +24,7 @@ import { ErrorBanner, Field, Modal, NoticeBanner } from "./ui";
 
 const IMPORT_FORMATS: { value: ImportFormatId; label: string; accept: string }[] = [
   { value: "passwowld_encrypted", label: "Passwowld encrypted backup (.pwld)", accept: ".pwld,.json" },
+  { value: "keepass_kdbx", label: "KeePass (.kdbx v3/v4)", accept: ".kdbx" },
   { value: "passwowld_json", label: "Passwowld JSON (.json)", accept: ".json" },
   { value: "browser_csv", label: "Browser CSV (Chrome / Firefox / Edge / Safari)", accept: ".csv" },
   { value: "onepassword_1pux", label: "1Password (.1pux)", accept: ".1pux,.zip" },
@@ -33,9 +34,14 @@ const IMPORT_FORMATS: { value: ImportFormatId; label: string; accept: string }[]
 
 const EXPORT_FORMATS: { value: ExportFormatId; label: string; ext: string; mime: string }[] = [
   { value: "passwowld_encrypted", label: "Passwowld encrypted backup (.pwld)", ext: "pwld", mime: "application/octet-stream" },
+  { value: "keepass_kdbx", label: "KeePass (.kdbx v4 encrypted)", ext: "kdbx", mime: "application/octet-stream" },
   { value: "passwowld_json", label: "Passwowld plaintext JSON (.json)", ext: "json", mime: "application/json" },
   { value: "browser_csv", label: "Browser CSV (.csv, logins only)", ext: "csv", mime: "text/csv" },
 ];
+
+function requiresPassword(format: ImportFormatId | ExportFormatId): boolean {
+  return format === "passwowld_encrypted" || format === "keepass_kdbx";
+}
 
 export function ImportExportModal(props: {
   api: ApiClient;
@@ -69,6 +75,7 @@ export function ImportExportModal(props: {
     setNotice(null);
     setFileName(file.name);
     if (file.name.endsWith(".pwld")) setImportFormat("passwowld_encrypted");
+    else if (file.name.endsWith(".kdbx")) setImportFormat("keepass_kdbx");
     else if (file.name.endsWith(".1pux")) setImportFormat("onepassword_1pux");
     else if (file.name.endsWith(".csv")) setImportFormat("browser_csv");
     void file.arrayBuffer().then((buf) => {
@@ -85,7 +92,7 @@ export function ImportExportModal(props: {
       const result = await importVaultData(
         importFormat,
         fileBytes,
-        importFormat === "passwowld_encrypted" ? importPassword : undefined,
+        requiresPassword(importFormat) ? importPassword : undefined,
       );
       setPreview(result);
     } catch (err) {
@@ -178,9 +185,9 @@ export function ImportExportModal(props: {
     setError(null);
     setNotice(null);
     try {
-      if (exportFormat === "passwowld_encrypted" && exportPassword.length < 8) {
+      if (requiresPassword(exportFormat) && exportPassword.length < 8) {
         throw new Error(
-          "Use a backup password of at least 8 characters for encrypted .pwld export.",
+          `Use a password of at least 8 characters for encrypted .${exportFormat === "keepass_kdbx" ? "kdbx" : "pwld"} export.`,
         );
       }
       const vaults = props.vaults
@@ -194,7 +201,7 @@ export function ImportExportModal(props: {
         exportFormat,
         vaults,
         items,
-        exportFormat === "passwowld_encrypted" ? exportPassword : undefined,
+        requiresPassword(exportFormat) ? exportPassword : undefined,
       );
       const fmt = EXPORT_FORMATS.find((f) => f.value === exportFormat)!;
       const stamp = new Date().toISOString().slice(0, 10);
@@ -282,8 +289,15 @@ export function ImportExportModal(props: {
             ) : null}
           </Field>
 
-          {importFormat === "passwowld_encrypted" ? (
-            <Field id="import-password" label="Backup password">
+          {requiresPassword(importFormat) ? (
+            <Field
+              id="import-password"
+              label={
+                importFormat === "keepass_kdbx"
+                  ? "KeePass master password"
+                  : "Backup password"
+              }
+            >
               <input
                 id="import-password"
                 type="password"
@@ -356,11 +370,19 @@ export function ImportExportModal(props: {
             </select>
           </Field>
 
-          {exportFormat === "passwowld_encrypted" ? (
+          {requiresPassword(exportFormat) ? (
             <Field
               id="export-password"
-              label="Backup password"
-              hint="Used to encrypt the .pwld backup with Argon2id + XChaCha20-Poly1305."
+              label={
+                exportFormat === "keepass_kdbx"
+                  ? "KeePass master password"
+                  : "Backup password"
+              }
+              hint={
+                exportFormat === "keepass_kdbx"
+                  ? "Used to encrypt the KeePass KDBX v4 database with Argon2id + ChaCha20."
+                  : "Used to encrypt the .pwld backup with Argon2id + XChaCha20-Poly1305."
+              }
             >
               <input
                 id="export-password"
