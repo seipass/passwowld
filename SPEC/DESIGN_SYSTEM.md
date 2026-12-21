@@ -194,11 +194,12 @@ To keep Passwowld genuinely calm, low-cognitive-load, and free of "AI Slop", EVE
      - Secondary actions (`Copy`, `Reveal`, `History`, `Star`, `Trash`, `Lock`, `Settings`): borderless ghost text/icon buttons (`hover:bg-[#F3F6FA]`), never bordered pill stacks.
    - **Never nest bordered boxes inside bordered cards** (e.g., no bordered TOTP box or Passkey box inside a field card). Prefer clean pure-white surfaces (`#FFFFFF`) with single `1px solid #EAEEF4` hairline dividers and generous whitespace.
    - **Maximum ONE flat solid `#2345E6` primary CTA per view** — **zero glowing colored drop shadows** (`no shadow-[0_4px_14px_rgba(35,69,230,0.24)]`).
-3. **Calm Neutral Palette (90% White & Quiet Slate, 10% Brand Blue)**:
-   - Sidebar uses whisper-quiet cool off-white `#F7F9FC` (NOT saturated blue).
-   - Main workspace, list, detail, and extension popup use pure `#FFFFFF` with `1px solid #EAEEF4` structural hairlines.
-   - Active row selection uses a soft wash (`#F0F4FF` with `#2345E6` text) with **no outer border box**.
-   - Item icons use cohesive, restrained neutral-slate squircles (`bg-[#F3F6FA] text-[#475569]`, active `bg-[#EEF2FF] text-[#2345E6]`) — **no rainbow pastel green/yellow/purple/pink badge clutter**.
+3. **Calm 3-Level Surface Hierarchy (Structured Depth, Zero Slop)**:
+   - **Level 0 — Backdrop Canvas (`#F6F8FB`)**: Used for the Left Sidebar, Web Detail Panel backdrop, Extension Popup body backdrop, and Android screen background so grouped white cards stand out immediately at a glance.
+   - **Level 1 — Elevated Section Cards (`#FFFFFF`, `rounded-xl` / `14px`, `1px solid #E6EBF2`, whisper-soft elevation `0 1px 2px rgba(15, 23, 42, 0.04)`)**: Logical groups (Credentials, Websites & Passkeys, Custom Fields, Notes, Attachments, Suggested vs All Items) live in separate crisp white cards with `1px solid #EFF3F8` internal dividers and clear `11px` uppercase section kickers (`#64748B`) right above each card.
+   - **Level 2 — Focused TOTP / Suggested Highlight (`#F4F8FF` with `1px solid #D8E4FF`)**: Live TOTP codes and current-site Suggestions get their own dedicated subtle ice-blue card surface (never nested inside another bordered card!).
+   - Active list selection uses a clean `#F0F4FF` wash with subtle `1px solid #D9E4FF` border and `#2345E6` text.
+   - Item icons remain cohesive neutral-slate squircles (`#F3F5F8` / `#4B5565`, active `#EEF2FF` / `#2345E6`) — **no rainbow pastel badge clutter**.
 4. **Zero Technical Noise in Primary Views**:
    - Do NOT display `seq 51`, `rev 4`, `Live SSE`, `SHA1`, `base_domain`, or raw ISO timestamps in primary headers or item list rows. Keep sync status as a quiet tiny `6px` dot (with hover tooltip) and show technical metadata only in Settings / Revision History.
    - Web Vault: Remove redundant horizontal `PINNED` strips and overflowing horizontal 7-pill filter bars; use one compact type dropdown (`All types ▾`) + plain sort toggle.
