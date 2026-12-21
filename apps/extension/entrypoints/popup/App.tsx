@@ -685,95 +685,97 @@ export function App(): React.ReactElement {
             </p>
           </div>
 
-          {challengeId ? (
-            <form onSubmit={(e) => void handle2fa(e)} className="auth-form">
-              <label>
-                Verification code
-                <input
-                  className="mono"
-                  type="text"
-                  value={twoFactorCode}
-                  onChange={(e) => setTwoFactorCode(e.target.value)}
-                  placeholder="123456"
-                  required
-                  autoFocus
-                />
-              </label>
-              <button className="btn btn-full" type="submit" disabled={busy}>
-                Verify &amp; Unlock
-              </button>
-            </form>
-          ) : status?.loggedIn && status.hasQuickPin ? (
-            <form onSubmit={(e) => void handleUnlockPin(e)} className="auth-form">
-              <label>
-                Quick PIN
-                <input
-                  type="password"
-                  value={pin}
-                  onChange={(e) => setPin(e.target.value)}
-                  placeholder="Enter PIN"
-                  required
-                  autoFocus
-                />
-              </label>
-              <button className="btn btn-full" type="submit" disabled={busy}>
-                Unlock
-              </button>
-              <button
-                className="auth-link-btn"
-                type="button"
-                onClick={() => void handleLogout()}
-              >
-                Sign in with Master Password
-              </button>
-            </form>
-          ) : (
-            <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
-              <label>
-                Server URL
-                <input
-                  className="mono"
-                  type="url"
-                  value={serverUrl}
-                  onChange={(e) => setServerUrl(e.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                Email
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="you@example.com"
-                  required
-                />
-              </label>
-              <label>
-                Master Password
-                <input
-                  type="password"
-                  value={masterPassword}
-                  onChange={(e) => setMasterPassword(e.target.value)}
-                  required
-                />
-              </label>
-              <label>
-                Secret Key
-                <input
-                  className="mono"
-                  type="text"
-                  value={secretKey}
-                  onChange={(e) => setSecretKey(e.target.value)}
-                  placeholder="PW1-..."
-                  required
-                />
-              </label>
-              <button className="btn btn-full" type="submit" disabled={busy}>
-                {busy ? "Signing in…" : "Sign in"}
-              </button>
-            </form>
-          )}
+          <div className="auth-card">
+            {challengeId ? (
+              <form onSubmit={(e) => void handle2fa(e)} className="auth-form">
+                <label>
+                  Verification code
+                  <input
+                    className="mono"
+                    type="text"
+                    value={twoFactorCode}
+                    onChange={(e) => setTwoFactorCode(e.target.value)}
+                    placeholder="123456"
+                    required
+                    autoFocus
+                  />
+                </label>
+                <button className="btn btn-full" type="submit" disabled={busy}>
+                  Verify &amp; Unlock
+                </button>
+              </form>
+            ) : status?.loggedIn && status.hasQuickPin ? (
+              <form onSubmit={(e) => void handleUnlockPin(e)} className="auth-form">
+                <label>
+                  Quick PIN
+                  <input
+                    type="password"
+                    value={pin}
+                    onChange={(e) => setPin(e.target.value)}
+                    placeholder="Enter PIN"
+                    required
+                    autoFocus
+                  />
+                </label>
+                <button className="btn btn-full" type="submit" disabled={busy}>
+                  Unlock
+                </button>
+                <button
+                  className="auth-link-btn"
+                  type="button"
+                  onClick={() => void handleLogout()}
+                >
+                  Sign in with Master Password
+                </button>
+              </form>
+            ) : (
+              <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
+                <label>
+                  Server URL
+                  <input
+                    className="mono"
+                    type="url"
+                    value={serverUrl}
+                    onChange={(e) => setServerUrl(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Email
+                  <input
+                    type="email"
+                    value={email}
+                    onChange={(e) => setEmail(e.target.value)}
+                    placeholder="you@example.com"
+                    required
+                  />
+                </label>
+                <label>
+                  Master Password
+                  <input
+                    type="password"
+                    value={masterPassword}
+                    onChange={(e) => setMasterPassword(e.target.value)}
+                    required
+                  />
+                </label>
+                <label>
+                  Secret Key
+                  <input
+                    className="mono"
+                    type="text"
+                    value={secretKey}
+                    onChange={(e) => setSecretKey(e.target.value)}
+                    placeholder="PW1-..."
+                    required
+                  />
+                </label>
+                <button className="btn btn-full" type="submit" disabled={busy}>
+                  {busy ? "Signing in…" : "Sign in"}
+                </button>
+              </form>
+            )}
+          </div>
         </div>
       </div>
     );
@@ -876,13 +878,6 @@ export function App(): React.ReactElement {
 
       {/* Main Scrollable Workspace */}
       <main className="scroll-body">
-        {(error || notice) && (
-          <div className="banner-stack">
-            {error && <div className="error">{error}</div>}
-            {notice && <div className="notice">{notice}</div>}
-          </div>
-        )}
-
         {showPinSetup && (
           <form onSubmit={(e) => void handleSetPin(e)} className="pin-setup">
             <label>
@@ -912,7 +907,14 @@ export function App(): React.ReactElement {
 
         {/* Mode A: Unified Vault List */}
         {view === "vault" && (
-          <>
+          <div className="vault-body">
+            {(error || notice) && (
+              <div className="banner-stack">
+                {error && <div className="error">{error}</div>}
+                {notice && <div className="notice">{notice}</div>}
+              </div>
+            )}
+
             {showSuggestions && visibleSuggestions.length > 0 && (
               <section className="section-block" aria-label="Tab suggestions">
                 <div className="section-header">
@@ -923,7 +925,7 @@ export function App(): React.ReactElement {
                     {visibleSuggestions.length}
                   </span>
                 </div>
-                <div className="item-list">
+                <div className="item-card suggested">
                   {visibleSuggestions.map((m) => (
                     <div key={m.itemId} className="item-row">
                       <button
@@ -973,7 +975,7 @@ export function App(): React.ReactElement {
                       : "No items in this view yet."}
                 </div>
               ) : (
-                <div className="item-list">
+                <div className="item-card">
                   {filteredItems.map((item) => (
                     <div key={item.itemId} className="item-row">
                       <button
@@ -1003,7 +1005,7 @@ export function App(): React.ReactElement {
                 </div>
               )}
             </section>
-          </>
+          </div>
         )}
 
         {/* Mode B: Item Detail View */}
@@ -1029,12 +1031,19 @@ export function App(): React.ReactElement {
               </div>
             </div>
 
-            {!detail ? (
-              <div className="empty-state">Loading item details…</div>
-            ) : (
-              <>
-                {detail.itemType === "login" && selectedDetailMatchesTab && (
-                  <div className="detail-cta-wrap">
+            <div className="detail-body">
+              {(error || notice) && (
+                <div className="banner-stack">
+                  {error && <div className="error">{error}</div>}
+                  {notice && <div className="notice">{notice}</div>}
+                </div>
+              )}
+
+              {!detail ? (
+                <div className="empty-state">Loading item details…</div>
+              ) : (
+                <>
+                  {detail.itemType === "login" && selectedDetailMatchesTab && (
                     <button
                       type="button"
                       className="btn btn-full"
@@ -1042,226 +1051,251 @@ export function App(): React.ReactElement {
                     >
                       Fill on {currentHost || "this site"}
                     </button>
-                  </div>
-                )}
+                  )}
 
-                <div className="detail-fields">
-                  {detail.itemType === "login" && (
-                    <>
-                      {detail.username && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Username</div>
-                            <div className="detail-field-value">
-                              {detail.username}
+                  {/* Credentials Card */}
+                  {((detail.itemType === "login" &&
+                    (Boolean(detail.username) ||
+                      Boolean(detail.email && detail.email !== detail.username) ||
+                      detail.hasPassword)) ||
+                    (detail.itemType === "card" &&
+                      (Boolean(detail.cardholderName) ||
+                        Boolean(detail.cardLast4) ||
+                        Boolean(detail.cardExpiry))) ||
+                    (detail.itemType === "identity" &&
+                      (Boolean(detail.identityFullName) ||
+                        Boolean(detail.identityEmail))) ||
+                    detail.itemType === "ssh_key" ||
+                    (detail.itemType === "api_credential" &&
+                      (Boolean(detail.apiService) ||
+                        Boolean(detail.apiEndpoint)))) && (
+                    <div className="detail-card">
+                      {detail.itemType === "login" && (
+                        <>
+                          {detail.username && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">
+                                  Username
+                                </div>
+                                <div className="detail-field-value">
+                                  {detail.username}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="icon-ghost-btn sm"
+                                aria-label="Copy username"
+                                title="Copy username"
+                                onClick={() =>
+                                  void handleCopyItemField(
+                                    detail.itemId,
+                                    "username",
+                                  )
+                                }
+                              >
+                                <CopyIcon size={15} />
+                              </button>
                             </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="icon-ghost-btn sm"
-                            aria-label="Copy username"
-                            title="Copy username"
-                            onClick={() =>
-                              void handleCopyItemField(detail.itemId, "username")
-                            }
-                          >
-                            <CopyIcon size={15} />
-                          </button>
-                        </div>
+                          )}
+
+                          {detail.email && detail.email !== detail.username && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">Email</div>
+                                <div className="detail-field-value">
+                                  {detail.email}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="icon-ghost-btn sm"
+                                aria-label="Copy email"
+                                title="Copy email"
+                                onClick={() =>
+                                  void handleCopyExtraField(
+                                    detail.itemId,
+                                    "email",
+                                    "email",
+                                  )
+                                }
+                              >
+                                <CopyIcon size={15} />
+                              </button>
+                            </div>
+                          )}
+
+                          {detail.hasPassword && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">
+                                  Password
+                                </div>
+                                <div className="detail-field-value mono">
+                                  {revealedPassword ?? "••••••••••••"}
+                                </div>
+                              </div>
+                              <div className="detail-field-actions">
+                                <button
+                                  type="button"
+                                  className="icon-ghost-btn sm"
+                                  aria-label={
+                                    revealedPassword
+                                      ? "Hide password"
+                                      : "Reveal password"
+                                  }
+                                  title={
+                                    revealedPassword
+                                      ? "Hide password"
+                                      : "Reveal password"
+                                  }
+                                  onClick={() =>
+                                    void handleToggleRevealPassword(
+                                      detail.itemId,
+                                    )
+                                  }
+                                >
+                                  {revealedPassword ? (
+                                    <EyeOffIcon size={15} />
+                                  ) : (
+                                    <EyeIcon size={15} />
+                                  )}
+                                </button>
+                                <button
+                                  type="button"
+                                  className="icon-ghost-btn sm"
+                                  aria-label="Copy password"
+                                  title="Copy password"
+                                  onClick={() =>
+                                    void handleCopyItemField(
+                                      detail.itemId,
+                                      "password",
+                                    )
+                                  }
+                                >
+                                  <CopyIcon size={15} />
+                                </button>
+                              </div>
+                            </div>
+                          )}
+                        </>
                       )}
 
-                      {detail.email && detail.email !== detail.username && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Email</div>
-                            <div className="detail-field-value">
-                              {detail.email}
+                      {detail.itemType === "card" && (
+                        <>
+                          {detail.cardholderName && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">
+                                  Cardholder
+                                </div>
+                                <div className="detail-field-value">
+                                  {detail.cardholderName}
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="icon-ghost-btn sm"
-                            aria-label="Copy email"
-                            title="Copy email"
-                            onClick={() =>
-                              void handleCopyExtraField(
-                                detail.itemId,
-                                "email",
-                                "email",
-                              )
-                            }
-                          >
-                            <CopyIcon size={15} />
-                          </button>
-                        </div>
+                          )}
+                          {detail.cardLast4 && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">Number</div>
+                                <div className="detail-field-value mono">
+                                  •••• •••• •••• {detail.cardLast4}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="icon-ghost-btn sm"
+                                aria-label="Copy card number"
+                                title="Copy card number"
+                                onClick={() =>
+                                  void handleCopyExtraField(
+                                    detail.itemId,
+                                    "card_number",
+                                    "card number",
+                                  )
+                                }
+                              >
+                                <CopyIcon size={15} />
+                              </button>
+                            </div>
+                          )}
+                          {detail.cardExpiry && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">Expiry</div>
+                                <div className="detail-field-value mono">
+                                  {detail.cardExpiry}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  void handleCopyExtraField(
+                                    detail.itemId,
+                                    "card_cvv",
+                                    "CVV",
+                                  )
+                                }
+                              >
+                                Copy CVV
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
 
-                      {detail.hasPassword && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Password</div>
-                            <div className="detail-field-value mono">
-                              {revealedPassword ?? "••••••••••••"}
+                      {detail.itemType === "identity" && (
+                        <>
+                          {detail.identityFullName && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">
+                                  Full name
+                                </div>
+                                <div className="detail-field-value">
+                                  {detail.identityFullName}
+                                </div>
+                              </div>
                             </div>
-                          </div>
-                          <div className="detail-field-actions">
-                            <button
-                              type="button"
-                              className="icon-ghost-btn sm"
-                              aria-label={
-                                revealedPassword
-                                  ? "Hide password"
-                                  : "Reveal password"
-                              }
-                              title={
-                                revealedPassword
-                                  ? "Hide password"
-                                  : "Reveal password"
-                              }
-                              onClick={() =>
-                                void handleToggleRevealPassword(detail.itemId)
-                              }
-                            >
-                              {revealedPassword ? (
-                                <EyeOffIcon size={15} />
-                              ) : (
-                                <EyeIcon size={15} />
-                              )}
-                            </button>
-                            <button
-                              type="button"
-                              className="icon-ghost-btn sm"
-                              aria-label="Copy password"
-                              title="Copy password"
-                              onClick={() =>
-                                void handleCopyItemField(
-                                  detail.itemId,
-                                  "password",
-                                )
-                              }
-                            >
-                              <CopyIcon size={15} />
-                            </button>
-                          </div>
-                        </div>
+                          )}
+                          {detail.identityEmail && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">Email</div>
+                                <div className="detail-field-value">
+                                  {detail.identityEmail}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="icon-ghost-btn sm"
+                                aria-label="Copy email"
+                                title="Copy email"
+                                onClick={() =>
+                                  void handleCopyExtraField(
+                                    detail.itemId,
+                                    "email",
+                                    "email",
+                                  )
+                                }
+                              >
+                                <CopyIcon size={15} />
+                              </button>
+                            </div>
+                          )}
+                        </>
                       )}
 
-                      {detail.hasTotp && (
+                      {detail.itemType === "ssh_key" && (
                         <div className="detail-field">
                           <div className="detail-field-info">
                             <div className="detail-field-label">
-                              One-time code
+                              Fingerprint
                             </div>
-                            <div className="totp-inline">
-                              <span className="totp-code">
-                                {detail.totpCode
-                                  ? formatTotpCode(detail.totpCode)
-                                  : "------"}
-                              </span>
-                              <span className="totp-countdown">
-                                {(() => {
-                                  const period = detail.totpPeriod ?? 30;
-                                  const rem = totpRemaining ?? period;
-                                  const r = 7;
-                                  const c = 2 * Math.PI * r;
-                                  const offset =
-                                    c * (1 - Math.max(0, rem) / period);
-                                  return (
-                                    <svg
-                                      className="totp-ring"
-                                      viewBox="0 0 18 18"
-                                      aria-hidden="true"
-                                    >
-                                      <circle
-                                        cx="9"
-                                        cy="9"
-                                        r={r}
-                                        fill="none"
-                                        stroke="#EAEEF4"
-                                        strokeWidth="2"
-                                      />
-                                      <circle
-                                        cx="9"
-                                        cy="9"
-                                        r={r}
-                                        fill="none"
-                                        stroke={
-                                          rem <= 5 ? "#D97706" : "#5068FC"
-                                        }
-                                        strokeWidth="2"
-                                        strokeDasharray={c}
-                                        strokeDashoffset={offset}
-                                        strokeLinecap="round"
-                                        transform="rotate(-90 9 9)"
-                                      />
-                                    </svg>
-                                  );
-                                })()}
-                                <span>
-                                  {totpRemaining ?? detail.totpPeriod ?? 30}s
-                                </span>
-                              </span>
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="icon-ghost-btn sm"
-                            aria-label="Copy one-time code"
-                            title="Copy one-time code"
-                            onClick={() =>
-                              void handleCopyItemField(detail.itemId, "totp")
-                            }
-                          >
-                            <CopyIcon size={15} />
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {detail.itemType === "card" && (
-                    <>
-                      {detail.cardholderName && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Cardholder</div>
-                            <div className="detail-field-value">
-                              {detail.cardholderName}
-                            </div>
-                          </div>
-                        </div>
-                      )}
-                      {detail.cardLast4 && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Number</div>
                             <div className="detail-field-value mono">
-                              •••• •••• •••• {detail.cardLast4}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="icon-ghost-btn sm"
-                            aria-label="Copy card number"
-                            title="Copy card number"
-                            onClick={() =>
-                              void handleCopyExtraField(
-                                detail.itemId,
-                                "card_number",
-                                "card number",
-                              )
-                            }
-                          >
-                            <CopyIcon size={15} />
-                          </button>
-                        </div>
-                      )}
-                      {detail.cardExpiry && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Expiry</div>
-                            <div className="detail-field-value mono">
-                              {detail.cardExpiry}
+                              {detail.sshFingerprint || "SSH key"}
                             </div>
                           </div>
                           <button
@@ -1270,306 +1304,336 @@ export function App(): React.ReactElement {
                             onClick={() =>
                               void handleCopyExtraField(
                                 detail.itemId,
-                                "card_cvv",
-                                "CVV",
+                                "ssh_public_key",
+                                "public key",
                               )
                             }
                           >
-                            Copy CVV
+                            Public key
                           </button>
                         </div>
                       )}
-                    </>
-                  )}
 
-                  {detail.itemType === "identity" && (
-                    <>
-                      {detail.identityFullName && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Full name</div>
-                            <div className="detail-field-value">
-                              {detail.identityFullName}
+                      {detail.itemType === "api_credential" && (
+                        <>
+                          {detail.apiService && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">
+                                  Service
+                                </div>
+                                <div className="detail-field-value">
+                                  {detail.apiService}
+                                </div>
+                              </div>
+                              <button
+                                type="button"
+                                className="btn btn-secondary btn-sm"
+                                onClick={() =>
+                                  void handleCopyExtraField(
+                                    detail.itemId,
+                                    "api_key",
+                                    "API key",
+                                  )
+                                }
+                              >
+                                Copy key
+                              </button>
                             </div>
-                          </div>
-                        </div>
-                      )}
-                      {detail.identityEmail && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Email</div>
-                            <div className="detail-field-value">
-                              {detail.identityEmail}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="icon-ghost-btn sm"
-                            aria-label="Copy email"
-                            title="Copy email"
-                            onClick={() =>
-                              void handleCopyExtraField(
-                                detail.itemId,
-                                "email",
-                                "email",
-                              )
-                            }
-                          >
-                            <CopyIcon size={15} />
-                          </button>
-                        </div>
-                      )}
-                    </>
-                  )}
-
-                  {detail.itemType === "ssh_key" && (
-                    <div className="detail-field">
-                      <div className="detail-field-info">
-                        <div className="detail-field-label">Fingerprint</div>
-                        <div className="detail-field-value mono">
-                          {detail.sshFingerprint || "SSH key"}
-                        </div>
-                      </div>
-                      <button
-                        type="button"
-                        className="btn btn-secondary btn-sm"
-                        onClick={() =>
-                          void handleCopyExtraField(
-                            detail.itemId,
-                            "ssh_public_key",
-                            "public key",
-                          )
-                        }
-                      >
-                        Public key
-                      </button>
-                    </div>
-                  )}
-
-                  {detail.itemType === "api_credential" && (
-                    <>
-                      {detail.apiService && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Service</div>
-                            <div className="detail-field-value">
-                              {detail.apiService}
-                            </div>
-                          </div>
-                          <button
-                            type="button"
-                            className="btn btn-secondary btn-sm"
-                            onClick={() =>
-                              void handleCopyExtraField(
-                                detail.itemId,
-                                "api_key",
-                                "API key",
-                              )
-                            }
-                          >
-                            Copy key
-                          </button>
-                        </div>
-                      )}
-                      {detail.apiEndpoint && (
-                        <div className="detail-field">
-                          <div className="detail-field-info">
-                            <div className="detail-field-label">Endpoint</div>
-                            <div className="detail-field-value mono">
-                              {detail.apiEndpoint}
-                            </div>
-                          </div>
-                          {detail.hasPassword && (
-                            <button
-                              type="button"
-                              className="btn btn-secondary btn-sm"
-                              onClick={() =>
-                                void handleCopyExtraField(
-                                  detail.itemId,
-                                  "api_secret",
-                                  "API secret",
-                                )
-                              }
-                            >
-                              Secret
-                            </button>
                           )}
-                        </div>
+                          {detail.apiEndpoint && (
+                            <div className="detail-field">
+                              <div className="detail-field-info">
+                                <div className="detail-field-label">
+                                  Endpoint
+                                </div>
+                                <div className="detail-field-value mono">
+                                  {detail.apiEndpoint}
+                                </div>
+                              </div>
+                              {detail.hasPassword && (
+                                <button
+                                  type="button"
+                                  className="btn btn-secondary btn-sm"
+                                  onClick={() =>
+                                    void handleCopyExtraField(
+                                      detail.itemId,
+                                      "api_secret",
+                                      "API secret",
+                                    )
+                                  }
+                                >
+                                  Secret
+                                </button>
+                              )}
+                            </div>
+                          )}
+                        </>
                       )}
-                    </>
+                    </div>
                   )}
 
-                  {detail.urls.map((url) => (
-                    <div key={url} className="detail-field">
+                  {/* TOTP Spotlight Card */}
+                  {detail.itemType === "login" && detail.hasTotp && (
+                    <div className="totp-card">
                       <div className="detail-field-info">
-                        <div className="detail-field-label">Website</div>
-                        <div className="detail-url">{url}</div>
-                      </div>
-                    </div>
-                  ))}
-
-                  {detail.passkeyCount > 0 && (
-                    <div className="detail-field">
-                      <div className="detail-field-info">
-                        <div className="detail-field-label">Passkeys</div>
-                        <div className="detail-field-value">
-                          {detail.passkeyCount}{" "}
-                          {detail.passkeyCount === 1 ? "passkey" : "passkeys"}
+                        <div className="detail-field-label">One-time code</div>
+                        <div className="totp-inline">
+                          <span className="totp-code">
+                            {detail.totpCode
+                              ? formatTotpCode(detail.totpCode)
+                              : "------"}
+                          </span>
+                          <span className="totp-countdown">
+                            {(() => {
+                              const period = detail.totpPeriod ?? 30;
+                              const rem = totpRemaining ?? period;
+                              const r = 7;
+                              const c = 2 * Math.PI * r;
+                              const offset =
+                                c * (1 - Math.max(0, rem) / period);
+                              return (
+                                <svg
+                                  className="totp-ring"
+                                  viewBox="0 0 18 18"
+                                  aria-hidden="true"
+                                >
+                                  <circle
+                                    cx="9"
+                                    cy="9"
+                                    r={r}
+                                    fill="none"
+                                    stroke="#D8E4FF"
+                                    strokeWidth="2"
+                                  />
+                                  <circle
+                                    cx="9"
+                                    cy="9"
+                                    r={r}
+                                    fill="none"
+                                    stroke={rem <= 5 ? "#D97706" : "#5068FC"}
+                                    strokeWidth="2"
+                                    strokeDasharray={c}
+                                    strokeDashoffset={offset}
+                                    strokeLinecap="round"
+                                    transform="rotate(-90 9 9)"
+                                  />
+                                </svg>
+                              );
+                            })()}
+                            <span>
+                              {totpRemaining ?? detail.totpPeriod ?? 30}s
+                            </span>
+                          </span>
                         </div>
-                      </div>
-                      <span className="detail-status-text">Active</span>
-                    </div>
-                  )}
-
-                  {detail.notes && (
-                    <div className="detail-field">
-                      <div className="detail-field-info">
-                        <div className="detail-field-label">Notes</div>
-                        <div className="detail-notes">{detail.notes}</div>
                       </div>
                       <button
                         type="button"
                         className="icon-ghost-btn sm"
-                        aria-label="Copy notes"
-                        title="Copy notes"
+                        aria-label="Copy one-time code"
+                        title="Copy one-time code"
                         onClick={() =>
-                          void handleCopyExtraField(
-                            detail.itemId,
-                            "notes",
-                            "notes",
-                          )
+                          void handleCopyItemField(detail.itemId, "totp")
                         }
                       >
                         <CopyIcon size={15} />
                       </button>
                     </div>
                   )}
-                </div>
 
-                <div className="detail-updated">
-                  Updated {detail.updatedAt.slice(0, 10)}
-                </div>
-              </>
-            )}
+                  {/* Websites & Passkeys Card */}
+                  {(detail.urls.length > 0 || detail.passkeyCount > 0) && (
+                    <div className="detail-card">
+                      {detail.urls.map((url) => (
+                        <div key={url} className="detail-field">
+                          <div className="detail-field-info">
+                            <div className="detail-field-label">Website</div>
+                            <div className="detail-url">{url}</div>
+                          </div>
+                        </div>
+                      ))}
+
+                      {detail.passkeyCount > 0 && (
+                        <div className="detail-field">
+                          <div className="detail-field-info">
+                            <div className="detail-field-label">Passkeys</div>
+                            <div className="detail-field-value">
+                              {detail.passkeyCount}{" "}
+                              {detail.passkeyCount === 1
+                                ? "passkey"
+                                : "passkeys"}
+                            </div>
+                          </div>
+                          <span className="detail-status-text">Active</span>
+                        </div>
+                      )}
+                    </div>
+                  )}
+
+                  {/* Notes Card */}
+                  {detail.notes && (
+                    <div className="detail-card">
+                      <div className="detail-field">
+                        <div className="detail-field-info">
+                          <div className="detail-field-label">Notes</div>
+                          <div className="detail-notes">{detail.notes}</div>
+                        </div>
+                        <button
+                          type="button"
+                          className="icon-ghost-btn sm"
+                          aria-label="Copy notes"
+                          title="Copy notes"
+                          onClick={() =>
+                            void handleCopyExtraField(
+                              detail.itemId,
+                              "notes",
+                              "notes",
+                            )
+                          }
+                        >
+                          <CopyIcon size={15} />
+                        </button>
+                      </div>
+                    </div>
+                  )}
+
+                  <div className="detail-updated">
+                    Updated {detail.updatedAt.slice(0, 10)}
+                  </div>
+                </>
+              )}
+            </div>
           </div>
         )}
 
         {/* Mode C: Password Generator */}
         {view === "generator" && (
-          <div className="gen-view">
-            <h2 className="gen-heading">Password generator</h2>
-            {generated && (
-              <>
-                <div className="gen-output-box">
-                  <div className="gen-output">{generated.secret}</div>
-                  <button
-                    type="button"
-                    className="icon-ghost-btn sm"
-                    aria-label="Copy generated password"
-                    title="Copy password"
-                    onClick={() => {
-                      void copySecret(
-                        generated.secret,
-                        CLIPBOARD_AUTO_CLEAR_MS,
-                      );
-                      flashNotice("Copied password (clears in 30s).");
-                    }}
-                  >
-                    <CopyIcon size={15} />
-                  </button>
-                </div>
-                <div className="gen-meta-row">
-                  <span className={entropyClass(generated.entropy.tier)}>
-                    {generated.entropy.tier.replace("_", " ")}
-                  </span>
-                  <span>{generated.entropy.bits.toFixed(0)} bits</span>
-                </div>
-              </>
+          <div className="gen-body">
+            {(error || notice) && (
+              <div className="banner-stack">
+                {error && <div className="error">{error}</div>}
+                {notice && <div className="notice">{notice}</div>}
+              </div>
             )}
-            <label className="gen-slider-label">
-              <span>Length: {genOpts.length}</span>
-              <input
-                type="range"
-                min={8}
-                max={64}
-                value={genOpts.length}
-                onChange={(e) =>
-                  setGenOpts((o) => ({
-                    ...o,
-                    length: Number(e.target.value),
-                  }))
-                }
-              />
-            </label>
-            <div className="gen-options">
-              <label className="gen-checkbox">
-                <input
-                  type="checkbox"
-                  checked={genOpts.uppercase}
-                  onChange={(e) =>
-                    setGenOpts((o) => ({
-                      ...o,
-                      uppercase: e.target.checked,
-                    }))
-                  }
-                />
-                Uppercase (A–Z)
-              </label>
-              <label className="gen-checkbox">
-                <input
-                  type="checkbox"
-                  checked={genOpts.lowercase}
-                  onChange={(e) =>
-                    setGenOpts((o) => ({
-                      ...o,
-                      lowercase: e.target.checked,
-                    }))
-                  }
-                />
-                Lowercase (a–z)
-              </label>
-              <label className="gen-checkbox">
-                <input
-                  type="checkbox"
-                  checked={genOpts.digits}
-                  onChange={(e) =>
-                    setGenOpts((o) => ({ ...o, digits: e.target.checked }))
-                  }
-                />
-                Numbers (0–9)
-              </label>
-              <label className="gen-checkbox">
-                <input
-                  type="checkbox"
-                  checked={genOpts.symbols}
-                  onChange={(e) =>
-                    setGenOpts((o) => ({ ...o, symbols: e.target.checked }))
-                  }
-                />
-                Symbols
-              </label>
-              <label className="gen-checkbox">
-                <input
-                  type="checkbox"
-                  checked={genOpts.exclude_ambiguous}
-                  onChange={(e) =>
-                    setGenOpts((o) => ({
-                      ...o,
-                      exclude_ambiguous: e.target.checked,
-                    }))
-                  }
-                />
-                Avoid ambiguous
-              </label>
+
+            <div className="section-header">
+              <h2 className="section-label">Password generator</h2>
             </div>
-            <button
-              type="button"
-              className="btn btn-full"
-              onClick={() => void handleGenerate()}
-            >
-              <RefreshIcon size={14} />
-              Regenerate
-            </button>
+
+            <div className="gen-card">
+              {generated && (
+                <>
+                  <div className="gen-output-box">
+                    <div className="gen-output">{generated.secret}</div>
+                    <button
+                      type="button"
+                      className="icon-ghost-btn sm"
+                      aria-label="Copy generated password"
+                      title="Copy password"
+                      onClick={() => {
+                        void copySecret(
+                          generated.secret,
+                          CLIPBOARD_AUTO_CLEAR_MS,
+                        );
+                        flashNotice("Copied password (clears in 30s).");
+                      }}
+                    >
+                      <CopyIcon size={15} />
+                    </button>
+                  </div>
+                  <div className="gen-meta-row">
+                    <span className={entropyClass(generated.entropy.tier)}>
+                      {generated.entropy.tier.replace("_", " ")}
+                    </span>
+                    <span>{generated.entropy.bits.toFixed(0)} bits</span>
+                  </div>
+                </>
+              )}
+              <label className="gen-slider-label">
+                <span>Length: {genOpts.length}</span>
+                <input
+                  type="range"
+                  min={8}
+                  max={64}
+                  value={genOpts.length}
+                  onChange={(e) =>
+                    setGenOpts((o) => ({
+                      ...o,
+                      length: Number(e.target.value),
+                    }))
+                  }
+                />
+              </label>
+              <div className="gen-options">
+                <label className="gen-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={genOpts.uppercase}
+                    onChange={(e) =>
+                      setGenOpts((o) => ({
+                        ...o,
+                        uppercase: e.target.checked,
+                      }))
+                    }
+                  />
+                  Uppercase (A–Z)
+                </label>
+                <label className="gen-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={genOpts.lowercase}
+                    onChange={(e) =>
+                      setGenOpts((o) => ({
+                        ...o,
+                        lowercase: e.target.checked,
+                      }))
+                    }
+                  />
+                  Lowercase (a–z)
+                </label>
+                <label className="gen-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={genOpts.digits}
+                    onChange={(e) =>
+                      setGenOpts((o) => ({ ...o, digits: e.target.checked }))
+                    }
+                  />
+                  Numbers (0–9)
+                </label>
+                <label className="gen-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={genOpts.symbols}
+                    onChange={(e) =>
+                      setGenOpts((o) => ({ ...o, symbols: e.target.checked }))
+                    }
+                  />
+                  Symbols
+                </label>
+                <label className="gen-checkbox">
+                  <input
+                    type="checkbox"
+                    checked={genOpts.exclude_ambiguous}
+                    onChange={(e) =>
+                      setGenOpts((o) => ({
+                        ...o,
+                        exclude_ambiguous: e.target.checked,
+                      }))
+                    }
+                  />
+                  Avoid ambiguous
+                </label>
+              </div>
+              <button
+                type="button"
+                className="btn btn-full"
+                onClick={() => void handleGenerate()}
+              >
+                <RefreshIcon size={14} />
+                Regenerate
+              </button>
+            </div>
           </div>
         )}
       </main>
