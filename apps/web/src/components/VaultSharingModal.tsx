@@ -203,9 +203,9 @@ export function VaultSharingModal(props: {
       onClose={props.onClose}
       maxWidthClass="max-w-xl"
     >
-      <p className="mb-3 rounded-xl border border-hairline bg-ice px-3 py-2 text-xs text-muted">
-        Key version <span className="font-mono font-semibold text-ink">{props.vault.envelope.key_version}</span> ·{" "}
-        revision <span className="font-mono font-semibold text-ink">{props.vault.envelope.revision}</span>. Vault
+      <p className="mb-3 rounded-lg bg-page px-3 py-2 text-xs text-muted">
+        Key version <span className="font-mono font-medium tabular-nums text-ink">{props.vault.envelope.key_version}</span> ·{" "}
+        revision <span className="font-mono font-medium tabular-nums text-ink">{props.vault.envelope.revision}</span>. Vault
         keys are sealed with ephemeral X25519 ECDH and signed with your Ed25519 identity key.
       </p>
 
@@ -221,7 +221,7 @@ export function VaultSharingModal(props: {
       ) : null}
 
       <div className="mb-4">
-        <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+        <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-subtle">
           Members ({members.length})
         </h3>
         {loading ? (
@@ -236,11 +236,11 @@ export function VaultSharingModal(props: {
                   className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
                 >
                   <div className="min-w-0">
-                    <div className="truncate text-sm font-semibold text-ink">
+                    <div className="truncate text-sm font-medium text-ink">
                       {m.email_normalized}
                       {isSelf ? (
-                        <span className="ml-1.5 rounded-full bg-brand-soft px-2 py-0.5 text-[10px] font-semibold text-brand">
-                          you
+                        <span className="ml-1.5 text-xs font-normal text-subtle">
+                          (you)
                         </span>
                       ) : null}
                     </div>
@@ -269,7 +269,7 @@ export function VaultSharingModal(props: {
                         ))}
                       </select>
                     ) : (
-                      <span className="rounded-full bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand">
+                      <span className="text-xs font-medium text-muted">
                         {m.role}
                       </span>
                     )}
@@ -294,7 +294,7 @@ export function VaultSharingModal(props: {
       {isOwner ? (
         <div className="space-y-4 border-t border-hairline pt-4">
           <form onSubmit={(e) => void handleShare(e)} className="space-y-3">
-            <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+            <h3 className="text-[11px] font-medium uppercase tracking-wider text-subtle">
               Add member by email
             </h3>
             <div className="grid gap-2.5 sm:grid-cols-[1fr_7.5rem]">
@@ -335,9 +335,9 @@ export function VaultSharingModal(props: {
             </button>
           </form>
 
-          <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-blue-border bg-ice p-3.5">
+          <div className="flex flex-wrap items-center justify-between gap-3 rounded-lg border border-hairline bg-page p-3.5">
             <div>
-              <div className="text-sm font-semibold text-ink">
+              <div className="text-sm font-medium text-ink">
                 Rotate Vault Key
               </div>
               <div className="text-xs text-muted">

@@ -220,15 +220,15 @@ export function ImportExportModal(props: {
       onClose={props.onClose}
       maxWidthClass="max-w-xl"
     >
-      <div className="mb-4 grid grid-cols-2 rounded-full border border-hairline bg-ice p-1">
+      <div className="mb-4 grid grid-cols-2 rounded-lg bg-surface p-0.5">
         {(["import", "export"] as const).map((t) => (
           <button
             key={t}
             type="button"
             className={
               tab === t
-                ? "rounded-full bg-canvas px-3 py-1.5 text-sm font-semibold text-brand shadow-sm transition-all"
-                : "rounded-full px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-ink"
+                ? "rounded-md bg-canvas px-3 py-1.5 text-[13px] font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-colors duration-150"
+                : "rounded-md px-3 py-1.5 text-[13px] font-medium text-muted transition-colors duration-150 hover:text-ink"
             }
             onClick={() => {
               setTab(t);
@@ -280,7 +280,7 @@ export function ImportExportModal(props: {
                 IMPORT_FORMATS.find((f) => f.value === importFormat)?.accept
               }
               onChange={handleFileChange}
-              className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-blue-border file:bg-ice file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-brand hover:file:bg-sky"
+              className="block w-full text-sm text-muted file:mr-3 file:rounded-lg file:border file:border-hairline file:bg-canvas file:px-3 file:py-1.5 file:text-xs file:font-medium file:text-ink hover:file:bg-badge"
             />
             {fileName ? (
               <p className="mt-1.5 text-xs text-muted">
@@ -308,7 +308,7 @@ export function ImportExportModal(props: {
             </Field>
           ) : null}
 
-          <p className="rounded-xl border border-hairline bg-ice px-3 py-2 text-xs text-muted">
+          <p className="rounded-lg bg-page px-3 py-2 text-xs text-muted">
             Parsing runs entirely inside WASM on this device. Your file never
             leaves the browser in plaintext.
           </p>
@@ -323,7 +323,7 @@ export function ImportExportModal(props: {
               {busy ? "Parsing…" : "Preview import"}
             </button>
           ) : (
-            <div className="space-y-3 rounded-xl border border-blue-border bg-ice p-4 text-sm text-ink">
+            <div className="space-y-3 rounded-lg border border-hairline bg-page p-4 text-sm text-ink">
               <div>
                 Ready to import{" "}
                 <strong>{preview.vaults.length} vault(s)</strong> and{" "}

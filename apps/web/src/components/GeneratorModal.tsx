@@ -67,15 +67,15 @@ export function GeneratorModal(props: {
 
   return (
     <Modal title="Password generator" onClose={props.onClose}>
-      <div className="mb-4 grid grid-cols-2 rounded-full border border-hairline bg-ice p-1">
+      <div className="mb-4 grid grid-cols-2 rounded-lg bg-surface p-0.5">
         {(["password", "passphrase"] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             className={
               mode === tab
-                ? "rounded-full bg-canvas px-3 py-1.5 text-sm font-semibold text-brand shadow-sm transition-all"
-                : "rounded-full px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-ink"
+                ? "rounded-md bg-canvas px-3 py-1.5 text-[13px] font-medium text-ink shadow-[0_1px_2px_rgba(15,23,42,0.06)] transition-colors duration-150"
+                : "rounded-md px-3 py-1.5 text-[13px] font-medium text-muted transition-colors duration-150 hover:text-ink"
             }
             onClick={() => setMode(tab)}
           >
@@ -90,8 +90,8 @@ export function GeneratorModal(props: {
         </div>
       ) : null}
 
-      <div className="rounded-xl border border-blue-border bg-ice p-4">
-        <div className="break-all font-mono text-base font-semibold text-ink">
+      <div className="rounded-lg bg-page p-4">
+        <div className="break-all font-mono text-[15px] font-medium text-ink">
           {result?.secret ?? "…"}
         </div>
         {result ? <EntropyMeter report={result.entropy} /> : null}
@@ -130,7 +130,7 @@ export function GeneratorModal(props: {
               className="mb-1.5 flex justify-between font-medium text-ink"
             >
               <span>Length</span>
-              <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-xs font-semibold text-brand">
+              <span className="font-mono text-xs font-medium tabular-nums text-muted">
                 {length}
               </span>
             </label>
@@ -195,7 +195,7 @@ export function GeneratorModal(props: {
               className="mb-1.5 flex justify-between font-medium text-ink"
             >
               <span>Words</span>
-              <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-xs font-semibold text-brand">
+              <span className="font-mono text-xs font-medium tabular-nums text-muted">
                 {wordCount}
               </span>
             </label>
