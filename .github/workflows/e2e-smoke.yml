@@ -1,0 +1,95 @@
+name: Live Full-Stack E2E Smoke Test
+
+on:
+  workflow_dispatch:
+  schedule:
+    - cron: "0 6 * * 1"
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  live-fullstack-smoke:
+    name: Live E2E Smoke (PostgreSQL 17 + Server + Real WASM + Chromium)
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_USER: passwowld
+          POSTGRES_PASSWORD: passwowld_ci_password
+          POSTGRES_DB: passwowld
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U passwowld -d passwowld"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust toolchain
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo
+        uses: Swatinem/rust-cache@v2
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@v2
+
+      - name: Install PostgreSQL client
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends postgresql-client
+
+      - name: Build passwowld-server
+        run: cargo build --locked -p passwowld-server
+
+      - name: Build real WASM module for Web Vault
+        run: |
+          WASM_BINDGEN_VER="$(awk '$0 == "name = \"wasm-bindgen\"" { getline; if ($0 ~ /^version = "/) { sub(/^version = "/, ""); sub(/".*$/, ""); print; exit } }' Cargo.lock)"
+          test -n "${WASM_BINDGEN_VER}"
+          if ! command -v wasm-bindgen >/dev/null 2>&1 || [ "$(wasm-bindgen --version | awk '{print $2}')" != "${WASM_BINDGEN_VER}" ]; then
+            cargo install --locked wasm-bindgen-cli --version "${WASM_BINDGEN_VER}"
+          fi
+          cargo build --release --locked -p passwowld-bindings-wasm --target wasm32-unknown-unknown
+          mkdir -p apps/web/pkg
+          wasm-bindgen \
+            --target web \
+            --out-dir apps/web/pkg \
+            --out-name passwowld_bindings_wasm \
+            target/wasm32-unknown-unknown/release/passwowld_bindings_wasm.wasm
+          WASM_SIZE="$(wc -c < apps/web/pkg/passwowld_bindings_wasm_bg.wasm | tr -d '[:space:]')"
+          echo "Built apps/web/pkg/passwowld_bindings_wasm_bg.wasm (${WASM_SIZE} bytes)"
+          test "${WASM_SIZE}" -gt 102400
+
+      - name: Build Web Vault with real WASM
+        working-directory: apps/web
+        run: |
+          bun install --frozen-lockfile
+          bun run build
+
+      - name: Install Playwright Chromium
+        working-directory: apps/web
+        run: bunx playwright install --with-deps chromium
+
+      - name: Run live full-stack zero-knowledge E2E smoke test
+        env:
+          DATABASE_URL: postgres://passwowld:passwowld_ci_password@127.0.0.1:5432/passwowld
+        run: bash ./scripts/e2e-smoke.sh
+
+      - name: Upload Playwright artifacts on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: web-e2e-smoke-artifacts
+          path: |
+            apps/web/playwright-report/
+            apps/web/test-results/
+          retention-days: 7
