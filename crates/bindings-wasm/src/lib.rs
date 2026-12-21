@@ -7,29 +7,42 @@
 //! import/export parsing logic lives on the TypeScript side (`AGENTS.md` §1).
 
 use std::cell::RefCell;
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 
 use argon2::{Algorithm, Argon2, Params, Version};
-use base64::{Engine, engine::general_purpose::STANDARD as B64};
+use base64::{
+    Engine,
+    engine::general_purpose::{STANDARD as B64, URL_SAFE_NO_PAD as B64URL},
+};
 use passwowld_core_crypto::{
-    AccountKey, Argon2Params, ClientLoginState, ClientRegistrationState, IdentityKeypair, ItemAad,
-    ItemKey, MasterKey, OpaquePasswordKey, SecretKey, SymmetricKey, VaultAad, VaultKey, WrapAad,
-    build_emergency_kit, client_login_start, client_register_start, derive_root_secrets,
+    AccountKey, Argon2Params, AttachmentAad, ClientLoginState, ClientRegistrationState,
+    IdentityKeypair, ItemAad, ItemKey, MasterKey, OpaquePasswordKey, SecretKey, SymmetricKey,
+    VaultAad, VaultKey, WrapAad, build_emergency_kit, client_login_start, client_register_start,
+    decrypt_attachment as crypto_decrypt_attachment, derive_root_secrets,
+    encrypt_attachment as crypto_encrypt_attachment, open_shared_vault_key,
+    seal_vault_key_for_recipient as crypto_seal_vault_key_for_recipient, sha256_digest,
     unwrap_identity_keypair, unwrap_key, wrap_identity_keypair, wrap_key,
 };
 use passwowld_core_sync::{
-    EncryptedItemEnvelope, EncryptedVaultEnvelope, ItemRevisionEnvelope, PROTOCOL_VERSION_V1,
+    AttachmentUploadRequest, EncryptedItemEnvelope, EncryptedVaultEnvelope, ItemRevisionEnvelope,
+    PROTOCOL_VERSION_V1, RotateVaultKeyMemberWrap, RotateVaultKeyRequest,
 };
 use passwowld_core_vault::{
-    ImportFormat, Item, ItemKind, LoginData, PassphraseOptions, PasswordOptions, PwldBackupParams,
-    SCHEMA_VERSION_V1, SearchOptions, TotpConfig, UrlEntry, UrlMatchMode, VaultMetadata,
-    decrypt_item as vault_decrypt_item, decrypt_vault_metadata, encrypt_item,
-    encrypt_vault_metadata, estimate_entropy as vault_estimate_entropy, export_browser_csv,
+    ImportFormat, Item, ItemKind, KdbxExportParams, LoginData, PasskeyAssertionRequest,
+    PasskeyAssertionResult, PasskeyCreateRequest, PasskeyCredential, PassphraseOptions,
+    PasswordOptions, PwldBackupParams, SCHEMA_VERSION_V1, SearchOptions, TotpConfig, UrlEntry,
+    UrlMatchMode, VaultMetadata, analyze_vault_health as vault_analyze_vault_health,
+    create_passkey as vault_create_passkey, decrypt_item as vault_decrypt_item,
+    decrypt_vault_metadata, encrypt_item, encrypt_vault_metadata,
+    estimate_entropy as vault_estimate_entropy, export_browser_csv, export_kdbx_with_params,
     export_passwowld_json, export_pwld, generate_passphrase as vault_generate_passphrase,
     generate_password as vault_generate_password, generate_totp as vault_generate_totp,
-    import_bytes, match_items_for_uri as vault_match_items_for_uri,
+    hibp_sha1_prefix_suffix as vault_hibp_sha1_prefix_suffix, import_bytes,
+    match_items_for_uri as vault_match_items_for_uri,
+    parse_hibp_range_response as vault_parse_hibp_range_response,
     parse_otpauth_uri as vault_parse_otpauth_uri, parse_totp_input as vault_parse_totp_input,
-    search_items as vault_search_items,
+    search_items as vault_search_items, sign_assertion as vault_sign_assertion,
+    verify_assertion as vault_verify_assertion,
 };
 use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
@@ -308,6 +321,7 @@ fn parse_import_format(format: &str) -> CoreResult<ImportFormat> {
         "onepassword_1pux" => Ok(ImportFormat::OnePassword1pux),
         "bitwarden_json" => Ok(ImportFormat::BitwardenJson),
         "proton_pass" | "proton_pass_json" => Ok(ImportFormat::ProtonPassJson),
+        "keepass_kdbx" | "kdbx" => Ok(ImportFormat::KeePassKdbx),
         other => Err(err(
             "unsupported_format",
             format!("unsupported import format '{other}'"),
@@ -327,8 +341,8 @@ fn import_vault_data_impl(
 }
 
 /// Imports vault data from `passwowld_encrypted`, `passwowld_json`, `browser_csv`,
-/// `onepassword_1pux`, `bitwarden_json`, or `proton_pass` / `proton_pass_json`.
-/// Returns JSON `ImportResult`.
+/// `onepassword_1pux`, `bitwarden_json`, `proton_pass` / `proton_pass_json`,
+/// or `keepass_kdbx` / `kdbx`. Returns JSON `ImportResult`.
 #[wasm_bindgen]
 pub fn import_vault_data(
     format: &str,
@@ -344,6 +358,7 @@ fn export_vault_data_impl(
     items_json: &str,
     password: Option<&str>,
     pwld_params: PwldBackupParams,
+    kdbx_params: KdbxExportParams,
 ) -> CoreResult<Vec<u8>> {
     let vaults: Vec<VaultMetadata> =
         serde_json::from_str(vaults_json).map_err(|e| err("invalid_request", e))?;
@@ -356,6 +371,13 @@ fn export_vault_data_impl(
             })?;
             export_pwld(&vaults, &items, pw, pwld_params).map_err(|e| err("export_failed", e))
         }
+        "keepass_kdbx" | "kdbx" => {
+            let pw = password.filter(|p| !p.is_empty()).ok_or_else(|| {
+                "invalid_request: password is required for keepass_kdbx export".to_owned()
+            })?;
+            export_kdbx_with_params(&vaults, &items, pw, kdbx_params)
+                .map_err(|e| err("export_failed", e))
+        }
         "passwowld_json" => {
             export_passwowld_json(&vaults, &items).map_err(|e| err("export_failed", e))
         }
@@ -367,8 +389,8 @@ fn export_vault_data_impl(
     }
 }
 
-/// Exports vault data to `passwowld_encrypted` (`.pwld`), `passwowld_json` (`.json`),
-/// or `browser_csv` (`.csv`). Returns raw bytes suitable for browser file download.
+/// Exports vault data to `passwowld_encrypted` (`.pwld`), `keepass_kdbx` / `kdbx` (`.kdbx`),
+/// `passwowld_json` (`.json`), or `browser_csv` (`.csv`). Returns raw bytes suitable for browser file download.
 #[wasm_bindgen]
 pub fn export_vault_data(
     format: &str,
@@ -382,8 +404,142 @@ pub fn export_vault_data(
         items_json,
         password.as_deref(),
         PwldBackupParams::default(),
+        KdbxExportParams::default(),
     )
     .map_err(|e| JsError::new(&e))
+}
+
+// ---------------------------------------------------------------------------
+// Module-level Phase 3 engines (Passkey & Watchtower)
+// ---------------------------------------------------------------------------
+
+fn create_passkey_impl(request_json: &str) -> CoreResult<String> {
+    let req: PasskeyCreateRequest =
+        serde_json::from_str(request_json).map_err(|e| err("invalid_request", e))?;
+    let result = vault_create_passkey(&req).map_err(|e| err("passkey_failed", e))?;
+    serde_json::to_string(&result).map_err(|e| err("internal_error", e))
+}
+
+/// Creates a WebAuthn / FIDO2 Passkey credential (`ES256` or `EdDSA`).
+/// Returns JSON `PasskeyCreateResult`.
+#[wasm_bindgen]
+pub fn create_passkey(request_json: &str) -> Result<String, JsError> {
+    create_passkey_impl(request_json).map_err(|e| JsError::new(&e))
+}
+
+fn sign_passkey_assertion_impl(passkey_json: &str, request_json: &str) -> CoreResult<String> {
+    let mut passkey: PasskeyCredential =
+        serde_json::from_str(passkey_json).map_err(|e| err("invalid_request", e))?;
+    let req: PasskeyAssertionRequest =
+        serde_json::from_str(request_json).map_err(|e| err("invalid_request", e))?;
+    let assertion =
+        vault_sign_assertion(&mut passkey, &req).map_err(|e| err("passkey_failed", e))?;
+    let payload = serde_json::json!({
+        "passkey": &passkey,
+        "assertion": assertion,
+    });
+    passkey.private_key_pkcs8.zeroize();
+    serde_json::to_string(&payload).map_err(|e| err("internal_error", e))
+}
+
+/// Signs a WebAuthn assertion using an existing `PasskeyCredential` JSON.
+/// Returns JSON `{ passkey, assertion }` with incremented `sign_count`.
+#[wasm_bindgen]
+pub fn sign_passkey_assertion(passkey_json: &str, request_json: &str) -> Result<String, JsError> {
+    sign_passkey_assertion_impl(passkey_json, request_json).map_err(|e| JsError::new(&e))
+}
+
+fn verify_passkey_assertion_impl(
+    public_key_or_attestation_b64url: &str,
+    rp_id: &str,
+    challenge_b64url: &str,
+    origin: &str,
+    assertion_json: &str,
+) -> CoreResult<()> {
+    let key_or_att = B64URL
+        .decode(
+            public_key_or_attestation_b64url
+                .trim()
+                .trim_end_matches('='),
+        )
+        .map_err(|e| err("invalid_request", e))?;
+    let assertion: PasskeyAssertionResult =
+        serde_json::from_str(assertion_json).map_err(|e| err("invalid_request", e))?;
+    vault_verify_assertion(&key_or_att, rp_id, challenge_b64url, origin, &assertion)
+        .map_err(|e| err("passkey_verification_failed", e))
+}
+
+/// Verifies a WebAuthn assertion against a raw COSE public key or full `attestationObject`
+/// (base64url-encoded).
+#[wasm_bindgen]
+pub fn verify_passkey_assertion(
+    public_key_or_attestation_b64url: &str,
+    rp_id: &str,
+    challenge_b64url: &str,
+    origin: &str,
+    assertion_json: &str,
+) -> Result<(), JsError> {
+    verify_passkey_assertion_impl(
+        public_key_or_attestation_b64url,
+        rp_id,
+        challenge_b64url,
+        origin,
+        assertion_json,
+    )
+    .map_err(|e| JsError::new(&e))
+}
+
+fn hibp_sha1_prefix_suffix_impl(password: &str) -> CoreResult<String> {
+    let (prefix, suffix) = vault_hibp_sha1_prefix_suffix(password);
+    let payload = serde_json::json!({
+        "prefix": prefix,
+        "suffix": suffix,
+    });
+    serde_json::to_string(&payload).map_err(|e| err("internal_error", e))
+}
+
+/// Computes the uppercase hex SHA-1 digest of `password` and splits it into
+/// JSON `{ prefix, suffix }` for HIBP k-Anonymity range queries.
+#[wasm_bindgen]
+pub fn hibp_sha1_prefix_suffix(password: &str) -> Result<String, JsError> {
+    hibp_sha1_prefix_suffix_impl(password).map_err(|e| JsError::new(&e))
+}
+
+/// Parses an HIBP `/range/{prefix}` response body (`SUFFIX:COUNT`) and returns
+/// the breach count for `suffix` (`0` if absent).
+#[wasm_bindgen]
+#[must_use]
+pub fn parse_hibp_range_response(suffix: &str, response_body: &str) -> u64 {
+    vault_parse_hibp_range_response(suffix, response_body)
+}
+
+fn analyze_vault_health_impl(
+    items_json: &str,
+    now_rfc3339: &str,
+    breached_counts_json: &str,
+) -> CoreResult<String> {
+    let items: Vec<Item> =
+        serde_json::from_str(items_json).map_err(|e| err("invalid_request", e))?;
+    let now = parse_now(now_rfc3339)?;
+    let breached_counts: HashMap<Uuid, u64> = if breached_counts_json.trim().is_empty() {
+        HashMap::new()
+    } else {
+        serde_json::from_str(breached_counts_json).map_err(|e| err("invalid_request", e))?
+    };
+    let report = vault_analyze_vault_health(&items, now, &breached_counts);
+    serde_json::to_string(&report).map_err(|e| err("internal_error", e))
+}
+
+/// Analyzes vault items for breached, reused, weak passwords, missing 2FA, and
+/// expired/expiring cards. Never includes plaintext passwords in the report.
+#[wasm_bindgen]
+pub fn analyze_vault_health(
+    items_json: &str,
+    now_rfc3339: &str,
+    breached_counts_json: &str,
+) -> Result<String, JsError> {
+    analyze_vault_health_impl(items_json, now_rfc3339, breached_counts_json)
+        .map_err(|e| JsError::new(&e))
 }
 
 // ---------------------------------------------------------------------------
@@ -491,6 +647,19 @@ struct PendingPasswordChange {
     new_registration_state: ClientRegistrationState,
 }
 
+#[derive(Debug, Deserialize)]
+struct RotationRecipientInput {
+    account_id: Uuid,
+    #[serde(default)]
+    identity_x25519_pub_b64: Option<String>,
+}
+
+struct PendingVaultRotation {
+    vault_id: Uuid,
+    new_key_version: u32,
+    new_vault_key: VaultKey,
+}
+
 /// Plain-Rust client core (unit-testable natively); the wasm wrapper below is
 /// a thin `JsError`-mapping shell over this type.
 #[derive(Default)]
@@ -501,10 +670,11 @@ struct ClientCore {
     account_key_version: Option<u32>,
     identity: Option<IdentityKeypair>,
     account_id: Option<Uuid>,
-    vault_keys: RefCell<HashMap<Uuid, (u32, VaultKey)>>,
+    vault_keys: RefCell<HashMap<(Uuid, u32), VaultKey>>,
     pending_registration: Option<PendingRegistration>,
     pending_login: Option<ClientLoginState>,
     pending_password_change: Option<PendingPasswordChange>,
+    pending_vault_rotation: RefCell<Option<PendingVaultRotation>>,
 }
 
 type CoreResult<T> = Result<T, String>;
@@ -531,6 +701,26 @@ fn parse_salt(b64: &str) -> CoreResult<[u8; 16]> {
     bytes
         .try_into()
         .map_err(|_| "invalid_request: account_salt must be 16 bytes".to_owned())
+}
+
+fn decode_key32(b64: &str, label: &str) -> CoreResult<[u8; 32]> {
+    let bytes = B64.decode(b64.trim()).map_err(|e| {
+        err(
+            "invalid_request",
+            format!("invalid base64 for {label}: {e}"),
+        )
+    })?;
+    bytes
+        .try_into()
+        .map_err(|_| format!("invalid_request: {label} must be 32 bytes"))
+}
+
+fn constant_time_eq_32(a: &[u8; 32], b: &[u8; 32]) -> bool {
+    let diff = a
+        .iter()
+        .zip(b.iter())
+        .fold(0u8, |acc, (x, y)| acc | (x ^ y));
+    diff == 0
 }
 
 fn parse_now(rfc3339: &str) -> CoreResult<OffsetDateTime> {
@@ -736,7 +926,7 @@ impl ClientCore {
         .map_err(|e| err("encryption_failed", e))?;
         self.vault_keys
             .borrow_mut()
-            .insert(vault_id, (1, vault_key));
+            .insert((vault_id, 1), vault_key);
         Ok(InitialVaultJson {
             id: vault_id,
             key_version: 1,
@@ -830,6 +1020,7 @@ impl ClientCore {
         self.identity = Some(identity);
         self.account_id = Some(account_id);
         self.vault_keys.borrow_mut().clear();
+        *self.pending_vault_rotation.borrow_mut() = None;
         self.master_key = None;
         self.opaque_key = None;
         Ok(())
@@ -1067,6 +1258,7 @@ impl ClientCore {
         self.identity = Some(identity);
         self.account_id = Some(envelope.account_id);
         self.vault_keys.borrow_mut().clear();
+        *self.pending_vault_rotation.borrow_mut() = None;
         self.master_key = None;
         self.opaque_key = None;
         Ok(())
@@ -1083,6 +1275,7 @@ impl ClientCore {
         self.pending_registration = None;
         self.pending_login = None;
         self.pending_password_change = None;
+        *self.pending_vault_rotation.get_mut() = None;
     }
 
     fn is_unlocked(&self) -> bool {
@@ -1095,7 +1288,13 @@ impl ClientCore {
             .ok_or_else(|| "locked: vault is locked".to_owned())
     }
 
-    fn unwrap_vault_key(
+    fn identity(&self) -> CoreResult<&IdentityKeypair> {
+        self.identity
+            .as_ref()
+            .ok_or_else(|| "locked: identity keypair missing".to_owned())
+    }
+
+    fn unwrap_vault_key_with_account_key(
         &self,
         vault_id: Uuid,
         wrapped_vault_key_b64: &str,
@@ -1118,19 +1317,98 @@ impl ClientCore {
             VaultKey::try_from_slice(raw.as_bytes()).map_err(|e| err("decryption_failed", e))?;
         self.vault_keys
             .borrow_mut()
-            .insert(vault_id, (key_version, vault_key.clone()));
+            .insert((vault_id, key_version), vault_key.clone());
         Ok(vault_key)
     }
 
-    fn cached_vault_key(&self, vault_id: Uuid) -> CoreResult<VaultKey> {
+    fn cached_vault_key_exact(&self, vault_id: Uuid, key_version: u32) -> CoreResult<VaultKey> {
         let _ = self.account_key()?;
         self.vault_keys
             .borrow()
-            .get(&vault_id)
-            .map(|(_, vk)| vk.clone())
+            .get(&(vault_id, key_version))
+            .cloned()
+            .ok_or_else(|| {
+                "decryption_failed: vault key not cached for requested key_version; decrypt parent vault first".to_owned()
+            })
+    }
+
+    fn cached_vault_key(&self, vault_id: Uuid) -> CoreResult<VaultKey> {
+        self.latest_cached_vault_key(vault_id)
+            .map(|(_, vk)| vk)
             .ok_or_else(|| {
                 "decryption_failed: vault key not cached; decrypt parent vault first".to_owned()
             })
+    }
+
+    fn latest_cached_vault_key(&self, vault_id: Uuid) -> Option<(u32, VaultKey)> {
+        self.account_key.as_ref()?;
+        self.vault_keys
+            .borrow()
+            .iter()
+            .filter(|((vid, _), _)| *vid == vault_id)
+            .max_by_key(|((_, ver), _)| *ver)
+            .map(|((_, ver), vk)| (*ver, vk.clone()))
+    }
+
+    fn resolve_vault_key_for_write(
+        &self,
+        vault_id: Uuid,
+        wrapped_vault_key_b64: &str,
+        fallback_key_version: u32,
+    ) -> CoreResult<(u32, VaultKey)> {
+        let _ = self.account_key()?;
+        if let Some(found) = self.latest_cached_vault_key(vault_id) {
+            return Ok(found);
+        }
+        let vk = self.unwrap_vault_key_with_account_key(
+            vault_id,
+            wrapped_vault_key_b64,
+            fallback_key_version,
+        )?;
+        Ok((fallback_key_version, vk))
+    }
+
+    fn resolve_vault_key_for_read(
+        &self,
+        vault_id: Uuid,
+        wrapped_vault_key_b64: &str,
+        key_version: u32,
+    ) -> CoreResult<VaultKey> {
+        let _ = self.account_key()?;
+        if let Some(vk) = self.vault_keys.borrow().get(&(vault_id, key_version)) {
+            return Ok(vk.clone());
+        }
+        if let Some((_, vk)) = self.latest_cached_vault_key(vault_id) {
+            return Ok(vk);
+        }
+        self.unwrap_vault_key_with_account_key(vault_id, wrapped_vault_key_b64, key_version)
+    }
+
+    fn unwrap_item_key(
+        &self,
+        vault_id: Uuid,
+        item_id: Uuid,
+        wrapped_item_key_b64: &str,
+        key_version: u32,
+    ) -> CoreResult<ItemKey> {
+        let vault_key = match self.cached_vault_key_exact(vault_id, key_version) {
+            Ok(vk) => vk,
+            Err(_) => self.cached_vault_key(vault_id)?,
+        };
+        let wrapped_item_key = B64
+            .decode(wrapped_item_key_b64)
+            .map_err(|e| err("invalid_request", e))?;
+        let raw_item_key = unwrap_key(
+            vault_key.as_symmetric(),
+            &wrapped_item_key,
+            &WrapAad {
+                purpose: "item_key",
+                entity_id: item_id,
+                key_version,
+            },
+        )
+        .map_err(|_| "decryption_failed: could not unwrap item key".to_owned())?;
+        ItemKey::try_from_slice(raw_item_key.as_bytes()).map_err(|e| err("decryption_failed", e))
     }
 
     fn create_vault(&self, name: &str, now_rfc3339: &str) -> CoreResult<String> {
@@ -1155,7 +1433,8 @@ impl ClientCore {
     ) -> CoreResult<String> {
         let metadata: VaultMetadata =
             serde_json::from_str(metadata_json).map_err(|e| err("invalid_request", e))?;
-        let vault_key = self.unwrap_vault_key(metadata.id, wrapped_vault_key_b64, key_version)?;
+        let vault_key =
+            self.resolve_vault_key_for_read(metadata.id, wrapped_vault_key_b64, key_version)?;
         let ciphertext = encrypt_vault_metadata(&metadata, &vault_key, key_version, revision)
             .map_err(|e| err("encryption_failed", e))?;
         Ok(B64.encode(ciphertext))
@@ -1164,11 +1443,46 @@ impl ClientCore {
     fn decrypt_vault(&self, envelope_json: &str) -> CoreResult<String> {
         let envelope: EncryptedVaultEnvelope =
             serde_json::from_str(envelope_json).map_err(|e| err("invalid_request", e))?;
-        let vault_key = self.unwrap_vault_key(
-            envelope.id,
-            &envelope.wrapped_vault_key_b64,
-            envelope.key_version,
-        )?;
+        let vault_key = match envelope.wrap_kind.as_str() {
+            "x25519_share" => {
+                let identity = self.identity()?;
+                let sender_ed_b64 = envelope
+                    .granted_by_ed25519_pub_b64
+                    .as_deref()
+                    .filter(|s| !s.trim().is_empty())
+                    .ok_or_else(|| {
+                        "invalid_request: missing granted_by_ed25519_pub_b64 for x25519_share vault"
+                            .to_owned()
+                    })?;
+                let sender_ed_pub = decode_key32(sender_ed_b64, "granted_by_ed25519_pub_b64")?;
+                let wrapped = B64
+                    .decode(&envelope.wrapped_vault_key_b64)
+                    .map_err(|e| err("invalid_request", e))?;
+                let vk = open_shared_vault_key(
+                    identity,
+                    &sender_ed_pub,
+                    &wrapped,
+                    envelope.id,
+                    envelope.key_version,
+                )
+                .map_err(|_| "decryption_failed: could not open shared vault key".to_owned())?;
+                self.vault_keys
+                    .borrow_mut()
+                    .insert((envelope.id, envelope.key_version), vk.clone());
+                vk
+            }
+            "account_key" | "" => self.unwrap_vault_key_with_account_key(
+                envelope.id,
+                &envelope.wrapped_vault_key_b64,
+                envelope.key_version,
+            )?,
+            other => {
+                return Err(err(
+                    "invalid_request",
+                    format!("unsupported vault wrap_kind '{other}'"),
+                ));
+            }
+        };
         let ciphertext = B64
             .decode(&envelope.ciphertext_b64)
             .map_err(|e| err("invalid_request", e))?;
@@ -1185,6 +1499,212 @@ impl ClientCore {
         serde_json::to_string(&metadata).map_err(|e| err("internal_error", e))
     }
 
+    fn seal_vault_key_for_recipient(
+        &self,
+        vault_id: &str,
+        recipient_x25519_pub_b64: &str,
+        key_version: u32,
+    ) -> CoreResult<String> {
+        let identity = self.identity()?;
+        let vault_uuid = Uuid::parse_str(vault_id).map_err(|e| err("invalid_request", e))?;
+        let recipient_pub = decode_key32(recipient_x25519_pub_b64, "recipient_x25519_pub_b64")?;
+        let vault_key = self.cached_vault_key_exact(vault_uuid, key_version)?;
+        let envelope = crypto_seal_vault_key_for_recipient(
+            identity,
+            &recipient_pub,
+            &vault_key,
+            vault_uuid,
+            key_version,
+        )
+        .map_err(|e| err("encryption_failed", e))?;
+        Ok(B64.encode(envelope))
+    }
+
+    fn prepare_vault_key_rotation(
+        &self,
+        vault_id: &str,
+        vault_metadata_json: &str,
+        new_key_version: u32,
+        expected_revision: u64,
+        recipients_json: &str,
+    ) -> CoreResult<String> {
+        let account_key = self.account_key()?;
+        let identity = self.identity()?;
+        let self_account_id = self
+            .account_id
+            .ok_or_else(|| "locked: account id missing".to_owned())?;
+        if new_key_version == 0 {
+            return Err("invalid_request: new_key_version must be >= 1".to_owned());
+        }
+        let vault_uuid = Uuid::parse_str(vault_id).map_err(|e| err("invalid_request", e))?;
+        let metadata: VaultMetadata =
+            serde_json::from_str(vault_metadata_json).map_err(|e| err("invalid_request", e))?;
+        if metadata.id != vault_uuid {
+            return Err("invalid_request: vault_metadata id mismatch".to_owned());
+        }
+        let recipients: Vec<RotationRecipientInput> =
+            serde_json::from_str(recipients_json).map_err(|e| err("invalid_request", e))?;
+
+        let new_vault_key = VaultKey::generate();
+        let new_revision = expected_revision
+            .checked_add(1)
+            .ok_or_else(|| "invalid_request: revision overflow".to_owned())?;
+        let ciphertext =
+            encrypt_vault_metadata(&metadata, &new_vault_key, new_key_version, new_revision)
+                .map_err(|e| err("encryption_failed", e))?;
+
+        let mut member_wraps = Vec::with_capacity(recipients.len() + 1);
+        let self_wrapped = wrap_key(
+            account_key.as_symmetric(),
+            new_vault_key.as_symmetric(),
+            &WrapAad {
+                purpose: "vault_key",
+                entity_id: vault_uuid,
+                key_version: new_key_version,
+            },
+        )
+        .map_err(|e| err("encryption_failed", e))?;
+        member_wraps.push(RotateVaultKeyMemberWrap {
+            account_id: self_account_id,
+            wrapped_vault_key_b64: B64.encode(self_wrapped),
+            wrap_kind: "account_key".to_owned(),
+        });
+
+        let mut seen = BTreeSet::new();
+        seen.insert(self_account_id);
+        for recipient in recipients {
+            if recipient.account_id == self_account_id {
+                continue;
+            }
+            if !seen.insert(recipient.account_id) {
+                return Err("invalid_request: duplicate recipient account_id".to_owned());
+            }
+            let x_pub_b64 = recipient
+                .identity_x25519_pub_b64
+                .as_deref()
+                .filter(|s| !s.trim().is_empty())
+                .ok_or_else(|| {
+                    "invalid_request: recipient identity_x25519_pub_b64 is required".to_owned()
+                })?;
+            let recipient_pub = decode_key32(x_pub_b64, "identity_x25519_pub_b64")?;
+            let sealed = crypto_seal_vault_key_for_recipient(
+                identity,
+                &recipient_pub,
+                &new_vault_key,
+                vault_uuid,
+                new_key_version,
+            )
+            .map_err(|e| err("encryption_failed", e))?;
+            member_wraps.push(RotateVaultKeyMemberWrap {
+                account_id: recipient.account_id,
+                wrapped_vault_key_b64: B64.encode(sealed),
+                wrap_kind: "x25519_share".to_owned(),
+            });
+        }
+
+        *self.pending_vault_rotation.borrow_mut() = Some(PendingVaultRotation {
+            vault_id: vault_uuid,
+            new_key_version,
+            new_vault_key,
+        });
+
+        let req = RotateVaultKeyRequest {
+            new_key_version,
+            expected_revision,
+            ciphertext_b64: B64.encode(ciphertext),
+            member_wraps,
+        };
+        serde_json::to_string(&req).map_err(|e| err("internal_error", e))
+    }
+
+    fn confirm_vault_key_rotation(&self, vault_id: &str, new_key_version: u32) -> CoreResult<()> {
+        let _ = self.account_key()?;
+        let vault_uuid = Uuid::parse_str(vault_id).map_err(|e| err("invalid_request", e))?;
+        let pending = self
+            .pending_vault_rotation
+            .borrow_mut()
+            .take()
+            .ok_or_else(|| "invalid_state: no pending vault key rotation".to_owned())?;
+        if pending.vault_id != vault_uuid || pending.new_key_version != new_key_version {
+            return Err("invalid_state: pending vault key rotation mismatch".to_owned());
+        }
+        self.vault_keys.borrow_mut().insert(
+            (pending.vault_id, pending.new_key_version),
+            pending.new_vault_key,
+        );
+        Ok(())
+    }
+
+    fn encrypt_attachment(
+        &self,
+        vault_id: &str,
+        item_id: &str,
+        wrapped_item_key_b64: &str,
+        attachment_id: &str,
+        key_version: u32,
+        plaintext: &[u8],
+    ) -> CoreResult<String> {
+        let vault_uuid = Uuid::parse_str(vault_id).map_err(|e| err("invalid_request", e))?;
+        let item_uuid = Uuid::parse_str(item_id).map_err(|e| err("invalid_request", e))?;
+        let attachment_uuid =
+            Uuid::parse_str(attachment_id).map_err(|e| err("invalid_request", e))?;
+        let item_key =
+            self.unwrap_item_key(vault_uuid, item_uuid, wrapped_item_key_b64, key_version)?;
+        let aad = AttachmentAad {
+            vault_id: vault_uuid,
+            item_id: item_uuid,
+            attachment_id: attachment_uuid,
+            key_version,
+        };
+        let ciphertext = crypto_encrypt_attachment(&item_key, &aad, plaintext)
+            .map_err(|e| err("encryption_failed", e))?;
+        let digest = sha256_digest(&ciphertext);
+        let payload = AttachmentUploadRequest {
+            id: attachment_uuid,
+            key_version,
+            ciphertext_b64: B64.encode(&ciphertext),
+            size_bytes: plaintext.len() as u64,
+            sha256_b64: B64.encode(digest),
+        };
+        serde_json::to_string(&payload).map_err(|e| err("internal_error", e))
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    fn decrypt_attachment(
+        &self,
+        vault_id: &str,
+        item_id: &str,
+        wrapped_item_key_b64: &str,
+        attachment_id: &str,
+        key_version: u32,
+        ciphertext_b64: &str,
+        expected_sha256_b64: &str,
+    ) -> CoreResult<Vec<u8>> {
+        let vault_uuid = Uuid::parse_str(vault_id).map_err(|e| err("invalid_request", e))?;
+        let item_uuid = Uuid::parse_str(item_id).map_err(|e| err("invalid_request", e))?;
+        let attachment_uuid =
+            Uuid::parse_str(attachment_id).map_err(|e| err("invalid_request", e))?;
+        let item_key =
+            self.unwrap_item_key(vault_uuid, item_uuid, wrapped_item_key_b64, key_version)?;
+        let ciphertext = B64
+            .decode(ciphertext_b64.trim())
+            .map_err(|e| err("invalid_request", e))?;
+        let expected_digest = decode_key32(expected_sha256_b64, "expected_sha256_b64")?;
+        let actual_digest = sha256_digest(&ciphertext);
+        if !constant_time_eq_32(&actual_digest, &expected_digest) {
+            return Err("decryption_failed: attachment SHA-256 digest mismatch".to_owned());
+        }
+        let aad = AttachmentAad {
+            vault_id: vault_uuid,
+            item_id: item_uuid,
+            attachment_id: attachment_uuid,
+            key_version,
+        };
+        let plaintext = crypto_decrypt_attachment(&item_key, &aad, &ciphertext)
+            .map_err(|_| "decryption_failed: could not decrypt attachment".to_owned())?;
+        Ok(plaintext.to_vec())
+    }
+
     #[allow(clippy::too_many_arguments)]
     fn create_login_item(
         &self,
@@ -1199,7 +1719,8 @@ impl ClientCore {
     ) -> CoreResult<String> {
         let vault_id = Uuid::parse_str(vault_id).map_err(|e| err("invalid_request", e))?;
         let now = parse_now(now_rfc3339)?;
-        let vault_key = self.unwrap_vault_key(vault_id, wrapped_vault_key_b64, 1)?;
+        let (key_version, vault_key) =
+            self.resolve_vault_key_for_write(vault_id, wrapped_vault_key_b64, 1)?;
         let item = Item {
             schema_version: SCHEMA_VERSION_V1,
             id: Uuid::now_v7(),
@@ -1229,7 +1750,7 @@ impl ClientCore {
             created_at: now,
             updated_at: now,
         };
-        self.encrypt_item_payload(&item, &vault_key, 0)
+        self.encrypt_item_payload(&item, &vault_key, key_version, 0)
     }
 
     /// Creates any of the 6 item kinds from an `Item` JSON payload (assigns a fresh
@@ -1249,8 +1770,9 @@ impl ClientCore {
         item.schema_version = SCHEMA_VERSION_V1;
         item.created_at = now;
         item.updated_at = now;
-        let vault_key = self.unwrap_vault_key(item.vault_id, wrapped_vault_key_b64, 1)?;
-        self.encrypt_item_payload(&item, &vault_key, 0)
+        let (key_version, vault_key) =
+            self.resolve_vault_key_for_write(item.vault_id, wrapped_vault_key_b64, 1)?;
+        self.encrypt_item_payload(&item, &vault_key, key_version, 0)
     }
 
     fn update_login_item(
@@ -1264,20 +1786,22 @@ impl ClientCore {
             serde_json::from_str(item_json).map_err(|e| err("invalid_request", e))?;
         item.updated_at = parse_now(now_rfc3339)?;
         item.schema_version = SCHEMA_VERSION_V1;
-        let vault_key = self.unwrap_vault_key(item.vault_id, wrapped_vault_key_b64, 1)?;
-        self.encrypt_item_payload(&item, &vault_key, expected_revision)
+        let (key_version, vault_key) =
+            self.resolve_vault_key_for_write(item.vault_id, wrapped_vault_key_b64, 1)?;
+        self.encrypt_item_payload(&item, &vault_key, key_version, expected_revision)
     }
 
     fn encrypt_item_payload(
         &self,
         item: &Item,
         vault_key: &VaultKey,
+        key_version: u32,
         expected_revision: u64,
     ) -> CoreResult<String> {
         // Fresh item key on every write; ciphertext AAD binds the NEW revision.
         let item_key = ItemKey::generate();
         let new_revision = expected_revision + 1;
-        let ciphertext = encrypt_item(item, &item_key, 1, new_revision)
+        let ciphertext = encrypt_item(item, &item_key, key_version, new_revision)
             .map_err(|e| err("encryption_failed", e))?;
         let wrapped_item_key = wrap_key(
             vault_key.as_symmetric(),
@@ -1285,13 +1809,13 @@ impl ClientCore {
             &WrapAad {
                 purpose: "item_key",
                 entity_id: item.id,
-                key_version: 1,
+                key_version,
             },
         )
         .map_err(|e| err("encryption_failed", e))?;
         let payload = ItemUpsertJson {
             id: item.id,
-            key_version: 1,
+            key_version,
             wrapped_item_key_b64: B64.encode(wrapped_item_key),
             ciphertext_b64: B64.encode(ciphertext),
             expected_revision,
@@ -1332,7 +1856,11 @@ impl ClientCore {
     fn decrypt_item(&self, envelope_json: &str, wrapped_vault_key_b64: &str) -> CoreResult<String> {
         let envelope: EncryptedItemEnvelope =
             serde_json::from_str(envelope_json).map_err(|e| err("invalid_request", e))?;
-        let vault_key = self.unwrap_vault_key(envelope.vault_id, wrapped_vault_key_b64, 1)?;
+        let vault_key = self.resolve_vault_key_for_read(
+            envelope.vault_id,
+            wrapped_vault_key_b64,
+            envelope.key_version,
+        )?;
         self.decrypt_item_with_aad(
             &vault_key,
             ItemAad {
@@ -1359,8 +1887,11 @@ impl ClientCore {
             return Err("invalid_request: revision envelope vault_id mismatch".to_owned());
         }
         let vault_key = match wrapped_vault_key_b64.filter(|s| !s.is_empty()) {
-            Some(wk) => self.unwrap_vault_key(vault_uuid, wk, 1)?,
-            None => self.cached_vault_key(vault_uuid)?,
+            Some(wk) => self.resolve_vault_key_for_read(vault_uuid, wk, envelope.key_version)?,
+            None => match self.cached_vault_key_exact(vault_uuid, envelope.key_version) {
+                Ok(vk) => vk,
+                Err(_) => self.cached_vault_key(vault_uuid)?,
+            },
         };
         self.decrypt_item_with_aad(
             &vault_key,
@@ -1641,6 +2172,103 @@ impl PasswowldClient {
                 vault_id,
                 revision_envelope_json,
                 wrapped_vault_key_b64.as_deref(),
+            )
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Seals the cached vault key for `recipient_x25519_pub_b64` using an ephemeral
+    /// X25519 ECDH key exchange signed by this account's Ed25519 identity key.
+    /// Returns the base64-encoded `x25519_share` envelope.
+    pub fn seal_vault_key_for_recipient(
+        &self,
+        vault_id: &str,
+        recipient_x25519_pub_b64: &str,
+        key_version: u32,
+    ) -> Result<String, JsError> {
+        self.core
+            .seal_vault_key_for_recipient(vault_id, recipient_x25519_pub_b64, key_version)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Prepares a `RotateVaultKeyRequest` JSON with a fresh `VaultKey`, re-encrypted
+    /// `VaultMetadata`, self wrap under `AccountKey`, and `x25519_share` wraps for
+    /// all other members. Call `confirm_vault_key_rotation` after server commit.
+    pub fn prepare_vault_key_rotation(
+        &self,
+        vault_id: &str,
+        vault_metadata_json: &str,
+        new_key_version: u32,
+        expected_revision: u64,
+        recipients_json: &str,
+    ) -> Result<String, JsError> {
+        self.core
+            .prepare_vault_key_rotation(
+                vault_id,
+                vault_metadata_json,
+                new_key_version,
+                expected_revision,
+                recipients_json,
+            )
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Caches the newly rotated `VaultKey` after server confirmation of
+    /// `POST /v1/vaults/{vault_id}/rotate-key`.
+    pub fn confirm_vault_key_rotation(
+        &self,
+        vault_id: &str,
+        new_key_version: u32,
+    ) -> Result<(), JsError> {
+        self.core
+            .confirm_vault_key_rotation(vault_id, new_key_version)
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Encrypts an attachment payload using the item's `ItemKey` and canonical
+    /// `AttachmentAad`. Returns JSON `AttachmentUploadRequest`.
+    pub fn encrypt_attachment(
+        &self,
+        vault_id: &str,
+        item_id: &str,
+        wrapped_item_key_b64: &str,
+        attachment_id: &str,
+        key_version: u32,
+        plaintext: &[u8],
+    ) -> Result<String, JsError> {
+        self.core
+            .encrypt_attachment(
+                vault_id,
+                item_id,
+                wrapped_item_key_b64,
+                attachment_id,
+                key_version,
+                plaintext,
+            )
+            .map_err(|e| JsError::new(&e))
+    }
+
+    /// Verifies the ciphertext SHA-256 digest and decrypts an encrypted attachment
+    /// payload using the item's `ItemKey` and canonical `AttachmentAad`.
+    #[allow(clippy::too_many_arguments)]
+    pub fn decrypt_attachment(
+        &self,
+        vault_id: &str,
+        item_id: &str,
+        wrapped_item_key_b64: &str,
+        attachment_id: &str,
+        key_version: u32,
+        ciphertext_b64: &str,
+        expected_sha256_b64: &str,
+    ) -> Result<Vec<u8>, JsError> {
+        self.core
+            .decrypt_attachment(
+                vault_id,
+                item_id,
+                wrapped_item_key_b64,
+                attachment_id,
+                key_version,
+                ciphertext_b64,
+                expected_sha256_b64,
             )
             .map_err(|e| JsError::new(&e))
     }
@@ -1968,6 +2596,12 @@ mod tests {
         ])
         .to_string();
 
+        let fast_kdbx = KdbxExportParams {
+            memory_kib: 4_096,
+            iterations: 2,
+            parallelism: 1,
+        };
+
         // Passwowld JSON
         let json_bytes = export_vault_data_impl(
             "passwowld_json",
@@ -1975,6 +2609,7 @@ mod tests {
             &items,
             None,
             PwldBackupParams::default(),
+            fast_kdbx,
         )
         .unwrap();
         let imported: serde_json::Value = serde_json::from_str(
@@ -1995,6 +2630,7 @@ mod tests {
             &items,
             Some("backup-pw"),
             fast,
+            fast_kdbx,
         )
         .unwrap();
         assert!(import_vault_data_impl("passwowld_encrypted", &pwld_bytes, Some("wrong")).is_err());
@@ -2005,7 +2641,8 @@ mod tests {
         assert_eq!(imported_pwld["items"][0]["title"], "Example");
 
         // Browser CSV
-        let csv_bytes = export_vault_data_impl("browser_csv", &vaults, &items, None, fast).unwrap();
+        let csv_bytes =
+            export_vault_data_impl("browser_csv", &vaults, &items, None, fast, fast_kdbx).unwrap();
         let imported_csv: serde_json::Value =
             serde_json::from_str(&import_vault_data_impl("browser_csv", &csv_bytes, None).unwrap())
                 .unwrap();
@@ -2257,6 +2894,506 @@ mod tests {
         assert!(
             client
                 .decrypt_item_revision(&Uuid::now_v7().to_string(), &archive_env.to_string(), None)
+                .is_err()
+        );
+    }
+
+    fn setup_named_client(email: &str, secret_byte: u8) -> (ClientCore, Uuid, serde_json::Value) {
+        let setup = OpaqueServerSetup::generate();
+        let secret_key = SecretKey::from_bytes([secret_byte; 16]);
+        let account_id = Uuid::now_v7();
+        let salt_b64 = B64.encode([secret_byte; 16]);
+        let mut client = ClientCore::default();
+        let req_b64 = client
+            .begin_registration(
+                email,
+                "correct-horse-battery-staple",
+                &secret_key.to_formatted_string(),
+                &account_id.to_string(),
+                &salt_b64,
+                FAST_ARGON2,
+            )
+            .unwrap();
+        let res = server_register_start(&setup, email, &B64.decode(&req_b64).unwrap()).unwrap();
+        let fin_json = client
+            .finish_registration(&B64.encode(res), "Personal", NOW)
+            .unwrap();
+        let fin: serde_json::Value = serde_json::from_str(&fin_json).unwrap();
+        (client, account_id, fin)
+    }
+
+    #[test]
+    fn passkey_es256_and_eddsa_roundtrip_and_tamper_rejected() {
+        for alg in ["ES256", "EdDSA"] {
+            let create_req = serde_json::json!({
+                "rp_id": "example.com",
+                "rp_name": "Example",
+                "user_handle_b64url": B64URL.encode(b"user-42"),
+                "user_name": "alice@example.com",
+                "challenge_b64url": B64URL.encode(b"create-challenge-12345678"),
+                "origin": "https://login.example.com",
+                "algorithm": alg,
+                "user_verified": true,
+            });
+            let created: serde_json::Value =
+                serde_json::from_str(&create_passkey_impl(&create_req.to_string()).unwrap())
+                    .unwrap();
+            let attestation = created["attestation_object_b64url"].as_str().unwrap();
+
+            let assert_challenge = B64URL.encode(b"assert-challenge-87654321");
+            let assert_req = serde_json::json!({
+                "rp_id": "example.com",
+                "challenge_b64url": assert_challenge,
+                "origin": "https://login.example.com",
+                "user_verified": true,
+            });
+            let signed: serde_json::Value = serde_json::from_str(
+                &sign_passkey_assertion_impl(
+                    &created["passkey"].to_string(),
+                    &assert_req.to_string(),
+                )
+                .unwrap(),
+            )
+            .unwrap();
+            assert_eq!(signed["passkey"]["sign_count"], 1);
+            assert_eq!(signed["assertion"]["new_sign_count"], 1);
+
+            verify_passkey_assertion_impl(
+                attestation,
+                "example.com",
+                &assert_challenge,
+                "https://login.example.com",
+                &signed["assertion"].to_string(),
+            )
+            .unwrap();
+
+            // Wrong origin / challenge must fail.
+            assert!(
+                verify_passkey_assertion_impl(
+                    attestation,
+                    "example.com",
+                    &assert_challenge,
+                    "https://evil.example.com",
+                    &signed["assertion"].to_string(),
+                )
+                .is_err()
+            );
+            assert!(
+                verify_passkey_assertion_impl(
+                    attestation,
+                    "example.com",
+                    &B64URL.encode(b"other-challenge"),
+                    "https://login.example.com",
+                    &signed["assertion"].to_string(),
+                )
+                .is_err()
+            );
+        }
+    }
+
+    #[test]
+    fn watchtower_health_and_hibp_roundtrip() {
+        let split: serde_json::Value =
+            serde_json::from_str(&hibp_sha1_prefix_suffix_impl("password").unwrap()).unwrap();
+        assert_eq!(split["prefix"], "5BAA6");
+        let suffix = split["suffix"].as_str().unwrap();
+        let body = format!("00000000000000000000000000000000000:1\r\n{suffix}:3861493\r\n");
+        assert_eq!(parse_hibp_range_response(suffix, &body), 3_861_493);
+        assert_eq!(
+            parse_hibp_range_response("FFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFFF", &body),
+            0
+        );
+
+        let vault_id = Uuid::now_v7();
+        let breached_id = Uuid::now_v7();
+        let reused_a = Uuid::now_v7();
+        let reused_b = Uuid::now_v7();
+        let card_id = Uuid::now_v7();
+        let items = serde_json::json!([
+            {
+                "schema_version": 1,
+                "id": breached_id,
+                "vault_id": vault_id,
+                "title": "Breached",
+                "favorite": false,
+                "tags": [],
+                "notes": null,
+                "custom_fields": [],
+                "kind": {
+                    "type": "login",
+                    "username": "a",
+                    "email": null,
+                    "password": "short",
+                    "urls": [{ "uri": "https://a.example.com", "match_mode": "base_domain" }],
+                    "totp": null,
+                    "passkeys": []
+                },
+                "password_history": [],
+                "attachments": [],
+                "created_at": NOW,
+                "updated_at": NOW
+            },
+            {
+                "schema_version": 1,
+                "id": reused_a,
+                "vault_id": vault_id,
+                "title": "Site1",
+                "favorite": false,
+                "tags": [],
+                "notes": null,
+                "custom_fields": [],
+                "kind": {
+                    "type": "login",
+                    "username": "a",
+                    "email": null,
+                    "password": "VeryLong!Shared#Password2026",
+                    "urls": [{ "uri": "https://s1.example.com", "match_mode": "base_domain" }],
+                    "totp": null,
+                    "passkeys": []
+                },
+                "password_history": [],
+                "attachments": [],
+                "created_at": NOW,
+                "updated_at": NOW
+            },
+            {
+                "schema_version": 1,
+                "id": reused_b,
+                "vault_id": vault_id,
+                "title": "Site2",
+                "favorite": false,
+                "tags": [],
+                "notes": null,
+                "custom_fields": [],
+                "kind": {
+                    "type": "login",
+                    "username": "b",
+                    "email": null,
+                    "password": "VeryLong!Shared#Password2026",
+                    "urls": [{ "uri": "https://s2.example.com", "match_mode": "base_domain" }],
+                    "totp": null,
+                    "passkeys": []
+                },
+                "password_history": [],
+                "attachments": [],
+                "created_at": NOW,
+                "updated_at": NOW
+            },
+            {
+                "schema_version": 1,
+                "id": card_id,
+                "vault_id": vault_id,
+                "title": "Old Card",
+                "favorite": false,
+                "tags": [],
+                "notes": null,
+                "custom_fields": [],
+                "kind": {
+                    "type": "card",
+                    "cardholder_name": "Alice",
+                    "number": "4111111111111111",
+                    "exp_month": 1,
+                    "exp_year": 2025,
+                    "cvv": "123",
+                    "brand": "Visa",
+                    "pin": null
+                },
+                "password_history": [],
+                "attachments": [],
+                "created_at": NOW,
+                "updated_at": NOW
+            }
+        ]);
+        let counts = serde_json::json!({ breached_id.to_string(): 42 });
+        let report_json =
+            analyze_vault_health_impl(&items.to_string(), NOW2, &counts.to_string()).unwrap();
+        assert!(!report_json.contains("VeryLong!Shared#Password2026"));
+        let report: serde_json::Value = serde_json::from_str(&report_json).unwrap();
+        assert_eq!(report["summary"]["breached_count"], 1);
+        assert_eq!(report["summary"]["weak_count"], 1);
+        assert_eq!(report["summary"]["reused_group_count"], 1);
+        assert_eq!(report["summary"]["reused_count"], 2);
+        assert_eq!(report["summary"]["expired_card_count"], 1);
+        assert!(report["overall_score"].as_u64().unwrap() < 100);
+    }
+
+    #[test]
+    fn keepass_kdbx_export_import_roundtrip() {
+        let vault_id = Uuid::now_v7();
+        let vaults = serde_json::json!([
+            {
+                "schema_version": 1,
+                "id": vault_id,
+                "name": "KeePass Vault",
+                "icon": null,
+                "color": null,
+                "created_at": NOW,
+                "updated_at": NOW
+            }
+        ])
+        .to_string();
+        let items = serde_json::json!([
+            {
+                "schema_version": 1,
+                "id": Uuid::now_v7(),
+                "vault_id": vault_id,
+                "title": "KDBX Login",
+                "favorite": false,
+                "tags": ["import"],
+                "notes": "kept",
+                "custom_fields": [],
+                "kind": {
+                    "type": "login",
+                    "username": "kpuser",
+                    "email": null,
+                    "password": "kdbx-password-123!",
+                    "urls": [{ "uri": "https://keepass.example.com", "match_mode": "base_domain" }],
+                    "totp": null,
+                    "passkeys": []
+                },
+                "password_history": [],
+                "attachments": [],
+                "created_at": NOW,
+                "updated_at": NOW
+            }
+        ])
+        .to_string();
+        let fast_kdbx = KdbxExportParams {
+            memory_kib: 4_096,
+            iterations: 2,
+            parallelism: 1,
+        };
+        let kdbx_bytes = export_vault_data_impl(
+            "keepass_kdbx",
+            &vaults,
+            &items,
+            Some("master-pw"),
+            PwldBackupParams::default(),
+            fast_kdbx,
+        )
+        .unwrap();
+        assert!(import_vault_data_impl("kdbx", &kdbx_bytes, Some("wrong")).is_err());
+        let imported: serde_json::Value = serde_json::from_str(
+            &import_vault_data_impl("keepass_kdbx", &kdbx_bytes, Some("master-pw")).unwrap(),
+        )
+        .unwrap();
+        assert_eq!(imported["items"][0]["title"], "KDBX Login");
+        assert_eq!(imported["items"][0]["kind"]["username"], "kpuser");
+        assert_eq!(
+            imported["items"][0]["kind"]["password"],
+            "kdbx-password-123!"
+        );
+    }
+
+    #[test]
+    fn x25519_vault_sharing_and_key_rotation_between_clients() {
+        let (alice, alice_id, alice_fin) = setup_named_client("alice@example.com", 0x31);
+        let (mut bob, bob_id, bob_fin) = setup_named_client("bob@example.com", 0x32);
+        let (_charlie, _charlie_id, charlie_fin) = setup_named_client("charlie@example.com", 0x33);
+
+        let alice_ed_pub = alice_fin["identity_ed25519_pub_b64"].as_str().unwrap();
+        let bob_x_pub = bob_fin["identity_x25519_pub_b64"].as_str().unwrap();
+        let charlie_ed_pub = charlie_fin["identity_ed25519_pub_b64"].as_str().unwrap();
+
+        // Alice creates a vault and an item in it.
+        let vault_req: serde_json::Value =
+            serde_json::from_str(&alice.create_vault("Shared Team", NOW).unwrap()).unwrap();
+        let vault_id = vault_req["id"].as_str().unwrap();
+        let alice_vault_env = serde_json::json!({
+            "id": vault_id,
+            "key_version": 1,
+            "wrapped_vault_key_b64": vault_req["wrapped_vault_key_b64"],
+            "ciphertext_b64": vault_req["ciphertext_b64"],
+            "revision": 1,
+            "sync_seq": 1,
+            "updated_at": NOW,
+            "deleted_at": null,
+            "wrap_kind": "account_key",
+            "granted_by_ed25519_pub_b64": null,
+        });
+        let alice_meta = alice.decrypt_vault(&alice_vault_env.to_string()).unwrap();
+
+        let item_req: serde_json::Value = serde_json::from_str(
+            &alice
+                .create_login_item(
+                    vault_id,
+                    vault_req["wrapped_vault_key_b64"].as_str().unwrap(),
+                    "Team DB",
+                    "admin",
+                    "shared-secret-pw",
+                    "https://db.internal",
+                    "",
+                    NOW,
+                )
+                .unwrap(),
+        )
+        .unwrap();
+        let item_env = serde_json::json!({
+            "id": item_req["id"],
+            "vault_id": vault_id,
+            "key_version": 1,
+            "wrapped_item_key_b64": item_req["wrapped_item_key_b64"],
+            "ciphertext_b64": item_req["ciphertext_b64"],
+            "revision": 1,
+            "sync_seq": 2,
+            "updated_at": NOW,
+            "deleted_at": null,
+        });
+
+        // Alice seals the v1 vault key for Bob.
+        let sealed_for_bob = alice
+            .seal_vault_key_for_recipient(vault_id, bob_x_pub, 1)
+            .unwrap();
+        let bob_vault_env = serde_json::json!({
+            "id": vault_id,
+            "key_version": 1,
+            "wrapped_vault_key_b64": sealed_for_bob,
+            "ciphertext_b64": vault_req["ciphertext_b64"],
+            "revision": 1,
+            "sync_seq": 3,
+            "updated_at": NOW,
+            "deleted_at": null,
+            "wrap_kind": "x25519_share",
+            "granted_by_ed25519_pub_b64": alice_ed_pub,
+        });
+
+        // Wrong sender Ed25519 public key rejected.
+        let bad_sender_env = serde_json::json!({
+            "id": vault_id,
+            "key_version": 1,
+            "wrapped_vault_key_b64": sealed_for_bob,
+            "ciphertext_b64": vault_req["ciphertext_b64"],
+            "revision": 1,
+            "sync_seq": 3,
+            "updated_at": NOW,
+            "deleted_at": null,
+            "wrap_kind": "x25519_share",
+            "granted_by_ed25519_pub_b64": charlie_ed_pub,
+        });
+        assert!(bob.decrypt_vault(&bad_sender_env.to_string()).is_err());
+
+        // Bob decrypts shared vault and item.
+        let bob_meta: serde_json::Value =
+            serde_json::from_str(&bob.decrypt_vault(&bob_vault_env.to_string()).unwrap()).unwrap();
+        assert_eq!(bob_meta["name"], "Shared Team");
+        let bob_item: serde_json::Value = serde_json::from_str(
+            &bob.decrypt_item(&item_env.to_string(), &sealed_for_bob)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(bob_item["kind"]["password"], "shared-secret-pw");
+
+        // Alice rotates the vault key to version 2 (sharing with Bob).
+        let recipients = serde_json::json!([
+            { "account_id": bob_id, "identity_x25519_pub_b64": bob_x_pub }
+        ]);
+        let rotate_req: serde_json::Value = serde_json::from_str(
+            &alice
+                .prepare_vault_key_rotation(vault_id, &alice_meta, 2, 1, &recipients.to_string())
+                .unwrap(),
+        )
+        .unwrap();
+        alice.confirm_vault_key_rotation(vault_id, 2).unwrap();
+
+        let wraps = rotate_req["member_wraps"].as_array().unwrap();
+        assert_eq!(wraps.len(), 2);
+        let alice_wrap = wraps
+            .iter()
+            .find(|w| w["account_id"].as_str().unwrap() == alice_id.to_string())
+            .unwrap();
+        let bob_wrap = wraps
+            .iter()
+            .find(|w| w["account_id"].as_str().unwrap() == bob_id.to_string())
+            .unwrap();
+        assert_eq!(alice_wrap["wrap_kind"], "account_key");
+        assert_eq!(bob_wrap["wrap_kind"], "x25519_share");
+
+        // Bob decrypts the rotated v2 vault envelope.
+        let bob_v2_env = serde_json::json!({
+            "id": vault_id,
+            "key_version": 2,
+            "wrapped_vault_key_b64": bob_wrap["wrapped_vault_key_b64"],
+            "ciphertext_b64": rotate_req["ciphertext_b64"],
+            "revision": 2,
+            "sync_seq": 4,
+            "updated_at": NOW2,
+            "deleted_at": null,
+            "wrap_kind": "x25519_share",
+            "granted_by_ed25519_pub_b64": alice_ed_pub,
+        });
+        let bob_meta_v2: serde_json::Value =
+            serde_json::from_str(&bob.decrypt_vault(&bob_v2_env.to_string()).unwrap()).unwrap();
+        assert_eq!(bob_meta_v2["name"], "Shared Team");
+
+        // Locking Bob clears cached vault keys.
+        bob.lock();
+        assert!(
+            bob.decrypt_item(&item_env.to_string(), &sealed_for_bob)
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn attachment_encrypt_decrypt_roundtrip_and_tamper_rejected() {
+        let (_, client, _, _, _, _, _, _) = setup_unlocked_client();
+        let vault_req: serde_json::Value =
+            serde_json::from_str(&client.create_vault("Docs", NOW).unwrap()).unwrap();
+        let vault_id = vault_req["id"].as_str().unwrap();
+        let wvk = vault_req["wrapped_vault_key_b64"].as_str().unwrap();
+        let item_req: serde_json::Value = serde_json::from_str(
+            &client
+                .create_login_item(vault_id, wvk, "Cloud", "alice", "pw", "", "", NOW)
+                .unwrap(),
+        )
+        .unwrap();
+        let item_id = item_req["id"].as_str().unwrap();
+        let wik = item_req["wrapped_item_key_b64"].as_str().unwrap();
+        let att_id = Uuid::now_v7().to_string();
+        let plaintext = b"top-secret-recovery-codes.pdf-bytes";
+
+        let upload: serde_json::Value = serde_json::from_str(
+            &client
+                .encrypt_attachment(vault_id, item_id, wik, &att_id, 1, plaintext)
+                .unwrap(),
+        )
+        .unwrap();
+        assert_eq!(upload["size_bytes"], plaintext.len() as u64);
+        assert_eq!(upload["key_version"], 1);
+        let ct_b64 = upload["ciphertext_b64"].as_str().unwrap();
+        let sha_b64 = upload["sha256_b64"].as_str().unwrap();
+
+        let decrypted = client
+            .decrypt_attachment(vault_id, item_id, wik, &att_id, 1, ct_b64, sha_b64)
+            .unwrap();
+        assert_eq!(decrypted, plaintext);
+
+        // Wrong SHA-256 digest rejected.
+        assert!(
+            client
+                .decrypt_attachment(
+                    vault_id,
+                    item_id,
+                    wik,
+                    &att_id,
+                    1,
+                    ct_b64,
+                    &B64.encode([0xAAu8; 32]),
+                )
+                .is_err()
+        );
+
+        // Wrong attachment_id (AAD mismatch) rejected.
+        assert!(
+            client
+                .decrypt_attachment(
+                    vault_id,
+                    item_id,
+                    wik,
+                    &Uuid::now_v7().to_string(),
+                    1,
+                    ct_b64,
+                    sha_b64,
+                )
                 .is_err()
         );
     }

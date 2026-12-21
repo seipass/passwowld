@@ -6,7 +6,13 @@
  * refresh token) and retries the original request once.
  */
 import type {
+  AccountPublicKeyResponse,
+  AddVaultMemberRequest,
   ApiErrorBody,
+  AttachmentDownloadResponse,
+  AttachmentListResponse,
+  AttachmentMetadataResponse,
+  AttachmentUploadRequest,
   AuthenticatedLoginResponse,
   EncryptedItemEnvelope,
   EncryptedVaultEnvelope,
@@ -23,12 +29,16 @@ import type {
   RegisterPrepareResponse,
   RegisterStartResponse,
   RevokeSessionsResponse,
+  RotateVaultKeyRequest,
   SessionsListResponse,
   SyncPullResponse,
   TotpConfirmResponse,
   TotpSetupResponse,
   TrashListResponse,
   TwoFactorStatusResponse,
+  UpdateVaultMemberRoleRequest,
+  VaultMemberInfo,
+  VaultMembersResponse,
 } from "./types";
 
 export class ApiError extends Error {
@@ -438,6 +448,108 @@ export class ApiClient {
   ): Promise<ItemRevisionsResponse> {
     return this.request<ItemRevisionsResponse>(
       `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}/revisions`,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 3: Vault sharing & key rotation endpoints
+  // -------------------------------------------------------------------------
+
+  lookupAccountPublicKey(email: string): Promise<AccountPublicKeyResponse> {
+    return this.request<AccountPublicKeyResponse>(
+      `/v1/accounts/public-key?email=${encodeURIComponent(email)}`,
+    );
+  }
+
+  listVaultMembers(vaultId: string): Promise<VaultMembersResponse> {
+    return this.request<VaultMembersResponse>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/members`,
+    );
+  }
+
+  addVaultMember(
+    vaultId: string,
+    body: AddVaultMemberRequest,
+  ): Promise<VaultMemberInfo> {
+    return this.post(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/members`,
+      body,
+      true,
+    );
+  }
+
+  updateVaultMemberRole(
+    vaultId: string,
+    accountId: string,
+    body: UpdateVaultMemberRoleRequest,
+  ): Promise<VaultMemberInfo> {
+    return this.request<VaultMemberInfo>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/members/${encodeURIComponent(accountId)}`,
+      { method: "PATCH", body: JSON.stringify(body) },
+    );
+  }
+
+  removeVaultMember(vaultId: string, accountId: string): Promise<void> {
+    return this.request<void>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/members/${encodeURIComponent(accountId)}`,
+      { method: "DELETE" },
+    );
+  }
+
+  rotateVaultKey(
+    vaultId: string,
+    body: RotateVaultKeyRequest,
+  ): Promise<EncryptedVaultEnvelope> {
+    return this.post(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/rotate-key`,
+      body,
+      true,
+    );
+  }
+
+  // -------------------------------------------------------------------------
+  // Phase 3: Encrypted file attachment endpoints
+  // -------------------------------------------------------------------------
+
+  listAttachments(
+    vaultId: string,
+    itemId: string,
+  ): Promise<AttachmentListResponse> {
+    return this.request<AttachmentListResponse>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}/attachments`,
+    );
+  }
+
+  uploadAttachment(
+    vaultId: string,
+    itemId: string,
+    body: AttachmentUploadRequest,
+  ): Promise<AttachmentMetadataResponse> {
+    return this.post(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}/attachments`,
+      body,
+      true,
+    );
+  }
+
+  downloadAttachment(
+    vaultId: string,
+    itemId: string,
+    attachmentId: string,
+  ): Promise<AttachmentDownloadResponse> {
+    return this.request<AttachmentDownloadResponse>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}/attachments/${encodeURIComponent(attachmentId)}`,
+    );
+  }
+
+  deleteAttachment(
+    vaultId: string,
+    itemId: string,
+    attachmentId: string,
+  ): Promise<void> {
+    return this.request<void>(
+      `/v1/vaults/${encodeURIComponent(vaultId)}/items/${encodeURIComponent(itemId)}/attachments/${encodeURIComponent(attachmentId)}`,
+      { method: "DELETE" },
     );
   }
 

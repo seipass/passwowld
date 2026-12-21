@@ -62,7 +62,8 @@ export function search_items(
 
 /**
  * Import vault data (`passwowld_encrypted`, `passwowld_json`, `browser_csv`,
- * `onepassword_1pux`, `bitwarden_json`). Returns JSON `ImportResult`.
+ * `onepassword_1pux`, `bitwarden_json`, `proton_pass` / `proton_pass_json`,
+ * `keepass_kdbx` / `kdbx`). Returns JSON `ImportResult`.
  */
 export function import_vault_data(
   format: string,
@@ -71,8 +72,8 @@ export function import_vault_data(
 ): string;
 
 /**
- * Export vault data (`passwowld_encrypted`, `passwowld_json`, `browser_csv`).
- * Returns raw file bytes.
+ * Export vault data (`passwowld_encrypted`, `keepass_kdbx` / `kdbx`,
+ * `passwowld_json`, `browser_csv`). Returns raw file bytes.
  */
 export function export_vault_data(
   format: string,
@@ -80,6 +81,40 @@ export function export_vault_data(
   items_json: string,
   password?: string | null,
 ): Uint8Array;
+
+/** Create a WebAuthn / FIDO2 Passkey credential (`ES256` or `EdDSA`). Returns JSON `PasskeyCreateResult`. */
+export function create_passkey(request_json: string): string;
+
+/** Sign a WebAuthn assertion. Returns JSON `{ passkey, assertion }` with incremented `sign_count`. */
+export function sign_passkey_assertion(
+  passkey_json: string,
+  request_json: string,
+): string;
+
+/** Verify a WebAuthn assertion against a COSE public key or `attestationObject` (base64url). */
+export function verify_passkey_assertion(
+  public_key_or_attestation_b64url: string,
+  rp_id: string,
+  challenge_b64url: string,
+  origin: string,
+  assertion_json: string,
+): void;
+
+/** Compute uppercase hex SHA-1 digest of `password` split into JSON `{ prefix, suffix }` for HIBP k-Anonymity. */
+export function hibp_sha1_prefix_suffix(password: string): string;
+
+/** Parse an HIBP `/range/{prefix}` response body (`SUFFIX:COUNT`) and return the count for `suffix` (`0` if absent). */
+export function parse_hibp_range_response(
+  suffix: string,
+  response_body: string,
+): bigint;
+
+/** Analyze vault health (breached, reused, weak, missing 2FA, card expiry). Never includes plaintext passwords. */
+export function analyze_vault_health(
+  items_json: string,
+  now_rfc3339: string,
+  breached_counts_json: string,
+): string;
 
 export class PasswowldClient {
   constructor();
@@ -248,4 +283,50 @@ export class PasswowldClient {
     revision_envelope_json: string,
     wrapped_vault_key_b64?: string | null,
   ): string;
+
+  /**
+   * Seal the cached vault key for `recipient_x25519_pub_b64` using ephemeral X25519 ECDH
+   * signed by this account's Ed25519 key. Returns base64 `x25519_share` envelope.
+   */
+  seal_vault_key_for_recipient(
+    vault_id: string,
+    recipient_x25519_pub_b64: string,
+    key_version: number,
+  ): string;
+
+  /**
+   * Prepare a `RotateVaultKeyRequest` JSON with a fresh `VaultKey`, re-encrypted metadata,
+   * self wrap under `AccountKey`, and `x25519_share` wraps for other members.
+   */
+  prepare_vault_key_rotation(
+    vault_id: string,
+    vault_metadata_json: string,
+    new_key_version: number,
+    expected_revision: number,
+    recipients_json: string,
+  ): string;
+
+  /** Cache the newly rotated `VaultKey` after server confirmation of `rotate-key`. */
+  confirm_vault_key_rotation(vault_id: string, new_key_version: number): void;
+
+  /** Encrypt an attachment payload using the item's `ItemKey` and canonical `AttachmentAad`. Returns JSON `AttachmentUploadRequest`. */
+  encrypt_attachment(
+    vault_id: string,
+    item_id: string,
+    wrapped_item_key_b64: string,
+    attachment_id: string,
+    key_version: number,
+    plaintext: Uint8Array,
+  ): string;
+
+  /** Verify SHA-256 digest and decrypt an attachment payload using the item's `ItemKey` and canonical `AttachmentAad`. */
+  decrypt_attachment(
+    vault_id: string,
+    item_id: string,
+    wrapped_item_key_b64: string,
+    attachment_id: string,
+    key_version: number,
+    ciphertext_b64: string,
+    expected_sha256_b64: string,
+  ): Uint8Array;
 }

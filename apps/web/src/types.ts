@@ -145,6 +145,8 @@ export interface EncryptedVaultEnvelope {
   sync_seq: number;
   updated_at: string;
   deleted_at: string | null;
+  wrap_kind?: string;
+  granted_by_ed25519_pub_b64?: string | null;
 }
 
 export interface EncryptedItemEnvelope {
@@ -420,18 +422,223 @@ export type ImportFormatId =
   | "browser_csv"
   | "onepassword_1pux"
   | "bitwarden_json"
-  | "proton_pass_json";
+  | "proton_pass_json"
+  | "keepass_kdbx";
 
 export type ExportFormatId =
   | "passwowld_encrypted"
   | "passwowld_json"
-  | "browser_csv";
+  | "browser_csv"
+  | "keepass_kdbx";
 
 export interface ImportResult {
   vaults: VaultMetadata[];
   items: ItemData[];
   warnings: string[];
   skipped: number;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: Vault Sharing & Key Rotation DTOs
+// ---------------------------------------------------------------------------
+
+export type VaultMemberRole = "owner" | "editor" | "viewer";
+
+export interface AccountPublicKeyResponse {
+  account_id: string;
+  email_normalized: string;
+  identity_x25519_pub_b64: string;
+  identity_ed25519_pub_b64: string;
+}
+
+export interface VaultMemberInfo {
+  account_id: string;
+  email_normalized: string;
+  role: VaultMemberRole;
+  key_version: number;
+  wrap_kind: string;
+  created_at: string;
+}
+
+export interface VaultMembersResponse {
+  members: VaultMemberInfo[];
+}
+
+export interface AddVaultMemberRequest {
+  account_id: string;
+  role: VaultMemberRole;
+  key_version: number;
+  wrapped_vault_key_b64: string;
+  wrap_kind: string;
+}
+
+export interface UpdateVaultMemberRoleRequest {
+  role: VaultMemberRole;
+}
+
+export interface RotateVaultKeyMemberWrap {
+  account_id: string;
+  wrapped_vault_key_b64: string;
+  wrap_kind: string;
+}
+
+export interface RotateVaultKeyRequest {
+  new_key_version: number;
+  expected_revision: number;
+  ciphertext_b64: string;
+  member_wraps: RotateVaultKeyMemberWrap[];
+}
+
+export interface RotationRecipientInput {
+  account_id: string;
+  identity_x25519_pub_b64?: string | null;
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: Encrypted Attachments DTOs
+// ---------------------------------------------------------------------------
+
+export interface AttachmentUploadRequest {
+  id: string;
+  key_version: number;
+  ciphertext_b64: string;
+  size_bytes: number;
+  sha256_b64: string;
+}
+
+export interface AttachmentMetadataResponse {
+  id: string;
+  item_id: string;
+  vault_id: string;
+  key_version: number;
+  size_bytes: number;
+  sha256_b64: string;
+  created_at: string;
+}
+
+export interface AttachmentDownloadResponse extends AttachmentMetadataResponse {
+  ciphertext_b64: string;
+}
+
+export interface AttachmentListResponse {
+  attachments: AttachmentMetadataResponse[];
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: Watchtower & HIBP k-Anonymity DTOs
+// ---------------------------------------------------------------------------
+
+export interface HibpPrefixSuffix {
+  prefix: string;
+  suffix: string;
+}
+
+export interface WatchtowerItemRef {
+  item_id: string;
+  vault_id: string;
+  title: string;
+}
+
+export interface BreachedItemFinding {
+  item_id: string;
+  vault_id: string;
+  title: string;
+  breach_count: number;
+}
+
+export interface ReusedPasswordGroup {
+  item_ids: string[];
+  items: WatchtowerItemRef[];
+  count: number;
+}
+
+export interface WeakPasswordFinding {
+  item_id: string;
+  vault_id: string;
+  title: string;
+  entropy_bits: number;
+  length: number;
+  reason: string;
+}
+
+export interface CardExpiryFinding {
+  item_id: string;
+  vault_id: string;
+  title: string;
+  exp_month: number;
+  exp_year: number;
+  days_until_expiry: number;
+}
+
+export interface WatchtowerSummary {
+  total_items: number;
+  login_items: number;
+  logins_with_password: number;
+  card_items: number;
+  breached_count: number;
+  reused_count: number;
+  reused_group_count: number;
+  weak_count: number;
+  missing_2fa_count: number;
+  expired_card_count: number;
+  expiring_soon_card_count: number;
+}
+
+export interface WatchtowerReport {
+  overall_score: number;
+  summary: WatchtowerSummary;
+  breached_items: BreachedItemFinding[];
+  reused_password_groups: ReusedPasswordGroup[];
+  weak_passwords: WeakPasswordFinding[];
+  missing_2fa_items: WatchtowerItemRef[];
+  expired_cards: CardExpiryFinding[];
+  expiring_soon_cards: CardExpiryFinding[];
+}
+
+// ---------------------------------------------------------------------------
+// Phase 3: Passkey (WebAuthn / FIDO2) DTOs
+// ---------------------------------------------------------------------------
+
+export interface PasskeyCreateRequest {
+  rp_id: string;
+  rp_name?: string | null;
+  user_handle_b64url: string;
+  user_name?: string | null;
+  challenge_b64url: string;
+  origin: string;
+  algorithm?: "ES256" | "EdDSA";
+  user_verified?: boolean;
+}
+
+export interface PasskeyCreateResult {
+  passkey: PasskeyCredential;
+  credential_id_b64url: string;
+  client_data_json_b64url: string;
+  attestation_object_b64url: string;
+  authenticator_data_b64url: string;
+  public_key_spki_b64url: string;
+  cose_algorithm: number;
+}
+
+export interface PasskeyAssertionRequest {
+  rp_id: string;
+  challenge_b64url: string;
+  origin: string;
+  user_verified?: boolean;
+}
+
+export interface PasskeyAssertionResult {
+  credential_id_b64url: string;
+  client_data_json_b64url: string;
+  authenticator_data_b64url: string;
+  signature_b64url: string;
+  user_handle_b64url: string;
+  new_sign_count: number;
+}
+
+export interface PasskeySignOutput {
+  passkey: PasskeyCredential;
+  assertion: PasskeyAssertionResult;
 }
 
 // ---------------------------------------------------------------------------
