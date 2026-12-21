@@ -220,15 +220,15 @@ export function ImportExportModal(props: {
       onClose={props.onClose}
       maxWidthClass="max-w-xl"
     >
-      <div className="mb-4 grid grid-cols-2 rounded-md bg-neutral-100 p-1">
+      <div className="mb-4 grid grid-cols-2 rounded-full border border-hairline bg-ice p-1">
         {(["import", "export"] as const).map((t) => (
           <button
             key={t}
             type="button"
             className={
               tab === t
-                ? "rounded bg-white px-3 py-1.5 text-sm font-medium shadow-sm"
-                : "rounded px-3 py-1.5 text-sm text-neutral-600 hover:text-neutral-900"
+                ? "rounded-full bg-canvas px-3 py-1.5 text-sm font-semibold text-brand shadow-sm transition-all"
+                : "rounded-full px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-ink"
             }
             onClick={() => {
               setTab(t);
@@ -280,11 +280,11 @@ export function ImportExportModal(props: {
                 IMPORT_FORMATS.find((f) => f.value === importFormat)?.accept
               }
               onChange={handleFileChange}
-              className="block w-full text-sm text-neutral-700 file:mr-3 file:rounded-md file:border file:border-neutral-300 file:bg-white file:px-3 file:py-1.5 file:text-sm file:font-medium"
+              className="block w-full text-sm text-muted file:mr-3 file:rounded-full file:border file:border-blue-border file:bg-ice file:px-3.5 file:py-1.5 file:text-xs file:font-semibold file:text-brand hover:file:bg-sky"
             />
             {fileName ? (
-              <p className="mt-1 text-xs text-neutral-500">
-                Loaded: {fileName} ({fileBytes?.byteLength ?? 0} bytes)
+              <p className="mt-1.5 text-xs text-muted">
+                Loaded: <span className="font-medium text-ink">{fileName}</span> ({fileBytes?.byteLength ?? 0} bytes)
               </p>
             ) : null}
           </Field>
@@ -308,7 +308,7 @@ export function ImportExportModal(props: {
             </Field>
           ) : null}
 
-          <p className="text-xs text-neutral-500">
+          <p className="rounded-xl border border-hairline bg-ice px-3 py-2 text-xs text-muted">
             Parsing runs entirely inside WASM on this device. Your file never
             leaves the browser in plaintext.
           </p>
@@ -323,7 +323,7 @@ export function ImportExportModal(props: {
               {busy ? "Parsing…" : "Preview import"}
             </button>
           ) : (
-            <div className="space-y-3 rounded-md border border-neutral-200 bg-neutral-50 p-3 text-sm">
+            <div className="space-y-3 rounded-xl border border-blue-border bg-ice p-4 text-sm text-ink">
               <div>
                 Ready to import{" "}
                 <strong>{preview.vaults.length} vault(s)</strong> and{" "}
@@ -331,7 +331,7 @@ export function ImportExportModal(props: {
                 {preview.skipped > 0 ? ` (${preview.skipped} skipped)` : ""}.
               </div>
               {preview.warnings.length > 0 ? (
-                <ul className="list-disc space-y-0.5 pl-5 text-xs text-amber-800">
+                <ul className="list-disc space-y-0.5 pl-5 text-xs text-warn">
                   {preview.warnings.slice(0, 8).map((w, i) => (
                     <li key={i}>{w}</li>
                   ))}
@@ -394,7 +394,7 @@ export function ImportExportModal(props: {
               />
             </Field>
           ) : (
-            <div className="rounded-md border border-amber-300 bg-amber-50 px-3 py-2 text-xs text-amber-900">
+            <div className="rounded-xl border border-warn-border bg-warn-bg px-3.5 py-2.5 text-xs text-warn">
               Warning: plaintext exports are NOT encrypted. Delete the file
               after moving it or prefer encrypted <code>.pwld</code> backups.
             </div>

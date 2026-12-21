@@ -1,13 +1,70 @@
 @import "tailwindcss";
 
 @theme {
-  --font-sans: ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-  --font-mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  /* Typography */
+  --font-sans: "Inter", "Hiragino Sans", "Noto Sans JP", ui-sans-serif,
+    system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas,
+    monospace;
+
+  /* Surfaces (Passwowld Clean Light Theme) */
+  --color-canvas: #ffffff;
+  --color-page: #f7fbff;
+  --color-ice: #f2fafe;
+  --color-sky: #eaf6fd;
+
+  /* Brand */
+  --color-owl: #5068fc;
+  --color-brand: #2345e6;
+  --color-brand-hover: #1c38c4;
+  --color-brand-active: #172fa6;
+  --color-brand-soft: #eef2ff;
+  --color-brand-glow: #6f8bff;
+
+  /* Text */
+  --color-ink: #1a1b24;
+  --color-body: #202124;
+  --color-muted: #5b6478;
+  --color-subtle: #8a94a6;
+
+  /* Borders */
+  --color-hairline: #e5ecf4;
+  --color-blue-border: #c7dcff;
+
+  /* Semantic Status */
+  --color-safe: #16a34a;
+  --color-safe-bg: #ecfdf5;
+  --color-safe-border: #bbf7d0;
+  --color-warn: #d97706;
+  --color-warn-bg: #fffbeb;
+  --color-warn-border: #fde68a;
+  --color-danger: #dc2626;
+  --color-danger-bg: #fef2f2;
+  --color-danger-border: #fecaca;
+
+  /* Elevation */
+  --shadow-card: 0 1px 2px rgba(26, 27, 36, 0.04),
+    0 6px 20px rgba(35, 69, 230, 0.04);
+  --shadow-floating: 0 18px 44px rgba(26, 27, 36, 0.12),
+    0 4px 12px rgba(35, 69, 230, 0.08);
+  --shadow-cta: 0 4px 14px rgba(35, 69, 230, 0.24);
+}
+
+:root {
+  color-scheme: light;
 }
 
 body {
-  @apply bg-neutral-100 text-neutral-900 antialiased;
+  background-color: var(--color-page);
+  color: var(--color-ink);
+  font-family: var(--font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+input[type="checkbox"],
+input[type="range"] {
+  accent-color: var(--color-brand);
 }
 
 /* Emergency Kit printing: only the kit card goes on paper. */
@@ -20,7 +77,7 @@ body {
   }
   .print-area {
     box-shadow: none !important;
-    border: 1px solid #000 !important;
+    border: 1px solid #c7dcff !important;
     margin: 0 !important;
     max-width: none !important;
   }

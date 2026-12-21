@@ -8,6 +8,7 @@ import {
   secondaryButtonClass,
 } from "../utils";
 import { generateTotp, searchItems } from "../wasm";
+import { PasswowldOwlIcon } from "./Brand";
 
 export function CommandPalette(props: {
   items: ItemEntry[];
@@ -97,14 +98,23 @@ export function CommandPalette(props: {
       role="dialog"
       aria-modal="true"
       aria-label="Quick command palette"
-      className="fixed inset-0 z-50 flex items-start justify-center bg-black/40 p-4 pt-16 sm:pt-24"
+      className="fixed inset-0 z-50 flex items-start justify-center bg-ink/25 p-4 pt-16 backdrop-blur-[2px] sm:pt-24"
       onClick={props.onClose}
     >
       <div
-        className="w-full max-w-xl overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-2xl"
+        className="w-full max-w-xl overflow-hidden rounded-2xl border border-blue-border bg-canvas shadow-[0_18px_44px_rgba(26,27,36,0.12),0_4px_12px_rgba(35,69,230,0.08)]"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="border-b border-neutral-200 p-3">
+        <div className="border-b border-hairline bg-ice p-3.5">
+          <div className="mb-2 flex items-center justify-between text-xs font-medium text-muted">
+            <span className="inline-flex items-center gap-1.5 font-semibold text-ink">
+              <PasswowldOwlIcon size={16} />
+              Quick Command Palette
+            </span>
+            <span className="rounded-lg border border-hairline bg-canvas px-1.5 py-0.5 font-mono text-[10px] text-subtle">
+              ESC
+            </span>
+          </div>
           <input
             type="text"
             autoFocus
@@ -115,13 +125,15 @@ export function CommandPalette(props: {
             placeholder="Type to search items… (↑/↓ navigate, Enter open, Esc close)"
           />
           {feedback ? (
-            <p className="mt-1.5 text-xs text-emerald-700">{feedback}</p>
+            <p className="mt-2 rounded-lg border border-safe-border bg-safe-bg px-2.5 py-1 text-xs font-medium text-safe">
+              {feedback}
+            </p>
           ) : null}
         </div>
 
-        <ul className="max-h-96 overflow-y-auto divide-y divide-neutral-100">
+        <ul className="max-h-96 divide-y divide-hairline overflow-y-auto">
           {results.length === 0 ? (
-            <li className="px-4 py-6 text-center text-sm text-neutral-500">
+            <li className="px-4 py-8 text-center text-sm text-muted">
               No matching items.
             </li>
           ) : (
@@ -132,8 +144,8 @@ export function CommandPalette(props: {
               return (
                 <li
                   key={entry.envelope.id}
-                  className={`flex flex-wrap items-center justify-between gap-2 px-3 py-2.5 ${
-                    isActive ? "bg-neutral-100" : "hover:bg-neutral-50"
+                  className={`flex flex-wrap items-center justify-between gap-2 px-4 py-3 transition-colors ${
+                    isActive ? "bg-brand-soft" : "hover:bg-sky/60"
                   }`}
                   onMouseEnter={() => setActiveIndex(idx)}
                 >
@@ -146,15 +158,27 @@ export function CommandPalette(props: {
                     }}
                   >
                     <div className="flex items-center gap-2">
-                      <span className="truncate text-sm font-medium text-neutral-900">
-                        {data.favorite ? "★ " : ""}
+                      <span
+                        className={`truncate text-sm font-semibold ${
+                          isActive ? "text-brand" : "text-ink"
+                        }`}
+                      >
+                        {data.favorite ? (
+                          <span className="mr-1 text-warn">★</span>
+                        ) : null}
                         {data.title}
                       </span>
-                      <span className="rounded bg-neutral-200/70 px-1.5 py-0.5 text-[10px] text-neutral-600">
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          isActive
+                            ? "bg-canvas text-brand"
+                            : "bg-ice text-muted"
+                        }`}
+                      >
                         {itemKindLabel(data.kind.type)}
                       </span>
                     </div>
-                    <p className="truncate text-xs text-neutral-500">
+                    <p className="truncate text-xs text-muted">
                       {itemSummary(data)}
                     </p>
                   </button>
@@ -164,7 +188,7 @@ export function CommandPalette(props: {
                       {login.username || login.email ? (
                         <button
                           type="button"
-                          className={secondaryButtonClass}
+                          className={`${secondaryButtonClass} px-2.5 py-1 text-xs`}
                           onClick={() => {
                             void copyToClipboard(
                               login.username || login.email || "",
@@ -178,7 +202,7 @@ export function CommandPalette(props: {
                       {login.password ? (
                         <button
                           type="button"
-                          className={secondaryButtonClass}
+                          className={`${secondaryButtonClass} px-2.5 py-1 text-xs`}
                           onClick={() => {
                             void copyToClipboard(login.password || "", true).then(
                               () => showFeedback("Password copied (clears in 30s)"),
@@ -191,7 +215,7 @@ export function CommandPalette(props: {
                       {login.totp ? (
                         <button
                           type="button"
-                          className={secondaryButtonClass}
+                          className={`${secondaryButtonClass} px-2.5 py-1 text-xs`}
                           onClick={() => {
                             void generateTotp(
                               login.totp!,

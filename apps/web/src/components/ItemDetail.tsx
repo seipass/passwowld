@@ -9,6 +9,7 @@ import type {
   ItemEntry,
 } from "../types";
 import {
+  cardClass,
   dangerButtonClass,
   downloadBytes,
   errorMessage,
@@ -34,18 +35,18 @@ function SecretRow({
   const [revealed, setRevealed] = useState(false);
   if (!value) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 py-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline py-3">
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-neutral-500">{label}</div>
+        <div className="text-xs font-medium text-muted">{label}</div>
         <div
-          className={`mt-0.5 break-all text-sm text-neutral-900 ${
+          className={`mt-0.5 break-all text-sm text-ink ${
             mono ? "font-mono" : ""
           }`}
         >
           {revealed ? value : maskSecret(value, visibleTail)}
         </div>
       </div>
-      <div className="flex shrink-0 gap-1">
+      <div className="flex shrink-0 gap-1.5">
         <button
           type="button"
           className={secondaryButtonClass}
@@ -72,21 +73,21 @@ function TextRow({
 }) {
   if (!value) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-neutral-100 py-2">
+    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline py-3">
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-neutral-500">{label}</div>
+        <div className="text-xs font-medium text-muted">{label}</div>
         {isUrl && /^https?:\/\//i.test(value) ? (
           <a
             href={value}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-0.5 block break-all text-sm text-blue-700 hover:underline"
+            className="mt-0.5 block break-all text-sm font-medium text-brand hover:underline"
           >
             {value}
           </a>
         ) : (
           <div
-            className={`mt-0.5 break-all text-sm text-neutral-900 ${
+            className={`mt-0.5 break-all text-sm text-ink ${
               mono ? "font-mono" : ""
             }`}
           >
@@ -117,16 +118,16 @@ function CustomFieldRow({ field }: { field: CustomField }) {
         );
     }
     return (
-      <div className="border-b border-neutral-100 py-2">
-        <div className="mb-1 text-xs font-medium text-neutral-500">
+      <div className="border-b border-hairline py-3">
+        <div className="mb-1.5 text-xs font-medium text-muted">
           {field.label}
         </div>
         {totpCfg ? (
           <TotpWidget config={totpCfg} />
         ) : totpError ? (
-          <span className="text-xs text-red-700">{totpError}</span>
+          <span className="text-xs text-danger">{totpError}</span>
         ) : (
-          <span className="text-xs text-neutral-500">Loading…</span>
+          <span className="text-xs text-muted">Loading…</span>
         )}
       </div>
     );
@@ -278,9 +279,9 @@ function AttachmentsSection(props: {
   };
 
   return (
-    <div className="mt-4 border-t border-neutral-100 pt-4">
-      <div className="mb-2 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-xs font-semibold uppercase tracking-wide text-neutral-500">
+    <div className="mt-5 border-t border-hairline pt-4">
+      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
+        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
           Attachments ({attachments.length})
         </h3>
         <label
@@ -303,30 +304,30 @@ function AttachmentsSection(props: {
       ) : null}
 
       {loading && attachments.length === 0 ? (
-        <p className="text-xs text-neutral-500">Loading attachments…</p>
+        <p className="text-xs text-muted">Loading attachments…</p>
       ) : attachments.length === 0 ? (
-        <p className="text-xs text-neutral-500">
+        <p className="rounded-xl border border-dashed border-hairline bg-ice/60 px-3.5 py-3 text-xs text-muted">
           No encrypted attachments yet. Filenames and contents are encrypted
           end-to-end with this item&apos;s key.
         </p>
       ) : (
-        <ul className="divide-y divide-neutral-100 rounded-md border border-neutral-200">
+        <ul className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-page">
           {attachments.map((att) => {
             const ref = refById.get(att.id);
             return (
               <li
                 key={att.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-3 py-2"
+                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
               >
                 <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-neutral-900">
+                  <div className="truncate text-sm font-medium text-ink">
                     {ref?.filename ?? `attachment-${att.id.slice(0, 8)}`}
                   </div>
-                  <div className="text-xs text-neutral-500">
+                  <div className="text-xs text-muted">
                     {formatBytes(att.size_bytes)} · kv {att.key_version}
                   </div>
                 </div>
-                <div className="flex shrink-0 gap-1">
+                <div className="flex shrink-0 gap-1.5">
                   <button
                     type="button"
                     className={secondaryButtonClass}
@@ -368,8 +369,8 @@ export function ItemDetail(props: {
   const data = props.item.data;
   if (!data) {
     return (
-      <section className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm">
-        <p className="text-sm text-red-700">
+      <section className={`${cardClass} p-6`}>
+        <p className="text-sm text-danger">
           Cannot decrypt item: {props.item.decryptError ?? "unknown error"}
         </p>
       </section>
@@ -379,19 +380,19 @@ export function ItemDetail(props: {
   return (
     <section
       aria-label="Item details"
-      className="rounded-lg border border-neutral-200 bg-white p-5 shadow-sm"
+      className={`${cardClass} p-5 sm:p-6`}
     >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-neutral-200 pb-4">
+      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-lg font-semibold text-neutral-900">
+            <h2 className="truncate text-xl font-bold tracking-tight text-ink">
               {data.title}
             </h2>
-            <span className="rounded bg-neutral-100 px-2 py-0.5 text-xs font-medium text-neutral-600">
+            <span className="rounded-full border border-blue-border bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand">
               {itemKindLabel(data.kind.type)}
             </span>
           </div>
-          <p className="mt-1 text-xs text-neutral-500">
+          <p className="mt-1 text-xs text-muted">
             {props.vaultName} · rev {props.item.envelope.revision} · updated{" "}
             {new Date(data.updated_at).toLocaleString()}
           </p>
@@ -405,7 +406,12 @@ export function ItemDetail(props: {
             aria-pressed={data.favorite}
             onClick={() => props.onToggleFavorite(data)}
           >
-            {data.favorite ? "★ Starred" : "☆ Star"}
+            {data.favorite ? (
+              <span className="text-warn">★ </span>
+            ) : (
+              <span>☆ </span>
+            )}
+            {data.favorite ? "Starred" : "Star"}
           </button>
           <button
             type="button"
@@ -438,7 +444,7 @@ export function ItemDetail(props: {
           {data.tags.map((tag) => (
             <span
               key={tag}
-              className="rounded-full bg-neutral-100 px-2.5 py-0.5 text-xs text-neutral-700"
+              className="rounded-full border border-hairline bg-ice px-2.5 py-0.5 text-xs font-medium text-muted"
             >
               #{tag}
             </span>
@@ -454,14 +460,14 @@ export function ItemDetail(props: {
             {data.kind.password ? (
               <div>
                 <SecretRow label="Password" value={data.kind.password} />
-                <div className="pb-2">
+                <div className="py-2">
                   <EntropyMeter password={data.kind.password} />
                 </div>
               </div>
             ) : null}
             {data.kind.totp ? (
-              <div className="border-b border-neutral-100 py-3">
-                <div className="mb-1 text-xs font-medium text-neutral-500">
+              <div className="border-b border-hairline py-3">
+                <div className="mb-1.5 text-xs font-medium text-muted">
                   One-time password (TOTP)
                 </div>
                 <TotpWidget config={data.kind.totp} />
@@ -476,19 +482,24 @@ export function ItemDetail(props: {
               />
             ))}
             {data.kind.passkeys.length > 0 ? (
-              <div className="border-b border-neutral-100 py-2">
-                <div className="text-xs font-medium text-neutral-500">
+              <div className="border-b border-hairline py-3">
+                <div className="text-xs font-medium text-muted">
                   Passkeys ({data.kind.passkeys.length})
                 </div>
-                <ul className="mt-1 space-y-1">
+                <ul className="mt-1.5 space-y-1.5">
                   {data.kind.passkeys.map((pk) => (
                     <li
                       key={pk.credential_id}
-                      className="rounded bg-neutral-50 px-2.5 py-1.5 text-xs text-neutral-700"
+                      className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-border bg-ice px-3 py-2 text-xs text-ink"
                     >
-                      <span className="font-medium">{pk.rp_id}</span>
-                      {pk.user_name ? ` · ${pk.user_name}` : ""} ·{" "}
-                      <span className="font-mono">{pk.algorithm}</span>
+                      <span className="inline-flex h-2 w-2 rounded-full bg-safe" />
+                      <span className="font-semibold">{pk.rp_id}</span>
+                      {pk.user_name ? (
+                        <span className="text-muted">· {pk.user_name}</span>
+                      ) : null}
+                      <span className="rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] text-brand">
+                        {pk.algorithm}
+                      </span>
                     </li>
                   ))}
                 </ul>
@@ -498,9 +509,9 @@ export function ItemDetail(props: {
         ) : null}
 
         {data.kind.type === "secure_note" ? (
-          <div className="rounded-md bg-neutral-50 p-3">
-            <div className="mb-1 flex items-center justify-between">
-              <span className="text-xs font-medium text-neutral-500">
+          <div className="rounded-xl border border-hairline bg-ice p-4">
+            <div className="mb-2 flex items-center justify-between">
+              <span className="text-xs font-semibold uppercase tracking-wide text-muted">
                 Secure note
               </span>
               <CopyButton
@@ -509,7 +520,7 @@ export function ItemDetail(props: {
                 sensitive
               />
             </div>
-            <pre className="whitespace-pre-wrap break-words font-sans text-sm text-neutral-900">
+            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-ink">
               {data.kind.body_markdown}
             </pre>
           </div>
@@ -576,8 +587,8 @@ export function ItemDetail(props: {
         ) : null}
 
         {data.custom_fields.length > 0 ? (
-          <div className="mt-4">
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+          <div className="mt-5">
+            <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
               Custom fields
             </h3>
             {data.custom_fields.map((cf) => (
@@ -587,11 +598,11 @@ export function ItemDetail(props: {
         ) : null}
 
         {data.notes ? (
-          <div className="mt-4">
-            <h3 className="mb-1 text-xs font-semibold uppercase tracking-wide text-neutral-500">
+          <div className="mt-5">
+            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
               Notes
             </h3>
-            <p className="whitespace-pre-wrap break-words rounded-md bg-neutral-50 p-3 text-sm text-neutral-800">
+            <p className="whitespace-pre-wrap break-words rounded-xl border border-hairline bg-ice p-3.5 text-sm leading-relaxed text-ink">
               {data.notes}
             </p>
           </div>

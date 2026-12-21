@@ -67,15 +67,15 @@ export function GeneratorModal(props: {
 
   return (
     <Modal title="Password generator" onClose={props.onClose}>
-      <div className="mb-4 grid grid-cols-2 rounded-md bg-neutral-100 p-1">
+      <div className="mb-4 grid grid-cols-2 rounded-full border border-hairline bg-ice p-1">
         {(["password", "passphrase"] as const).map((tab) => (
           <button
             key={tab}
             type="button"
             className={
               mode === tab
-                ? "rounded bg-white px-3 py-1.5 text-sm font-medium shadow-sm"
-                : "rounded px-3 py-1.5 text-sm text-neutral-600 hover:text-neutral-900"
+                ? "rounded-full bg-canvas px-3 py-1.5 text-sm font-semibold text-brand shadow-sm transition-all"
+                : "rounded-full px-3 py-1.5 text-sm font-medium text-muted transition-colors hover:text-ink"
             }
             onClick={() => setMode(tab)}
           >
@@ -90,8 +90,8 @@ export function GeneratorModal(props: {
         </div>
       ) : null}
 
-      <div className="rounded-md border border-neutral-200 bg-neutral-50 p-3">
-        <div className="break-all font-mono text-base text-neutral-900">
+      <div className="rounded-xl border border-blue-border bg-ice p-4">
+        <div className="break-all font-mono text-base font-semibold text-ink">
           {result?.secret ?? "…"}
         </div>
         {result ? <EntropyMeter report={result.entropy} /> : null}
@@ -123,14 +123,16 @@ export function GeneratorModal(props: {
       </div>
 
       {mode === "password" ? (
-        <div className="mt-4 space-y-3 border-t border-neutral-100 pt-4 text-sm">
+        <div className="mt-4 space-y-3 border-t border-hairline pt-4 text-sm text-ink">
           <div>
             <label
               htmlFor="gen-length"
-              className="mb-1 flex justify-between font-medium text-neutral-700"
+              className="mb-1.5 flex justify-between font-medium text-ink"
             >
               <span>Length</span>
-              <span className="font-mono">{length}</span>
+              <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-xs font-semibold text-brand">
+                {length}
+              </span>
             </label>
             <input
               id="gen-length"
@@ -142,8 +144,8 @@ export function GeneratorModal(props: {
               className="w-full"
             />
           </div>
-          <div className="grid grid-cols-2 gap-2">
-            <label className="flex items-center gap-2">
+          <div className="grid grid-cols-2 gap-2.5">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={uppercase}
@@ -151,7 +153,7 @@ export function GeneratorModal(props: {
               />
               Uppercase (A–Z)
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={lowercase}
@@ -159,7 +161,7 @@ export function GeneratorModal(props: {
               />
               Lowercase (a–z)
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={digits}
@@ -167,7 +169,7 @@ export function GeneratorModal(props: {
               />
               Digits (0–9)
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={symbols}
@@ -175,7 +177,7 @@ export function GeneratorModal(props: {
               />
               Symbols (!@#…)
             </label>
-            <label className="col-span-2 flex items-center gap-2">
+            <label className="col-span-2 flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={excludeAmbiguous}
@@ -186,14 +188,16 @@ export function GeneratorModal(props: {
           </div>
         </div>
       ) : (
-        <div className="mt-4 space-y-3 border-t border-neutral-100 pt-4 text-sm">
+        <div className="mt-4 space-y-3 border-t border-hairline pt-4 text-sm text-ink">
           <div>
             <label
               htmlFor="gen-words"
-              className="mb-1 flex justify-between font-medium text-neutral-700"
+              className="mb-1.5 flex justify-between font-medium text-ink"
             >
               <span>Words</span>
-              <span className="font-mono">{wordCount}</span>
+              <span className="rounded-full bg-brand-soft px-2 py-0.5 font-mono text-xs font-semibold text-brand">
+                {wordCount}
+              </span>
             </label>
             <input
               id="gen-words"
@@ -208,7 +212,7 @@ export function GeneratorModal(props: {
           <div>
             <label
               htmlFor="gen-sep"
-              className="mb-1 block font-medium text-neutral-700"
+              className="mb-1.5 block font-medium text-ink"
             >
               Separator
             </label>
@@ -220,7 +224,7 @@ export function GeneratorModal(props: {
             />
           </div>
           <div className="flex flex-wrap gap-4">
-            <label className="flex items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={capitalize}
@@ -228,7 +232,7 @@ export function GeneratorModal(props: {
               />
               Capitalize
             </label>
-            <label className="flex items-center gap-2">
+            <label className="flex cursor-pointer items-center gap-2">
               <input
                 type="checkbox"
                 checked={includeNumber}

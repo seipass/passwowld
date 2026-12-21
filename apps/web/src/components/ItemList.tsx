@@ -1,9 +1,11 @@
 import type { ItemEntry, ItemKindType } from "../types";
 import {
+  cardClass,
   inputClass,
   itemKindLabel,
   itemSummary,
   primaryButtonClass,
+  selectClass,
 } from "../utils";
 
 const KIND_FILTERS: { value: ItemKindType | "all"; label: string }[] = [
@@ -31,16 +33,16 @@ export function ItemList(props: {
   return (
     <section
       aria-label="Items"
-      className="flex flex-col rounded-lg border border-neutral-200 bg-white p-4 shadow-sm"
+      className={`${cardClass} flex flex-col p-4`}
     >
       <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold uppercase tracking-wide text-neutral-500">
+        <h2 className="text-xs font-semibold uppercase tracking-wider text-muted">
           {props.heading}
         </h2>
         <div className="flex items-center gap-1.5">
           <select
             aria-label="New item type"
-            className="rounded-md border border-neutral-300 bg-white px-2 py-1.5 text-xs text-neutral-700"
+            className={selectClass}
             defaultValue="login"
             id="new-item-kind-select"
           >
@@ -53,7 +55,7 @@ export function ItemList(props: {
           </select>
           <button
             type="button"
-            className={primaryButtonClass}
+            className={`${primaryButtonClass} px-3.5 py-1.5 text-xs`}
             disabled={!props.canCreate}
             onClick={() => {
               const el = document.getElementById(
@@ -78,15 +80,15 @@ export function ItemList(props: {
         placeholder="Fuzzy search title, username, URL, tags…"
       />
 
-      <div className="mt-2 flex flex-wrap gap-1">
+      <div className="mt-2.5 flex flex-wrap gap-1.5">
         {KIND_FILTERS.map((filter) => (
           <button
             key={filter.value}
             type="button"
-            className={`rounded-full px-2.5 py-0.5 text-xs ${
+            className={`rounded-full px-2.5 py-1 text-xs font-medium transition-colors ${
               props.kindFilter === filter.value
-                ? "bg-neutral-900 text-white"
-                : "bg-neutral-100 text-neutral-600 hover:bg-neutral-200"
+                ? "bg-brand text-white shadow-sm"
+                : "bg-sky text-muted hover:bg-brand-soft hover:text-brand"
             }`}
             onClick={() => props.onKindFilterChange(filter.value)}
           >
@@ -96,13 +98,13 @@ export function ItemList(props: {
       </div>
 
       {props.items.length === 0 ? (
-        <p className="mt-6 text-center text-sm text-neutral-500">
+        <p className="mt-8 rounded-xl border border-dashed border-hairline bg-ice/60 px-4 py-6 text-center text-sm text-muted">
           {props.search
             ? "No items match your search."
             : "No items here yet."}
         </p>
       ) : (
-        <ul className="mt-3 divide-y divide-neutral-100">
+        <ul className="mt-3 space-y-1">
           {props.items.map((item) => {
             const isSelected = props.selectedItemId === item.envelope.id;
             return (
@@ -111,22 +113,36 @@ export function ItemList(props: {
                   type="button"
                   disabled={!item.data}
                   onClick={() => props.onSelectItem(item)}
-                  className={`w-full rounded-md px-2.5 py-2.5 text-left transition-colors ${
-                    isSelected ? "bg-neutral-100" : "hover:bg-neutral-50"
+                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition-all ${
+                    isSelected
+                      ? "border-blue-border bg-brand-soft shadow-[0_2px_8px_rgba(35,69,230,0.06)]"
+                      : "border-transparent hover:bg-sky/70"
                   }`}
                 >
                   <div className="flex items-center justify-between gap-2">
-                    <span className="truncate text-sm font-medium text-neutral-900">
-                      {item.data?.favorite ? "★ " : ""}
+                    <span
+                      className={`truncate text-sm font-semibold ${
+                        isSelected ? "text-brand" : "text-ink"
+                      }`}
+                    >
+                      {item.data?.favorite ? (
+                        <span className="mr-1 text-warn">★</span>
+                      ) : null}
                       {item.data?.title ?? "(undecryptable item)"}
                     </span>
                     {item.data ? (
-                      <span className="shrink-0 rounded bg-neutral-100 px-1.5 py-0.5 text-[10px] font-medium text-neutral-600">
+                      <span
+                        className={`shrink-0 rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                          isSelected
+                            ? "bg-canvas text-brand"
+                            : "bg-ice text-muted"
+                        }`}
+                      >
                         {itemKindLabel(item.data.kind.type)}
                       </span>
                     ) : null}
                   </div>
-                  <p className="mt-0.5 truncate text-xs text-neutral-500">
+                  <p className="mt-0.5 truncate text-xs text-muted">
                     {item.decryptError
                       ? `Decrypt failed: ${item.decryptError}`
                       : item.data
