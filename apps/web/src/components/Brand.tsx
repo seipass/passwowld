@@ -59,7 +59,7 @@ export function PasswowldWordmark({
 
   return (
     <span
-      className={`inline-flex items-baseline font-extrabold leading-none tracking-[-0.03em] ${
+      className={`inline-flex items-baseline font-bold leading-none tracking-[-0.03em] ${
         inverted ? "text-white" : "text-ink"
       } ${className}`.trim()}
     >

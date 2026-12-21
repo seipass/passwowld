@@ -7,14 +7,10 @@ import { CommandPalette } from "./components/CommandPalette";
 import { GeneratorModal } from "./components/GeneratorModal";
 import { ImportExportModal } from "./components/ImportExportModal";
 import {
-  ITEM_KIND_OPTIONS,
   IconArrowLeft,
-  IconChevronDown,
   IconClose,
   IconMenu,
   IconSearch,
-  ItemBadge,
-  ItemKindGlyph,
 } from "./components/ItemBadge";
 import { ItemDetail } from "./components/ItemDetail";
 import { ItemEditor } from "./components/ItemEditor";
@@ -168,8 +164,6 @@ export default function App() {
   const [mutationBusy, setMutationBusy] = useState(false);
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [mobileShowDetail, setMobileShowDetail] = useState(false);
-  const [createMenuOpen, setCreateMenuOpen] = useState(false);
-  const createMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Modals
   const [showGenerator, setShowGenerator] = useState(false);
@@ -204,28 +198,6 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [screen]);
-
-  // Close Create dropdown on outside click or Escape
-  useEffect(() => {
-    if (!createMenuOpen) return;
-    const onPointerDown = (e: MouseEvent) => {
-      if (
-        createMenuRef.current &&
-        !createMenuRef.current.contains(e.target as Node)
-      ) {
-        setCreateMenuOpen(false);
-      }
-    };
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === "Escape") setCreateMenuOpen(false);
-    };
-    document.addEventListener("mousedown", onPointerDown);
-    window.addEventListener("keydown", onKey);
-    return () => {
-      document.removeEventListener("mousedown", onPointerDown);
-      window.removeEventListener("keydown", onKey);
-    };
-  }, [createMenuOpen]);
 
   const persistConnectionPrefs = useCallback((url: string, mail: string) => {
     localStorage.setItem(LS_SERVER_URL, url);
@@ -353,7 +325,6 @@ export default function App() {
     setTrashCount(0);
     setMobileNavOpen(false);
     setMobileShowDetail(false);
-    setCreateMenuOpen(false);
   }, []);
 
   const logoutCompletely = useCallback(
@@ -994,11 +965,6 @@ export default function App() {
   const activeVaultId =
     nav.type === "vault" ? nav.vaultId : vaults[0]?.envelope.id ?? null;
 
-  const favoriteItems = useMemo(
-    () => items.filter((i) => i.data?.favorite),
-    [items],
-  );
-
   const visibleItems = useMemo(() => {
     let list = items;
     if (nav.type === "favorites") {
@@ -1040,7 +1006,6 @@ export default function App() {
       ) {
         setNav({ type: "all" });
       }
-      setCreateMenuOpen(false);
       setEditorConflict(null);
       setWorkspaceError(null);
       setEditor({
@@ -1090,10 +1055,6 @@ export default function App() {
   // Render
   // -------------------------------------------------------------------------
 
-  const showPinnedStrip =
-    favoriteItems.length > 0 &&
-    (nav.type === "all" || nav.type === "vault" || nav.type === "favorites");
-
   const isMasterDetail =
     nav.type === "all" || nav.type === "vault" || nav.type === "favorites";
 
@@ -1128,8 +1089,8 @@ export default function App() {
   return (
     <>
       {screen === "vault" && session && sidebarProps ? (
-        <div className="flex h-screen w-full overflow-hidden bg-page">
-          {/* Desktop Left Sidebar (248px fixed, full viewport height) */}
+        <div className="flex h-screen w-full overflow-hidden bg-canvas">
+          {/* Desktop Left Sidebar (228px fixed, full viewport height) */}
           <div className="no-print hidden h-full shrink-0 lg:flex">
             <Sidebar {...sidebarProps} />
           </div>
@@ -1139,10 +1100,10 @@ export default function App() {
             <div className="no-print fixed inset-0 z-40 flex lg:hidden">
               <div
                 aria-hidden="true"
-                className="fixed inset-0 bg-ink/25 backdrop-blur-[1px]"
+                className="fixed inset-0 bg-ink/20 backdrop-blur-[1px]"
                 onClick={() => setMobileNavOpen(false)}
               />
-              <div className="relative z-10 flex h-full shadow-[0_18px_44px_rgba(26,27,36,0.16)]">
+              <div className="relative z-10 flex h-full shadow-[0_12px_32px_rgba(15,23,42,0.12)]">
                 <Sidebar
                   {...sidebarProps}
                   onCloseMobile={() => setMobileNavOpen(false)}
@@ -1152,26 +1113,26 @@ export default function App() {
           ) : null}
 
           {/* Right Workspace Column */}
-          <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
-            {/* Top Action Header (56px / h-14) */}
-            <header className="no-print flex h-14 shrink-0 items-center gap-3 border-b border-hairline bg-canvas px-3.5 sm:px-4">
+          <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden bg-canvas">
+            {/* Top Action Header (52px) */}
+            <header className="no-print flex h-[52px] shrink-0 items-center gap-3 border-b border-hairline bg-canvas px-4">
               <button
                 type="button"
                 aria-label="Open navigation"
-                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ink transition-colors hover:bg-sky lg:hidden"
+                className="btn-tactile inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-lg text-ink hover:bg-badge lg:hidden"
                 onClick={() => setMobileNavOpen(true)}
               >
                 <IconMenu />
               </button>
 
-              {/* Wide Pill Global Search Bar */}
-              <div className="flex min-w-0 max-w-2xl flex-1 items-center gap-2 rounded-full border border-hairline bg-page px-3.5 py-1.5 transition-all focus-within:border-owl focus-within:bg-canvas focus-within:ring-2 focus-within:ring-owl/20">
+              {/* Quiet borderless search field */}
+              <div className="flex min-w-0 max-w-md flex-1 items-center gap-2 rounded-lg bg-surface px-3 py-1.5 transition-colors duration-150 hover:bg-surface-hover focus-within:bg-canvas focus-within:ring-2 focus-within:ring-owl/20">
                 <IconSearch className="h-4 w-4 text-subtle" />
                 <input
                   id="item-search"
                   type="search"
                   aria-label="Search items"
-                  className="min-w-0 flex-1 bg-transparent text-sm text-body placeholder:text-subtle focus:outline-none"
+                  className="min-w-0 flex-1 bg-transparent text-[13.5px] text-body placeholder:text-subtle focus:outline-none"
                   value={search}
                   onChange={(e) => {
                     const next = e.target.value;
@@ -1186,86 +1147,34 @@ export default function App() {
                   <button
                     type="button"
                     aria-label="Clear search"
-                    className="rounded-full p-0.5 text-subtle transition-colors hover:bg-sky hover:text-ink"
+                    className="btn-tactile rounded p-0.5 text-subtle hover:bg-badge hover:text-ink"
                     onClick={() => setSearch("")}
                   >
                     <IconClose className="h-3.5 w-3.5" />
                   </button>
-                ) : null}
-                <button
-                  type="button"
-                  title="Open quick command palette (⌘K)"
-                  onClick={() => setShowCommandPalette(true)}
-                  className="hidden shrink-0 items-center rounded-full border border-blue-border bg-canvas px-2 py-0.5 font-mono text-[10px] font-semibold text-brand transition-colors hover:bg-brand-soft sm:inline-flex"
-                >
-                  ⌘K
-                </button>
+                ) : (
+                  <button
+                    type="button"
+                    title="Open quick command palette (⌘K)"
+                    onClick={() => setShowCommandPalette(true)}
+                    className="hidden shrink-0 font-mono text-[11px] text-subtle transition-colors duration-150 hover:text-ink sm:inline-flex"
+                  >
+                    ⌘K
+                  </button>
+                )}
               </div>
 
               <div className="hidden flex-1 sm:block" />
 
-              {/* Primary Split Create Pill Button (+ New | ▾) */}
-              <div ref={createMenuRef} className="relative shrink-0">
-                <div
-                  className={`inline-flex items-center overflow-hidden rounded-full bg-brand text-white shadow-[0_4px_14px_rgba(35,69,230,0.24)] ${
-                    !activeVaultId ? "opacity-50" : ""
-                  }`}
-                >
-                  <button
-                    type="button"
-                    disabled={!activeVaultId}
-                    onClick={() => openNewItem("login")}
-                    className="inline-flex h-9 items-center pl-4 pr-2.5 text-sm font-semibold transition-colors hover:bg-brand-hover active:bg-brand-active disabled:cursor-not-allowed"
-                  >
-                    <span className="whitespace-nowrap">+ New</span>
-                  </button>
-                  <span aria-hidden="true" className="h-5 w-px bg-white/25" />
-                  <button
-                    type="button"
-                    aria-label="Create item type"
-                    aria-haspopup="menu"
-                    aria-expanded={createMenuOpen}
-                    disabled={!activeVaultId}
-                    onClick={() => setCreateMenuOpen((v) => !v)}
-                    className="inline-flex h-9 items-center justify-center pl-2 pr-3 transition-colors hover:bg-brand-hover active:bg-brand-active disabled:cursor-not-allowed"
-                  >
-                    <IconChevronDown className="h-4 w-4" />
-                  </button>
-                </div>
-
-                {createMenuOpen ? (
-                  <div
-                    role="menu"
-                    aria-label="Create item"
-                    className="absolute right-0 z-30 mt-2 w-64 overflow-hidden rounded-2xl border border-hairline bg-canvas p-1.5 shadow-[0_18px_44px_rgba(26,27,36,0.12),0_4px_12px_rgba(35,69,230,0.08)]"
-                  >
-                    <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted">
-                      Create item
-                    </div>
-                    {ITEM_KIND_OPTIONS.map((opt) => (
-                      <button
-                        key={opt.value}
-                        type="button"
-                        role="menuitem"
-                        className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-sky"
-                        onClick={() => openNewItem(opt.value)}
-                      >
-                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-blue-border bg-brand-soft text-brand">
-                          <ItemKindGlyph kind={opt.value} className="h-3.5 w-3.5" />
-                        </span>
-                        <span className="min-w-0">
-                          <span className="block text-[13px] font-semibold text-ink">
-                            {opt.label}
-                          </span>
-                          <span className="block truncate text-[11px] text-muted">
-                            {opt.description}
-                          </span>
-                        </span>
-                      </button>
-                    ))}
-                  </div>
-                ) : null}
-              </div>
+              {/* Single flat solid primary CTA — zero divider, zero glowing shadow */}
+              <button
+                type="button"
+                disabled={!activeVaultId}
+                onClick={() => openNewItem("login")}
+                className="btn-tactile inline-flex h-8 shrink-0 items-center justify-center rounded-lg bg-brand px-3.5 text-[13px] font-medium text-white hover:bg-brand-hover active:bg-brand-active focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-owl/40 focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-45"
+              >
+                <span className="whitespace-nowrap">+ New</span>
+              </button>
             </header>
 
             {wasmError ? (
@@ -1275,7 +1184,7 @@ export default function App() {
             ) : null}
 
             {!wasmReady && !wasmError ? (
-              <div className="shrink-0 border-b border-hairline bg-ice px-4 py-1.5 text-xs text-muted">
+              <div className="shrink-0 border-b border-hairline bg-page px-4 py-1.5 text-xs text-muted">
                 Loading crypto module…
               </div>
             ) : null}
@@ -1283,52 +1192,6 @@ export default function App() {
             {workspaceError && !editor ? (
               <div className="shrink-0 border-b border-hairline bg-canvas px-4 py-2">
                 <ErrorBanner message={workspaceError} />
-              </div>
-            ) : null}
-
-            {/* Pinned / Favorites Strip */}
-            {showPinnedStrip ? (
-              <div
-                aria-label="Pinned items"
-                className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-hairline bg-canvas/85 px-4 py-2"
-              >
-                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-muted">
-                  <span aria-hidden="true" className="text-warn">
-                    ★
-                  </span>
-                  Pinned
-                </span>
-                <div className="flex items-center gap-1.5">
-                  {favoriteItems.map((fav) => {
-                    const isSelected = selectedItemId === fav.envelope.id;
-                    return (
-                      <button
-                        key={fav.envelope.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedItemId(fav.envelope.id);
-                          setEditor(null);
-                          setEditorConflict(null);
-                          setMobileShowDetail(true);
-                        }}
-                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-3 text-xs font-medium transition-colors ${
-                          isSelected
-                            ? "border-blue-border bg-brand-soft text-brand"
-                            : "border-hairline bg-page text-ink hover:border-blue-border hover:bg-sky"
-                        }`}
-                      >
-                        <ItemBadge
-                          kind={fav.data?.kind.type ?? "login"}
-                          title={fav.data?.title ?? "?"}
-                          size="xs"
-                        />
-                        <span className="max-w-[140px] truncate">
-                          {fav.data?.title ?? "(undecryptable)"}
-                        </span>
-                      </button>
-                    );
-                  })}
-                </div>
               </div>
             ) : null}
 
@@ -1436,10 +1299,10 @@ export default function App() {
                   <div
                     className={`${
                       mobileShowDetail ? "block" : "hidden md:block"
-                    } min-w-0 flex-1 overflow-y-auto bg-page`}
+                    } min-w-0 flex-1 overflow-y-auto bg-canvas`}
                   >
                     {editor ? (
-                      <div className="mx-auto max-w-3xl p-4 sm:p-6">
+                      <div className="mx-auto max-w-2xl px-6 py-6 sm:px-8">
                         <button
                           type="button"
                           onClick={() => {
@@ -1447,7 +1310,7 @@ export default function App() {
                             setEditorConflict(null);
                             setMobileShowDetail(Boolean(selectedItem));
                           }}
-                          className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-3 py-1 text-xs font-medium text-muted hover:text-ink md:hidden"
+                          className="btn-tactile mb-3 inline-flex items-center gap-1.5 rounded-md px-2 py-1 text-xs font-medium text-muted hover:bg-badge hover:text-ink md:hidden"
                         >
                           <IconArrowLeft className="h-3.5 w-3.5" />
                           Back
@@ -1507,23 +1370,25 @@ export default function App() {
                       />
                     ) : (
                       <div className="flex h-full min-h-[16rem] items-center justify-center p-6">
-                        <section className="flex max-w-sm flex-col items-center gap-3 rounded-2xl border border-dashed border-blue-border bg-ice/60 px-8 py-10 text-center">
-                          <PasswowldOwlIcon size={40} />
+                        <section className="flex max-w-xs flex-col items-center gap-3 text-center">
+                          <PasswowldOwlIcon size={36} className="opacity-90" />
                           <div>
-                            <p className="text-sm font-semibold text-ink">
+                            <p className="text-sm font-medium text-ink">
                               Select an item or create a new one.
                             </p>
-                            <p className="mt-1 text-xs text-muted">
-                              Everything is decrypted locally in WebAssembly.
+                            <p className="mt-1 text-xs text-subtle">
+                              Decrypted locally in WebAssembly.
                             </p>
                           </div>
                           <button
                             type="button"
                             onClick={() => setShowCommandPalette(true)}
-                            className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-blue-border bg-canvas px-3 py-1 text-xs font-medium text-brand transition-colors hover:bg-brand-soft"
+                            className="btn-tactile mt-1 inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-xs font-medium text-muted hover:bg-badge hover:text-ink"
                           >
                             Quick search
-                            <kbd className="font-mono text-[10px]">⌘K</kbd>
+                            <kbd className="font-mono text-[11px] text-subtle">
+                              ⌘K
+                            </kbd>
                           </button>
                         </section>
                       </div>
@@ -1535,22 +1400,23 @@ export default function App() {
           </div>
         </div>
       ) : (
-        <div className="min-h-screen w-full bg-gradient-to-b from-ice via-page to-canvas">
-          <header className="no-print sticky top-0 z-30 border-b border-hairline bg-canvas/95 backdrop-blur">
-            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+        <div className="min-h-screen w-full bg-page">
+          <header className="no-print sticky top-0 z-30 border-b border-hairline bg-canvas">
+            <div className="mx-auto flex h-[52px] max-w-6xl items-center justify-between gap-3 px-4 sm:px-6">
               <div className="flex items-center gap-3">
-                <h1 className="text-[22px] leading-none">
+                <h1 className="text-[19px] leading-none">
                   <PasswowldWordmark />
                 </h1>
-                <span className="hidden rounded-full border border-blue-border bg-ice px-2.5 py-0.5 text-xs font-medium text-muted sm:inline-flex">
-                  Zero-knowledge web vault
-                  {wasmReady ? "" : wasmError ? "" : " · loading crypto module…"}
-                </span>
+                {!wasmReady && !wasmError ? (
+                  <span className="hidden text-xs text-subtle sm:inline">
+                    Loading crypto module…
+                  </span>
+                ) : null}
               </div>
             </div>
           </header>
 
-          <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+          <div className="mx-auto w-full max-w-6xl px-4 py-8 sm:px-6 sm:py-12">
             {wasmError ? (
               <div className="mb-4">
                 <ErrorBanner message={wasmError} />

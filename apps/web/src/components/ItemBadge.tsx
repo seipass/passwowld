@@ -44,32 +44,6 @@ export const ITEM_KIND_OPTIONS: {
   },
 ];
 
-const LOGIN_PALETTE = [
-  "bg-[#EEF2FF] text-[#2345E6] border-[#C7DCFF]",
-  "bg-[#E0F2FE] text-[#0369A1] border-[#BAE6FD]",
-  "bg-[#ECFDF5] text-[#047857] border-[#A7F3D0]",
-  "bg-[#F3E8FF] text-[#6D28D9] border-[#DDD6FE]",
-  "bg-[#FEF3C7] text-[#B45309] border-[#FDE68A]",
-  "bg-[#FFE4E6] text-[#BE123C] border-[#FECDD3]",
-];
-
-const VAULT_PALETTE = [
-  "bg-[#EEF2FF] text-[#2345E6]",
-  "bg-[#E0F2FE] text-[#0284C7]",
-  "bg-[#ECFDF5] text-[#059669]",
-  "bg-[#F3E8FF] text-[#7C3AED]",
-  "bg-[#FEF3C7] text-[#D97706]",
-  "bg-[#FCE7F3] text-[#DB2777]",
-];
-
-function hashIndex(seed: string, length: number): number {
-  let h = 0;
-  for (let i = 0; i < seed.length; i += 1) {
-    h = (h * 31 + seed.charCodeAt(i)) >>> 0;
-  }
-  return h % length;
-}
-
 function getInitials(title: string): string {
   const words = title
     .trim()
@@ -337,24 +311,42 @@ export function ItemKindGlyph({
   }
 }
 
-export function VaultBadge({
-  id,
-  name,
-  size = "sm",
+export function IconStar({
+  className = "h-4 w-4",
+  filled = false,
 }: {
-  id: string;
-  name: string;
-  size?: "sm" | "md";
+  className?: string;
+  filled?: boolean;
 }) {
-  const color = VAULT_PALETTE[hashIndex(id || name, VAULT_PALETTE.length)];
-  const dims = size === "md" ? "h-7 w-7 rounded-lg" : "h-6 w-6 rounded-lg";
   return (
-    <span
+    <svg
+      xmlns="http://www.w3.org/2000/svg"
+      viewBox="0 0 24 24"
+      fill={filled ? "currentColor" : "none"}
+      stroke="currentColor"
+      strokeWidth={1.75}
+      strokeLinecap="round"
+      strokeLinejoin="round"
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center ${dims} ${color}`}
+      className={`shrink-0 ${className}`.trim()}
     >
-      <IconVault className="h-3.5 w-3.5" />
-    </span>
+      <path d="M12 2.75l2.85 5.77 6.37.93-4.61 4.49 1.09 6.34L12 17.28l-5.7 3 1.09-6.34-4.61-4.49 6.37-.93L12 2.75z" />
+    </svg>
+  );
+}
+
+export function VaultBadge({
+  active = false,
+}: {
+  id?: string;
+  name?: string;
+  size?: "sm" | "md";
+  active?: boolean;
+}) {
+  return (
+    <IconVault
+      className={`h-4 w-4 shrink-0 ${active ? "text-brand" : "text-muted"}`}
+    />
   );
 }
 
@@ -362,48 +354,32 @@ export function ItemBadge({
   kind,
   title,
   size = "md",
+  active = false,
 }: {
   kind: ItemKindType;
   title: string;
   size?: "xs" | "md" | "lg";
+  active?: boolean;
 }) {
   const dims =
     size === "xs"
       ? "h-5 w-5 rounded-md text-[10px]"
       : size === "lg"
-        ? "h-11 w-11 rounded-xl text-sm"
-        : "h-9 w-9 rounded-xl text-xs";
+        ? "h-10 w-10 rounded-xl text-sm"
+        : "h-8 w-8 rounded-lg text-[11px]";
   const iconDims =
-    size === "xs" ? "h-3 w-3" : size === "lg" ? "h-5 w-5" : "h-4 w-4";
+    size === "xs" ? "h-3 w-3" : size === "lg" ? "h-[18px] w-[18px]" : "h-4 w-4";
 
-  let colorClass: string;
-  switch (kind) {
-    case "login":
-      colorClass = LOGIN_PALETTE[hashIndex(title || "login", LOGIN_PALETTE.length)];
-      break;
-    case "secure_note":
-      colorClass = "bg-[#ECFDF5] text-[#0F766E] border-[#99F6E4]";
-      break;
-    case "card":
-      colorClass = "bg-[#EEF2FF] text-[#4338CA] border-[#C7D2FE]";
-      break;
-    case "identity":
-      colorClass = "bg-[#F3E8FF] text-[#7E22CE] border-[#E9D5FF]";
-      break;
-    case "ssh_key":
-      colorClass = "bg-[#E2E8F0]/70 text-[#334155] border-[#CBD5E1]";
-      break;
-    case "api_credential":
-      colorClass = "bg-[#FFFBEB] text-[#B45309] border-[#FDE68A]";
-      break;
-  }
+  const toneClass = active
+    ? "bg-brand-soft text-brand"
+    : "bg-badge text-badge-ink";
 
   const initials = kind === "login" ? getInitials(title) : "";
 
   return (
     <span
       aria-hidden="true"
-      className={`inline-flex shrink-0 items-center justify-center border font-bold tracking-tight ${dims} ${colorClass}`}
+      className={`inline-flex shrink-0 items-center justify-center font-medium tracking-tight transition-colors duration-150 ${dims} ${toneClass}`}
     >
       {kind === "login" && initials ? (
         initials

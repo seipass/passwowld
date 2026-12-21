@@ -1,10 +1,9 @@
 import { useEffect, useMemo, useState, type ReactNode } from "react";
 import type { ItemData, ItemEntry, WatchtowerReport } from "../types";
 import {
-  cardClass,
   errorMessage,
   primaryButtonClass,
-  secondaryButtonClass,
+  ghostButtonClass,
 } from "../utils";
 import {
   analyzeVaultHealth,
@@ -20,14 +19,12 @@ function scoreMeta(score: number): {
   label: string;
   barClass: string;
   textClass: string;
-  badgeClass: string;
 } {
   if (score >= 85) {
     return {
       label: "Strong",
       barClass: "bg-safe",
       textClass: "text-safe",
-      badgeClass: "border-safe-border bg-safe-bg text-safe",
     };
   }
   if (score >= 60) {
@@ -35,14 +32,12 @@ function scoreMeta(score: number): {
       label: "Fair",
       barClass: "bg-warn",
       textClass: "text-warn",
-      badgeClass: "border-warn-border bg-warn-bg text-warn",
     };
   }
   return {
     label: "Needs attention",
     barClass: "bg-danger",
     textClass: "text-danger",
-    badgeClass: "border-danger-border bg-danger-bg text-danger",
   };
 }
 
@@ -156,14 +151,14 @@ export function WatchtowerView(props: {
   return (
     <section
       aria-label="Security Watchtower"
-      className={`${cardClass} space-y-5 p-5 sm:p-6`}
+      className="space-y-6 rounded-xl border border-hairline bg-canvas p-6"
     >
       <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
         <div>
-          <h2 className="text-xl font-bold tracking-tight text-ink">
+          <h2 className="text-xl font-semibold tracking-tight text-ink">
             Watchtower
           </h2>
-          <p className="mt-1 text-xs text-muted">
+          <p className="mt-1 text-[13px] text-muted">
             Local zero-knowledge health report. Optional breach checks use HIBP
             k-Anonymity — only 5-character SHA-1 prefixes leave your browser.
           </p>
@@ -176,44 +171,45 @@ export function WatchtowerView(props: {
         >
           {checkingBreaches
             ? (progress ?? "Checking…")
-            : "Check Breaches (HIBP k-Anonymity)"}
+            : "Check breaches"}
         </button>
       </div>
 
       {error ? <ErrorBanner message={error} /> : null}
       {notice ? <NoticeBanner message={notice} /> : null}
 
-      <div className="rounded-2xl border border-blue-border bg-ice p-5">
+      <div className="border-b border-hairline pb-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
-            <div className="text-[11px] font-semibold uppercase tracking-wider text-brand">
-              Security Health Score
+            <div className="text-[11px] font-medium uppercase tracking-wider text-subtle">
+              Security health score
             </div>
-            <div className="mt-1.5 flex items-center gap-2.5">
-              <span className="text-4xl font-extrabold tracking-tight text-ink">
+            <div className="mt-1.5 flex items-baseline gap-2">
+              <span className="text-4xl font-semibold tabular-nums tracking-tight text-ink">
                 {score}
               </span>
-              <span className="text-sm font-medium text-muted">/ 100</span>
-              <span
-                className={`rounded-full border px-2.5 py-0.5 text-xs font-semibold ${meta.badgeClass}`}
-              >
+              <span className="text-sm tabular-nums text-subtle">/ 100</span>
+              <span className={`ml-1 text-xs font-medium ${meta.textClass}`}>
                 {meta.label}
               </span>
             </div>
           </div>
-          <div className="rounded-full border border-hairline bg-canvas px-3 py-1 text-xs font-medium text-muted">
+          <div className="text-xs tabular-nums text-muted">
             {summary
-              ? `${summary.logins_with_password} login(s) · ${summary.card_items} card(s)`
+              ? `${summary.logins_with_password} logins · ${summary.card_items} cards`
               : "Analyzing…"}
             {breachCheckedAt
-              ? ` · breaches checked ${breachCheckedAt.toLocaleTimeString()}`
+              ? ` · checked ${breachCheckedAt.toLocaleTimeString()}`
               : ""}
           </div>
         </div>
-        <div className="mt-4 h-2.5 w-full overflow-hidden rounded-full bg-canvas">
+        <div className="mt-4 h-1 w-full overflow-hidden rounded-full bg-hairline">
           <div
-            className={`h-full rounded-full transition-all ${meta.barClass}`}
-            style={{ width: `${Math.max(0, Math.min(100, score))}%` }}
+            className={`h-full rounded-full ${meta.barClass}`}
+            style={{
+              width: `${Math.max(0, Math.min(100, score))}%`,
+              transition: "width 250ms cubic-bezier(0.23, 1, 0.32, 1)",
+            }}
           />
         </div>
       </div>
@@ -249,7 +245,7 @@ export function WatchtowerView(props: {
                     className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                   >
                     <div>
-                      <div className="text-sm font-semibold text-ink">
+                      <div className="text-sm font-medium text-ink">
                         {item.title}
                       </div>
                       <div className="text-xs font-medium text-danger">
@@ -258,7 +254,7 @@ export function WatchtowerView(props: {
                     </div>
                     <button
                       type="button"
-                      className={secondaryButtonClass}
+                      className={ghostButtonClass}
                       onClick={() => props.onSelectItem(item.item_id)}
                     >
                       Open
@@ -277,17 +273,17 @@ export function WatchtowerView(props: {
                 {report.reused_password_groups.map((group, idx) => (
                   <div
                     key={group.item_ids.join("-")}
-                    className="rounded-xl border border-warn-border bg-warn-bg p-3.5"
+                    className="rounded-lg border border-hairline bg-page p-3.5"
                   >
-                    <div className="mb-2 text-xs font-semibold text-warn">
-                      Group #{idx + 1} · {group.count} item(s) share the same password
+                    <div className="mb-2 text-xs font-medium text-warn">
+                      Group #{idx + 1} · {group.count} items share the same password
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {group.items.map((ref) => (
                         <button
                           key={ref.item_id}
                           type="button"
-                          className={secondaryButtonClass}
+                          className={ghostButtonClass}
                           onClick={() => props.onSelectItem(ref.item_id)}
                         >
                           {ref.title}
@@ -309,7 +305,7 @@ export function WatchtowerView(props: {
                     className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                   >
                     <div>
-                      <div className="text-sm font-semibold text-ink">
+                      <div className="text-sm font-medium text-ink">
                         {item.title}
                       </div>
                       <div className="text-xs text-muted">
@@ -318,7 +314,7 @@ export function WatchtowerView(props: {
                     </div>
                     <button
                       type="button"
-                      className={secondaryButtonClass}
+                      className={ghostButtonClass}
                       onClick={() => props.onSelectItem(item.item_id)}
                     >
                       Open
@@ -340,7 +336,7 @@ export function WatchtowerView(props: {
                     <span className="text-sm font-medium text-ink">{item.title}</span>
                     <button
                       type="button"
-                      className={secondaryButtonClass}
+                      className={ghostButtonClass}
                       onClick={() => props.onSelectItem(item.item_id)}
                     >
                       Open
@@ -362,7 +358,7 @@ export function WatchtowerView(props: {
                     className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                   >
                     <div>
-                      <div className="text-sm font-semibold text-ink">
+                      <div className="text-sm font-medium text-ink">
                         {card.title}
                       </div>
                       <div className="text-xs font-medium text-danger">
@@ -371,7 +367,7 @@ export function WatchtowerView(props: {
                     </div>
                     <button
                       type="button"
-                      className={secondaryButtonClass}
+                      className={ghostButtonClass}
                       onClick={() => props.onSelectItem(card.item_id)}
                     >
                       Open
@@ -384,7 +380,7 @@ export function WatchtowerView(props: {
                     className="flex flex-wrap items-center justify-between gap-2 py-2.5"
                   >
                     <div>
-                      <div className="text-sm font-semibold text-ink">
+                      <div className="text-sm font-medium text-ink">
                         {card.title}
                       </div>
                       <div className="text-xs font-medium text-warn">
@@ -394,7 +390,7 @@ export function WatchtowerView(props: {
                     </div>
                     <button
                       type="button"
-                      className={secondaryButtonClass}
+                      className={ghostButtonClass}
                       onClick={() => props.onSelectItem(card.item_id)}
                     >
                       Open
@@ -434,25 +430,19 @@ function SummaryCard({
 }) {
   const countClass =
     count === 0
-      ? "text-safe"
+      ? "text-ink"
       : tone === "red"
         ? "text-danger"
         : tone === "amber"
           ? "text-warn"
           : "text-ink";
-  const borderClass =
-    count === 0
-      ? "border-hairline"
-      : tone === "red"
-        ? "border-danger-border bg-danger-bg/40"
-        : tone === "amber"
-          ? "border-warn-border bg-warn-bg/40"
-          : "border-hairline";
   return (
-    <div className={`rounded-2xl border bg-canvas p-3.5 ${borderClass}`}>
-      <div className="text-xs font-medium text-muted">{label}</div>
-      <div className={`mt-1 text-2xl font-bold ${countClass}`}>{count}</div>
-      {sub ? <div className="mt-0.5 text-[11px] text-muted">{sub}</div> : null}
+    <div className="rounded-lg border border-hairline bg-canvas p-3.5">
+      <div className="text-xs text-muted">{label}</div>
+      <div className={`mt-1 text-2xl font-semibold tabular-nums ${countClass}`}>
+        {count}
+      </div>
+      {sub ? <div className="mt-0.5 text-[11px] text-subtle">{sub}</div> : null}
     </div>
   );
 }
@@ -465,8 +455,8 @@ function FindingSection({
   children: ReactNode;
 }) {
   return (
-    <div className="rounded-2xl border border-hairline bg-page p-4">
-      <h3 className="mb-2 text-[11px] font-semibold uppercase tracking-wider text-muted">
+    <div className="border-t border-hairline-subtle pt-4 first:border-t-0 first:pt-0">
+      <h3 className="mb-2 text-[11px] font-medium uppercase tracking-wider text-subtle">
         {title}
       </h3>
       {children}
