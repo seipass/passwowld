@@ -106,7 +106,7 @@ fun PasswowldWordmark(
     val owlHeight = with(density) { (fontSize.value * 0.78f).sp.toDp() }
     val horizontalGap = with(density) { (fontSize.value * 0.04f).sp.toDp() }
     val opticalTopOffset = with(density) { (fontSize.value * 0.05f).sp.toDp() }
-    val letterSpacing = (-0.03f * fontSize.value).sp
+    val letterSpacing = (-0.025f * fontSize.value).sp
 
     Row(
         modifier = modifier.clearAndSetSemantics {
@@ -119,7 +119,7 @@ fun PasswowldWordmark(
             text = "Passw",
             color = color,
             fontSize = fontSize,
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.Bold,
             letterSpacing = letterSpacing,
             maxLines = 1,
         )
@@ -133,7 +133,7 @@ fun PasswowldWordmark(
             text = "wld",
             color = color,
             fontSize = fontSize,
-            fontWeight = FontWeight.ExtraBold,
+            fontWeight = FontWeight.Bold,
             letterSpacing = letterSpacing,
             maxLines = 1,
         )
