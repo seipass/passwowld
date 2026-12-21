@@ -10,11 +10,21 @@ import type { Plugin } from "vite";
 const wasmEntry = fileURLToPath(
   new URL("./pkg/passwowld_bindings_wasm.js", import.meta.url),
 );
+const wasmBgFileName = "passwowld_bindings_wasm_bg.wasm";
+const wasmBgEntry = fileURLToPath(
+  new URL(`./pkg/${wasmBgFileName}`, import.meta.url),
+);
 
 const STUB_ID = "\0passwowld-wasm-stub";
 const STUB_MESSAGE =
   "The Passwowld WASM module is not built yet. " +
   "Run `bun run build:wasm` in apps/extension (requires wasm-pack), then reload.";
+
+const WASM_URL_EXPR_RE =
+  /new URL\(\s*['"]passwowld_bindings_wasm_bg\.wasm['"]\s*,\s*import\.meta\.url\s*\)/g;
+const RUNTIME_WASM_URL_EXPR =
+  `(globalThis.browser?.runtime?.getURL?.(${JSON.stringify(wasmBgFileName)}) ?? ` +
+  `globalThis.chrome?.runtime?.getURL?.(${JSON.stringify(wasmBgFileName)}))`;
 
 function wasmStubPlugin(): Plugin {
   return {
@@ -23,6 +33,21 @@ function wasmStubPlugin(): Plugin {
     resolveId(id) {
       if (id !== "@passwowld/wasm") return null;
       return existsSync(wasmEntry) ? wasmEntry : STUB_ID;
+    },
+    transform(code, id) {
+      const cleanId = id.split("?", 1)[0];
+      if (cleanId !== wasmEntry || !existsSync(wasmBgEntry)) return null;
+      // WXT builds the MV3 background script in Vite `lib` (IIFE) mode, which
+      // forces `new URL('*.wasm', import.meta.url)` to be inlined as a huge
+      // base64 data: URI instead of emitting a real `.wasm` asset file.
+      // Rewrite the default fallback to runtime.getURL(...) and copy the real
+      // binary via WXT's `build:publicAssets` hook below.
+      const next = code.replace(WASM_URL_EXPR_RE, RUNTIME_WASM_URL_EXPR);
+      if (next === code) return null;
+      return {
+        code: next,
+        map: null,
+      };
     },
     load(id) {
       if (id !== STUB_ID) return null;
@@ -55,6 +80,16 @@ function wasmStubPlugin(): Plugin {
 
 export default defineConfig({
   modules: ["@wxt-dev/module-react"],
+  hooks: {
+    "build:publicAssets": (_wxt, files) => {
+      if (existsSync(wasmBgEntry)) {
+        files.push({
+          absoluteSrc: wasmBgEntry,
+          relativeDest: wasmBgFileName,
+        });
+      }
+    },
+  },
   vite: () => ({
     plugins: [wasmStubPlugin()],
   }),
