@@ -12,6 +12,7 @@
    - 暗号・鍵・認証・AAD → `SPEC/CRYPTO_SPEC.md`
    - API・DB・同期・SSE・エラー形式 → `SPEC/SYNC_PROTOCOL.md`
    - Vault / Item モデル・TOTP・Passkey・インポート/エクスポート → `SPEC/DATA_SCHEMA.md`
+   - UI デザインシステム・ブランド・ロゴ・カラー → `SPEC/DESIGN_SYSTEM.md`
    - 優先度・フェーズ境界・完了条件 → `SPEC/ROADMAP.md`
    - アプリ固有境界 → `apps/web/README.md`, `apps/extension/README.md`, `apps/android/README.md`
 2. 仕様変更を伴う実装は、**`SPEC/` 更新 → テスト追加 → 実装**の順で行う。コードと仕様書に 1 フィールドでもズレを残さないこと。
