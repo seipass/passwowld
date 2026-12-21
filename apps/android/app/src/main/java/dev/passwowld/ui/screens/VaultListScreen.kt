@@ -17,7 +17,6 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
@@ -82,6 +81,7 @@ fun VaultListScreen(
                 onSearchChange = onSearchChange,
                 onOpenDrawer = onOpenDrawer,
                 onSync = onSync,
+                showBottomDivider = false,
             )
         },
         floatingActionButton = {
@@ -109,8 +109,8 @@ fun VaultListScreen(
 }
 
 /**
- * Calm Pill Search Top Bar: leading Owl / Vault drawer button, quiet
- * `#F4F6F9` search field, and trailing sync trigger.
+ * Crisp pure-white Pill Search Top Bar: leading Owl / Vault drawer button,
+ * subtle `surfaceVariant` search field, and trailing sync trigger.
  */
 @Composable
 fun VaultSearchTopBar(
@@ -120,17 +120,15 @@ fun VaultSearchTopBar(
     onSearchChange: (String) -> Unit,
     onOpenDrawer: () -> Unit,
     onSync: () -> Unit,
+    showBottomDivider: Boolean = true,
 ) {
     val vaultLabel = selectedVault?.name ?: "All items"
-    val searchBg = if (isSystemInDarkTheme()) {
-        MaterialTheme.colorScheme.surfaceVariant
-    } else {
-        Color(0xFFF4F6F9)
-    }
+    val searchBg = MaterialTheme.colorScheme.surfaceVariant
 
     Surface(
         modifier = Modifier.fillMaxWidth(),
         color = MaterialTheme.colorScheme.surface,
+        tonalElevation = 0.dp,
     ) {
         Column(modifier = Modifier.statusBarsPadding()) {
             Row(
@@ -244,16 +242,18 @@ fun VaultSearchTopBar(
                     }
                 }
             }
-            HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            if (showBottomDivider) {
+                HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+            }
         }
     }
 }
 
 /**
- * Clean, calm flat Vault list:
- * - Minimal borderless filter strip (no counts or inactive borders)
- * - Pure white rows separated by subtle inset hairline dividers
- * - Sync status intentionally lives in the Profile tab (zero header clutter)
+ * Calm 3-level Vault list:
+ * - Pure-white borderless filter bar anchored under the search bar above `#F6F8FB` backdrop
+ * - Crisp elevated white `14.dp` grouped item container with uppercase section kicker
+ * - Inset hairline dividers between rows; sync status stays in Profile
  */
 @Composable
 fun VaultListContent(
@@ -262,6 +262,8 @@ fun VaultListContent(
     onOpenItem: (Item) -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = isSystemInDarkTheme()
+    val subtleDivider = if (isDark) PasswowldColors.DividerSubtleDark else PasswowldColors.DividerSubtle
     val selectedVault = remember(state.vaults, state.selectedVaultId) {
         state.vaults.firstOrNull { it.id == state.selectedVaultId }
     }
@@ -271,28 +273,44 @@ fun VaultListContent(
                 state.selectedTypeFilter.matches(item.kind)
         }
     }
+    val sectionKicker = remember(selectedVault, state.selectedTypeFilter) {
+        when {
+            state.selectedTypeFilter != ItemTypeFilter.ALL -> state.selectedTypeFilter.label.uppercase()
+            selectedVault != null -> selectedVault.name.uppercase()
+            else -> "ALL ITEMS"
+        }
+    }
 
     Column(modifier = modifier.fillMaxSize()) {
-        if (state.isLoading) {
-            LinearProgressIndicator(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(2.dp),
-                color = MaterialTheme.colorScheme.primary,
-                trackColor = Color.Transparent,
-            )
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 0.dp,
+        ) {
+            Column {
+                ItemTypeFilterList(
+                    selected = state.selectedTypeFilter,
+                    onSelect = onSelectTypeFilter,
+                )
+                if (state.isLoading) {
+                    LinearProgressIndicator(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(2.dp),
+                        color = MaterialTheme.colorScheme.primary,
+                        trackColor = Color.Transparent,
+                    )
+                } else {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outline)
+                }
+            }
         }
-
-        ItemTypeFilterList(
-            selected = state.selectedTypeFilter,
-            onSelect = onSelectTypeFilter,
-        )
 
         if (state.errorMessage != null) {
             Surface(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 16.dp, vertical = 6.dp),
+                    .padding(horizontal = 16.dp, vertical = 10.dp),
                 shape = RoundedCornerShape(12.dp),
                 color = MaterialTheme.colorScheme.errorContainer,
             ) {
@@ -319,7 +337,9 @@ fun VaultListContent(
                     Surface(
                         modifier = Modifier.size(64.dp),
                         shape = RoundedCornerShape(18.dp),
-                        color = MaterialTheme.colorScheme.surfaceVariant,
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                        tonalElevation = 0.dp,
                     ) {
                         Box(contentAlignment = Alignment.Center) {
                             PasswowldOwlIcon(modifier = Modifier.size(36.dp))
@@ -343,22 +363,39 @@ fun VaultListContent(
                 modifier = Modifier
                     .fillMaxWidth()
                     .weight(1f),
-                contentPadding = PaddingValues(top = 4.dp, bottom = 92.dp),
+                contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 16.dp, bottom = 92.dp),
             ) {
-                itemsIndexed(
-                    items = displayedItems,
-                    key = { _, item -> item.id },
-                ) { index, item ->
-                    if (index > 0) {
-                        HorizontalDivider(
-                            modifier = Modifier.padding(start = 68.dp, end = 16.dp),
-                            color = MaterialTheme.colorScheme.outline,
+                item(key = "vault-items-group") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = sectionKicker,
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.padding(horizontal = 4.dp),
                         )
+                        Surface(
+                            modifier = Modifier.fillMaxWidth(),
+                            shape = RoundedCornerShape(14.dp),
+                            color = MaterialTheme.colorScheme.surface,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+                            tonalElevation = 0.dp,
+                        ) {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                displayedItems.forEachIndexed { index, item ->
+                                    if (index > 0) {
+                                        HorizontalDivider(
+                                            modifier = Modifier.padding(start = 68.dp, end = 16.dp),
+                                            color = subtleDivider,
+                                        )
+                                    }
+                                    ItemRow(
+                                        item = item,
+                                        onClick = { onOpenItem(item) },
+                                    )
+                                }
+                            }
+                        }
                     }
-                    ItemRow(
-                        item = item,
-                        onClick = { onOpenItem(item) },
-                    )
                 }
             }
         }
