@@ -1,7 +1,7 @@
 package dev.passwowld.ui.screens
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.rememberScrollState
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
@@ -20,10 +19,7 @@ import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.Card
-import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -40,14 +36,15 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import dev.passwowld.core.GeneratedSecret
 import dev.passwowld.core.PassphraseOptions
 import dev.passwowld.core.PasswordOptions
 import dev.passwowld.core.StrengthTier
-import dev.passwowld.ui.components.PasswowldOwlIcon
 import dev.passwowld.ui.theme.PasswowldColors
 
 @Composable
@@ -57,19 +54,16 @@ fun GeneratorTabTopBar() {
         color = MaterialTheme.colorScheme.surface,
     ) {
         Column(modifier = Modifier.statusBarsPadding()) {
-            Row(
+            Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(60.dp)
-                    .padding(horizontal = 16.dp),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    .height(58.dp)
+                    .padding(horizontal = 20.dp),
+                contentAlignment = Alignment.CenterStart,
             ) {
-                PasswowldOwlIcon(modifier = Modifier.size(24.dp))
                 Text(
                     text = "Generator",
                     style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
             }
@@ -90,7 +84,7 @@ fun GeneratorTabContent(
         modifier = modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 16.dp, vertical = 16.dp),
+            .padding(horizontal = 20.dp, vertical = 20.dp),
     ) {
         GeneratorPanel(
             generated = generated,
@@ -98,7 +92,6 @@ fun GeneratorTabContent(
             onGeneratePassphrase = onGeneratePassphrase,
             onCopy = onCopy,
             showHeader = false,
-            wrapControlsInCard = true,
         )
     }
 }
@@ -115,7 +108,8 @@ fun GeneratorSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
         Column(
             modifier = Modifier
@@ -128,9 +122,8 @@ fun GeneratorSheet(
                 onGeneratePassphrase = onGeneratePassphrase,
                 onCopy = onCopy,
                 showHeader = true,
-                wrapControlsInCard = false,
             )
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 }
@@ -142,7 +135,6 @@ private fun GeneratorPanel(
     onGeneratePassphrase: (PassphraseOptions) -> Unit,
     onCopy: (String) -> Unit,
     showHeader: Boolean,
-    wrapControlsInCard: Boolean,
 ) {
     var modePassphrase by remember { mutableStateOf(false) }
     var length by remember { mutableFloatStateOf(20f) }
@@ -152,62 +144,64 @@ private fun GeneratorPanel(
 
     Column(
         modifier = Modifier.fillMaxWidth(),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
+        verticalArrangement = Arrangement.spacedBy(18.dp),
     ) {
         if (showHeader) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                PasswowldOwlIcon(modifier = Modifier.size(24.dp))
-                Text(
-                    text = "Password Generator",
-                    style = MaterialTheme.typography.titleLarge,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.onSurface,
-                )
-            }
-        }
-
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            FilterChip(
-                selected = !modePassphrase,
-                shape = CircleShape,
-                onClick = {
-                    modePassphrase = false
-                    onGeneratePassword(
-                        PasswordOptions(
-                            length = length.toInt(),
-                            symbols = includeSymbols,
-                            digits = includeDigits,
-                        ),
-                    )
-                },
-                label = { Text("Random") },
-            )
-            FilterChip(
-                selected = modePassphrase,
-                shape = CircleShape,
-                onClick = {
-                    modePassphrase = true
-                    onGeneratePassphrase(PassphraseOptions(wordCount = wordCount.toInt()))
-                },
-                label = { Text("Passphrase") },
+            Text(
+                text = "Generator",
+                style = MaterialTheme.typography.titleLarge,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
 
-        Card(
+        // Clean borderless segmented toggle
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            shape = RoundedCornerShape(16.dp),
-            colors = CardDefaults.cardColors(
-                containerColor = MaterialTheme.colorScheme.surfaceVariant,
-            ),
-            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            shape = RoundedCornerShape(10.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
         ) {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(14.dp),
+                    .padding(3.dp),
+            ) {
+                ModeSegmentButton(
+                    label = "Random",
+                    selected = !modePassphrase,
+                    onClick = {
+                        modePassphrase = false
+                        onGeneratePassword(
+                            PasswordOptions(
+                                length = length.toInt(),
+                                symbols = includeSymbols,
+                                digits = includeDigits,
+                            ),
+                        )
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+                ModeSegmentButton(
+                    label = "Passphrase",
+                    selected = modePassphrase,
+                    onClick = {
+                        modePassphrase = true
+                        onGeneratePassphrase(PassphraseOptions(wordCount = wordCount.toInt()))
+                    },
+                    modifier = Modifier.weight(1f),
+                )
+            }
+        }
+
+        // Flat borderless output panel
+        Surface(
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant,
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 16.dp, bottom = 16.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -215,75 +209,89 @@ private fun GeneratorPanel(
                         text = generated?.secret.orEmpty(),
                         style = MaterialTheme.typography.bodyLarge.copy(
                             fontFamily = FontFamily.Monospace,
+                            fontSize = 16.sp,
+                            lineHeight = 24.sp,
                             fontWeight = FontWeight.Medium,
                         ),
                         color = MaterialTheme.colorScheme.onSurface,
                     )
                     generated?.entropy?.let { entropy ->
-                        Spacer(modifier = Modifier.height(8.dp))
-                        val (pillBg, pillText) = when (entropy.tier) {
+                        Spacer(modifier = Modifier.height(6.dp))
+                        val strengthColor = when (entropy.tier) {
                             StrengthTier.VERY_STRONG,
                             StrengthTier.STRONG,
-                            -> MaterialTheme.colorScheme.tertiaryContainer to MaterialTheme.colorScheme.tertiary
+                            -> MaterialTheme.colorScheme.tertiary
 
-                            StrengthTier.FAIR -> PasswowldColors.WarnAmberBg to PasswowldColors.WarnAmber
+                            StrengthTier.FAIR -> PasswowldColors.WarnAmber
 
-                            StrengthTier.WEAK -> MaterialTheme.colorScheme.errorContainer to MaterialTheme.colorScheme.error
+                            StrengthTier.WEAK -> MaterialTheme.colorScheme.error
                         }
-                        Surface(
-                            shape = CircleShape,
-                            color = pillBg,
-                            border = BorderStroke(1.dp, pillText.copy(alpha = 0.25f)),
-                        ) {
-                            Text(
-                                text = "${entropy.tier.name.lowercase().replace('_', ' ')} • ${"%.1f".format(entropy.bits)} bits",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = pillText,
-                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp),
-                            )
-                        }
+                        val label = entropy.tier.name
+                            .lowercase()
+                            .replace('_', ' ')
+                            .replaceFirstChar { it.uppercaseChar() }
+                        Text(
+                            text = "$label · ${"%.0f".format(entropy.bits)} bits",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = strengthColor,
+                        )
                     }
                 }
-                IconButton(
-                    onClick = { generated?.secret?.let(onCopy) },
-                ) {
+                IconButton(onClick = { generated?.secret?.let(onCopy) }) {
                     Icon(
                         imageVector = Icons.Filled.ContentCopy,
                         contentDescription = "Copy generated secret",
-                        tint = MaterialTheme.colorScheme.primary,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp),
                     )
                 }
             }
         }
 
-        val controlsContent: @Composable () -> Unit = {
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                if (!modePassphrase) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Length",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = "${length.toInt()}",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
+        // Controls directly on white canvas (no nested card wrapper)
+        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            if (!modePassphrase) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Length",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${length.toInt()}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Slider(
+                    value = length,
+                    onValueChange = { length = it },
+                    valueRange = 8f..64f,
+                    onValueChangeFinished = {
+                        onGeneratePassword(
+                            PasswordOptions(
+                                length = length.toInt(),
+                                symbols = includeSymbols,
+                                digits = includeDigits,
                             ),
-                            color = MaterialTheme.colorScheme.primary,
                         )
-                    }
-                    Slider(
-                        value = length,
-                        onValueChange = { length = it },
-                        valueRange = 8f..64f,
-                        onValueChangeFinished = {
+                    },
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OptionTogglePill(
+                        label = "Numbers (0–9)",
+                        selected = includeDigits,
+                        onClick = {
+                            includeDigits = !includeDigits
                             onGeneratePassword(
                                 PasswordOptions(
                                     length = length.toInt(),
@@ -293,83 +301,50 @@ private fun GeneratorPanel(
                             )
                         },
                     )
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        FilterChip(
-                            selected = includeDigits,
-                            shape = CircleShape,
-                            onClick = {
-                                includeDigits = !includeDigits
-                                onGeneratePassword(
-                                    PasswordOptions(
-                                        length = length.toInt(),
-                                        symbols = includeSymbols,
-                                        digits = includeDigits,
-                                    ),
-                                )
-                            },
-                            label = { Text("0-9") },
-                        )
-                        FilterChip(
-                            selected = includeSymbols,
-                            shape = CircleShape,
-                            onClick = {
-                                includeSymbols = !includeSymbols
-                                onGeneratePassword(
-                                    PasswordOptions(
-                                        length = length.toInt(),
-                                        symbols = includeSymbols,
-                                        digits = includeDigits,
-                                    ),
-                                )
-                            },
-                            label = { Text("!@#") },
-                        )
-                    }
-                } else {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Words",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                        Text(
-                            text = "${wordCount.toInt()}",
-                            style = MaterialTheme.typography.titleSmall.copy(
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = MaterialTheme.colorScheme.primary,
-                        )
-                    }
-                    Slider(
-                        value = wordCount,
-                        onValueChange = { wordCount = it },
-                        valueRange = 3f..10f,
-                        onValueChangeFinished = {
-                            onGeneratePassphrase(PassphraseOptions(wordCount = wordCount.toInt()))
+                    OptionTogglePill(
+                        label = "Symbols (!@#)",
+                        selected = includeSymbols,
+                        onClick = {
+                            includeSymbols = !includeSymbols
+                            onGeneratePassword(
+                                PasswordOptions(
+                                    length = length.toInt(),
+                                    symbols = includeSymbols,
+                                    digits = includeDigits,
+                                ),
+                            )
                         },
                     )
                 }
-            }
-        }
-
-        if (wrapControlsInCard) {
-            Card(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(16.dp),
-                colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
-            ) {
-                Column(modifier = Modifier.padding(16.dp)) {
-                    controlsContent()
+            } else {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "Words",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "${wordCount.toInt()}",
+                        style = MaterialTheme.typography.titleSmall.copy(
+                            fontFamily = FontFamily.Monospace,
+                            fontFeatureSettings = "tnum",
+                        ),
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
                 }
+                Slider(
+                    value = wordCount,
+                    onValueChange = { wordCount = it },
+                    valueRange = 3f..10f,
+                    onValueChangeFinished = {
+                        onGeneratePassphrase(PassphraseOptions(wordCount = wordCount.toInt()))
+                    },
+                )
             }
-        } else {
-            controlsContent()
         }
 
         Button(
@@ -386,18 +361,84 @@ private fun GeneratorPanel(
                     )
                 }
             },
-            shape = CircleShape,
+            shape = RoundedCornerShape(12.dp),
+            elevation = ButtonDefaults.buttonElevation(
+                defaultElevation = 0.dp,
+                pressedElevation = 0.dp,
+            ),
             colors = ButtonDefaults.buttonColors(
                 containerColor = MaterialTheme.colorScheme.primary,
                 contentColor = MaterialTheme.colorScheme.onPrimary,
             ),
             modifier = Modifier
                 .fillMaxWidth()
-                .height(50.dp),
+                .height(48.dp),
         ) {
-            Icon(Icons.Filled.Refresh, contentDescription = null)
+            Icon(
+                imageVector = Icons.Filled.Refresh,
+                contentDescription = null,
+                modifier = Modifier.size(18.dp),
+            )
             Spacer(modifier = Modifier.size(8.dp))
-            Text("Regenerate", fontWeight = FontWeight.SemiBold)
+            Text("Regenerate", fontWeight = FontWeight.Medium)
         }
+    }
+}
+
+@Composable
+private fun ModeSegmentButton(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    Surface(
+        onClick = onClick,
+        modifier = modifier,
+        shape = RoundedCornerShape(8.dp),
+        color = if (selected) MaterialTheme.colorScheme.surface else Color.Transparent,
+    ) {
+        Box(
+            modifier = Modifier.padding(vertical = 8.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                color = if (selected) {
+                    MaterialTheme.colorScheme.onSurface
+                } else {
+                    MaterialTheme.colorScheme.onSurfaceVariant
+                },
+            )
+        }
+    }
+}
+
+@Composable
+private fun OptionTogglePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(10.dp),
+        color = if (selected) {
+            MaterialTheme.colorScheme.primaryContainer
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelMedium,
+            color = if (selected) {
+                MaterialTheme.colorScheme.primary
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+        )
     }
 }
