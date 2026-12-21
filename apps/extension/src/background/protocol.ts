@@ -16,8 +16,12 @@ import {
   type PasskeyCreatePublicResponse,
   type PasskeyGetPublicResponse,
   type PasskeySummary,
+  type PopupExtraCopyField,
+  type PopupItemDetail,
+  type PopupItemSummary,
   type PopupMessage,
   type PopupResponse,
+  type PopupVaultSummary,
   type SaveCandidateResult,
 } from "../shared/messages";
 import type {
@@ -98,6 +102,16 @@ export interface VaultBackend {
   logout(): Promise<void>;
   syncNow(): Promise<SyncStatus>;
   generatePassword(options: PasswordOptions): Promise<GeneratedSecretResult>;
+  getPopupVaults?(): Promise<PopupVaultSummary[]>;
+  listPopupItems?(
+    query?: string,
+    vaultId?: string | null,
+  ): Promise<PopupItemSummary[]>;
+  getPopupItemDetail?(itemId: string): Promise<PopupItemDetail | null>;
+  getPopupExtraCopyField?(
+    itemId: string,
+    field: PopupExtraCopyField,
+  ): Promise<string | null>;
   touchActivity(): void;
 }
 
@@ -797,6 +811,42 @@ export async function handlePopupMessage(
         return { ok: true, status };
       }
 
+      case "POPUP_GET_VAULTS": {
+        if (!backend.isUnlocked()) {
+          return { ok: false, code: "VAULT_LOCKED", error: "Vault is locked." };
+        }
+        backend.touchActivity();
+        const vaults = backend.getPopupVaults
+          ? await backend.getPopupVaults()
+          : [];
+        return { ok: true, vaults };
+      }
+
+      case "POPUP_LIST_ITEMS": {
+        if (!backend.isUnlocked()) {
+          return { ok: false, code: "VAULT_LOCKED", error: "Vault is locked." };
+        }
+        backend.touchActivity();
+        const items = backend.listPopupItems
+          ? await backend.listPopupItems(message.query, message.vaultId)
+          : [];
+        return { ok: true, items };
+      }
+
+      case "POPUP_GET_ITEM_DETAIL": {
+        if (!backend.isUnlocked()) {
+          return { ok: false, code: "VAULT_LOCKED", error: "Vault is locked." };
+        }
+        backend.touchActivity();
+        const detail = backend.getPopupItemDetail
+          ? await backend.getPopupItemDetail(message.itemId)
+          : null;
+        if (!detail) {
+          return { ok: false, code: "NOT_FOUND", error: "Item not found." };
+        }
+        return { ok: true, detail };
+      }
+
       case "POPUP_GET_TAB_MATCHES": {
         const origin = extractHttpOrigin(message.tabUrl);
         if (!origin) {
@@ -843,6 +893,36 @@ export async function handlePopupMessage(
           clearAfterMs: CLIPBOARD_AUTO_CLEAR_MS,
         };
       }
+
+      case "POPUP_COPY_EXTRA_FIELD": {
+        if (!backend.isUnlocked()) {
+          return { ok: false, code: "VAULT_LOCKED", error: "Vault is locked." };
+        }
+        backend.touchActivity();
+        const value = backend.getPopupExtraCopyField
+          ? await backend.getPopupExtraCopyField(message.itemId, message.field)
+          : null;
+        if (value === null) {
+          return {
+            ok: false,
+            code: "FIELD_UNAVAILABLE",
+            error: `Field "${message.field}" is not available for this item.`,
+          };
+        }
+        return {
+          ok: true,
+          field: message.field,
+          value,
+          clearAfterMs: CLIPBOARD_AUTO_CLEAR_MS,
+        };
+      }
+
+      case "POPUP_FILL_ACTIVE_TAB":
+        return {
+          ok: false,
+          code: "INVALID_REQUEST",
+          error: "Fill must be handled by the background tab dispatcher.",
+        };
 
       case "POPUP_GENERATE_PASSWORD": {
         const generated = await backend.generatePassword(message.options);

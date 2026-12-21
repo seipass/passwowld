@@ -1,6 +1,7 @@
 import { defineBackground } from "wxt/utils/define-background";
 import { browser } from "wxt/browser";
 import {
+  extractHttpOrigin,
   handleContentMessage,
   handlePopupMessage,
   isContentMessage,
@@ -84,6 +85,65 @@ export default defineBackground(() => {
             code: "ORIGIN_MISMATCH",
             error: "Popup commands are rejected from content scripts.",
           });
+          return;
+        }
+        if (message.type === "POPUP_FILL_ACTIVE_TAB") {
+          if (!vault.isUnlocked()) {
+            sendResponse({
+              ok: false,
+              code: "VAULT_LOCKED",
+              error: "Vault is locked.",
+            });
+            return;
+          }
+          const origin = extractHttpOrigin(message.tabUrl);
+          if (!origin || typeof message.tabId !== "number") {
+            sendResponse({
+              ok: false,
+              code: "INVALID_ORIGIN",
+              error: "No valid HTTP(S) tab to autofill.",
+            });
+            return;
+          }
+          const credential = await vault.getFillCredential(
+            message.itemId,
+            origin,
+          );
+          if (!credential) {
+            sendResponse({
+              ok: false,
+              code: "ORIGIN_MISMATCH",
+              error: "Item does not match the active tab origin.",
+            });
+            return;
+          }
+          try {
+            // Send strictly to the top-level frame matching `origin` so cross-origin
+            // iframes can never receive the credential.
+            await browser.tabs.sendMessage(
+              message.tabId,
+              {
+                type: "FILL_FROM_POPUP",
+                origin,
+                credential: {
+                  username: credential.username,
+                  password: credential.password,
+                  ...(credential.totpCode
+                    ? { totpCode: credential.totpCode }
+                    : {}),
+                },
+              } satisfies BackgroundPushEvent,
+              { frameId: 0 },
+            );
+            vault.touchActivity();
+            sendResponse({ ok: true, filled: true });
+          } catch {
+            sendResponse({
+              ok: false,
+              code: "BACKEND_ERROR",
+              error: "Could not reach autofill script on this tab.",
+            });
+          }
           return;
         }
         sendResponse(await handlePopupMessage(vault, message));

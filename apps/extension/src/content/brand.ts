@@ -68,3 +68,31 @@ export function createOwlSvgElement(options: OwlSvgOptions = {}): SVGSVGElement 
 
   return svg;
 }
+
+const BADGE_PALETTES: ReadonlyArray<{ bg: string; fg: string; border: string }> = [
+  { bg: "#EEF2FF", fg: "#2345E6", border: "#C7DCFF" },
+  { bg: "#EAF6FD", fg: "#0369A1", border: "#BAE6FD" },
+  { bg: "#ECFDF5", fg: "#15803D", border: "#BBF7D0" },
+  { bg: "#F5F3FF", fg: "#6D28D9", border: "#DDD6FE" },
+  { bg: "#FFFBEB", fg: "#B45309", border: "#FDE68A" },
+  { bg: "#FDF2F8", fg: "#BE185D", border: "#FBCFE8" },
+];
+
+export function getBadgeColors(seed: string): {
+  bg: string;
+  fg: string;
+  border: string;
+} {
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) {
+    hash = (hash * 31 + seed.charCodeAt(i)) | 0;
+  }
+  const idx = Math.abs(hash) % BADGE_PALETTES.length;
+  return BADGE_PALETTES[idx]!;
+}
+
+export function getBadgeInitial(title: string): string {
+  const trimmed = title.trim();
+  if (!trimmed) return "P";
+  return trimmed.slice(0, 1).toUpperCase();
+}

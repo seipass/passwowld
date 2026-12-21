@@ -12,7 +12,12 @@ import type {
   CopyableField,
   PaletteSearchSummary,
 } from "../shared/messages";
-import { createOwlSvgElement, DESIGN_FONT_SANS } from "./brand";
+import {
+  createOwlSvgElement,
+  DESIGN_FONT_SANS,
+  getBadgeColors,
+  getBadgeInitial,
+} from "./brand";
 import { copyWithAutoClear } from "./domFill";
 import { sendContentMessage } from "./runtime";
 
@@ -92,8 +97,8 @@ const PALETTE_CSS = `
     display: flex;
     align-items: center;
     justify-content: space-between;
-    gap: 12px;
-    padding: 10px 12px;
+    gap: 10px;
+    padding: 9px 11px;
     border-radius: 12px;
     transition: background 100ms ease, box-shadow 100ms ease;
   }
@@ -101,6 +106,19 @@ const PALETTE_CSS = `
   .row:hover {
     background: #EEF2FF;
     box-shadow: inset 0 0 0 1px #C7DCFF;
+  }
+  .avatar {
+    flex-shrink: 0;
+    width: 32px;
+    height: 32px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    border: 1px solid rgba(35, 69, 230, 0.12);
   }
   .meta {
     min-width: 0;
@@ -348,6 +366,15 @@ export class CommandPaletteController {
       li.className = "row";
       li.setAttribute("data-active", String(index === this.activeIndex));
 
+      const avatar = document.createElement("div");
+      avatar.className = "avatar";
+      const colors = getBadgeColors(item.title || item.subtitle);
+      avatar.style.background = colors.bg;
+      avatar.style.color = colors.fg;
+      avatar.style.borderColor = colors.border;
+      avatar.textContent = getBadgeInitial(item.title);
+      avatar.setAttribute("aria-hidden", "true");
+
       const meta = document.createElement("div");
       meta.className = "meta";
       const title = document.createElement("div");
@@ -391,7 +418,7 @@ export class CommandPaletteController {
         actions.append(totpBtn);
       }
 
-      li.append(meta, actions);
+      li.append(avatar, meta, actions);
       li.addEventListener("mouseenter", () => {
         this.activeIndex = index;
         for (const sibling of Array.from(list.children)) {

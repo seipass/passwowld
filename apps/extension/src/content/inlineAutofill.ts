@@ -11,9 +11,15 @@
  */
 import {
   CLIPBOARD_AUTO_CLEAR_MS,
+  type FillCredential,
   type OriginMatchSummary,
 } from "../shared/messages";
-import { createOwlSvgElement, DESIGN_FONT_SANS } from "./brand";
+import {
+  createOwlSvgElement,
+  DESIGN_FONT_SANS,
+  getBadgeColors,
+  getBadgeInitial,
+} from "./brand";
 import { copyWithAutoClear, fillInputElement } from "./domFill";
 import type { DetectedLoginForm } from "./formDetector";
 import { sendContentMessage } from "./runtime";
@@ -142,7 +148,7 @@ const POPOVER_CSS = `
     align-items: center;
     justify-content: space-between;
     gap: 10px;
-    padding: 9px 10px;
+    padding: 8px 10px;
     border-radius: 12px;
     cursor: pointer;
     font-size: 13px;
@@ -153,8 +159,22 @@ const POPOVER_CSS = `
     background: #EEF2FF;
     box-shadow: inset 0 0 0 1px #C7DCFF;
   }
+  .avatar {
+    flex-shrink: 0;
+    width: 30px;
+    height: 30px;
+    border-radius: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 800;
+    letter-spacing: -0.02em;
+    border: 1px solid rgba(35, 69, 230, 0.12);
+  }
   .meta {
     min-width: 0;
+    flex: 1;
     display: flex;
     flex-direction: column;
     gap: 2px;
@@ -487,6 +507,15 @@ export class InlineAutofillController {
         li.setAttribute("data-active", String(index === att.activeIndex));
         li.setAttribute("aria-selected", String(index === att.activeIndex));
 
+        const avatar = document.createElement("div");
+        avatar.className = "avatar";
+        const colors = getBadgeColors(entry.title || entry.username);
+        avatar.style.background = colors.bg;
+        avatar.style.color = colors.fg;
+        avatar.style.borderColor = colors.border;
+        avatar.textContent = getBadgeInitial(entry.title);
+        avatar.setAttribute("aria-hidden", "true");
+
         const meta = document.createElement("div");
         meta.className = "meta";
         const itemTitle = document.createElement("div");
@@ -496,7 +525,7 @@ export class InlineAutofillController {
         itemUser.className = "username";
         itemUser.textContent = entry.username || "(no username)";
         meta.append(itemTitle, itemUser);
-        li.append(meta);
+        li.append(avatar, meta);
 
         if (entry.hasTotp) {
           const badge = document.createElement("span");
@@ -546,6 +575,23 @@ export class InlineAutofillController {
     }
 
     shadow.append(style, panel);
+  }
+
+  async fillCredential(
+    form: DetectedLoginForm,
+    credential: FillCredential,
+  ): Promise<void> {
+    this.closeAllPopovers();
+    const { username, password, totpCode } = credential;
+    if (form.usernameInput && username) {
+      fillInputElement(form.usernameInput, username);
+    }
+    if (form.passwordInput && password) {
+      fillInputElement(form.passwordInput, password);
+    }
+    if (this.autoCopyTotp && totpCode) {
+      await copyWithAutoClear(totpCode, CLIPBOARD_AUTO_CLEAR_MS);
+    }
   }
 
   private async applySelection(
