@@ -8,6 +8,7 @@ import dev.passwowld.core.AuthenticatedLoginResponse
 import dev.passwowld.core.EntropyReport
 import dev.passwowld.core.GeneratedSecret
 import dev.passwowld.core.Item
+import dev.passwowld.core.ItemKind
 import dev.passwowld.core.LoginFinishRequest
 import dev.passwowld.core.LoginFinishResult
 import dev.passwowld.core.LoginStartRequest
@@ -43,6 +44,36 @@ enum class AppRoute {
     SETTINGS,
 }
 
+enum class MainTab {
+    VAULT,
+    GENERATOR,
+    PROFILE,
+}
+
+/**
+ * Horizontal item-type filter pills aligned with `SPEC/DATA_SCHEMA.md`.
+ * Email Alias is intentionally omitted per `AGENTS.md` §1.5.
+ */
+enum class ItemTypeFilter(val label: String) {
+    ALL("All"),
+    LOGIN("Logins"),
+    NOTE("Notes"),
+    CARD("Cards"),
+    IDENTITY("Identities"),
+    SSH_KEY("SSH"),
+    API_CREDENTIAL("API");
+
+    fun matches(kind: ItemKind): Boolean = when (this) {
+        ALL -> true
+        LOGIN -> kind is ItemKind.Login
+        NOTE -> kind is ItemKind.SecureNote
+        CARD -> kind is ItemKind.Card
+        IDENTITY -> kind is ItemKind.Identity
+        SSH_KEY -> kind is ItemKind.SshKey
+        API_CREDENTIAL -> kind is ItemKind.ApiCredential
+    }
+}
+
 data class PendingTwoFactor(
     val challengeId: String,
     val methods: List<String>,
@@ -50,6 +81,7 @@ data class PendingTwoFactor(
 
 data class MainUiState(
     val route: AppRoute = AppRoute.LOGIN,
+    val activeTab: MainTab = MainTab.VAULT,
     val serverUrl: String = PasswowldApp.DEFAULT_SERVER_URL,
     val email: String = "",
     val isLoading: Boolean = false,
@@ -59,6 +91,8 @@ data class MainUiState(
     val vaults: List<VaultMetadata> = emptyList(),
     val items: List<Item> = emptyList(),
     val visibleItems: List<Item> = emptyList(),
+    val selectedVaultId: String? = null,
+    val selectedTypeFilter: ItemTypeFilter = ItemTypeFilter.ALL,
     val searchQuery: String = "",
     val selectedItem: Item? = null,
     val lastSyncSeq: Long = 0L,
@@ -311,9 +345,12 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
         _uiState.update {
             it.copy(
                 route = AppRoute.LOCK,
+                activeTab = MainTab.VAULT,
                 vaults = emptyList(),
                 items = emptyList(),
                 visibleItems = emptyList(),
+                selectedVaultId = null,
+                selectedTypeFilter = ItemTypeFilter.ALL,
                 selectedItem = null,
                 searchQuery = "",
                 generatedSecret = null,
@@ -419,6 +456,33 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
 
     fun openItem(item: Item) {
         _uiState.update { it.copy(selectedItem = item, route = AppRoute.ITEM_DETAIL) }
+    }
+
+    fun selectTab(tab: MainTab) {
+        if (tab == MainTab.GENERATOR && _uiState.value.generatedSecret == null) {
+            generatePassword(PasswordOptions())
+        }
+        _uiState.update {
+            it.copy(
+                activeTab = tab,
+                route = AppRoute.VAULT_LIST,
+                errorMessage = if (tab != MainTab.VAULT) null else it.errorMessage,
+            )
+        }
+    }
+
+    fun selectVault(vaultId: String?) {
+        _uiState.update {
+            it.copy(
+                selectedVaultId = vaultId,
+                activeTab = MainTab.VAULT,
+                route = AppRoute.VAULT_LIST,
+            )
+        }
+    }
+
+    fun selectTypeFilter(filter: ItemTypeFilter) {
+        _uiState.update { it.copy(selectedTypeFilter = filter) }
     }
 
     fun navigateTo(route: AppRoute) {
