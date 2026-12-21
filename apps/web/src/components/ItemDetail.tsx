@@ -1,4 +1,10 @@
-import { useCallback, useEffect, useState, type ChangeEvent } from "react";
+import {
+  useCallback,
+  useEffect,
+  useState,
+  type ChangeEvent,
+  type ReactNode,
+} from "react";
 import type { PasswowldClient } from "@passwowld/wasm";
 import type { ApiClient } from "../api";
 import type {
@@ -9,7 +15,6 @@ import type {
   ItemEntry,
 } from "../types";
 import {
-  cardClass,
   dangerButtonClass,
   downloadBytes,
   errorMessage,
@@ -18,44 +23,82 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from "../utils";
+import {
+  IconArrowLeft,
+  IconEdit,
+  IconHistory,
+  IconTrash,
+  ItemBadge,
+} from "./ItemBadge";
 import { CopyButton, EntropyMeter, ErrorBanner, TotpWidget } from "./ui";
 import { decryptAttachment, encryptAttachment, parseTotpInput } from "../wasm";
+
+function FieldCard({
+  title,
+  children,
+}: {
+  title?: string;
+  children: ReactNode;
+}) {
+  return (
+    <div className="overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]">
+      {title ? (
+        <div className="border-b border-hairline bg-page/60 px-4 py-2">
+          <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">
+            {title}
+          </h3>
+        </div>
+      ) : null}
+      <div className="divide-y divide-hairline">{children}</div>
+    </div>
+  );
+}
 
 function SecretRow({
   label,
   value,
   mono = true,
   visibleTail = 0,
+  children,
 }: {
   label: string;
   value: string | null | undefined;
   mono?: boolean;
   visibleTail?: number;
+  children?: ReactNode;
 }) {
   const [revealed, setRevealed] = useState(false);
   if (!value) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline py-3">
-      <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-muted">{label}</div>
-        <div
-          className={`mt-0.5 break-all text-sm text-ink ${
-            mono ? "font-mono" : ""
-          }`}
-        >
-          {revealed ? value : maskSecret(value, visibleTail)}
+    <div className="px-4 py-3 transition-colors hover:bg-page/40">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="min-w-0 flex-1">
+          <div className="text-[11.5px] font-medium text-muted">{label}</div>
+          <div
+            className={`mt-0.5 break-all text-sm text-ink ${
+              mono ? "font-mono" : ""
+            }`}
+          >
+            {revealed ? value : maskSecret(value, visibleTail)}
+          </div>
+        </div>
+        <div className="flex shrink-0 gap-1.5">
+          <button
+            type="button"
+            className={`${secondaryButtonClass} px-3 py-1 text-xs`}
+            onClick={() => setRevealed((v) => !v)}
+          >
+            {revealed ? "Hide" : "Reveal"}
+          </button>
+          <CopyButton
+            value={value}
+            label={label}
+            sensitive
+            className={`${secondaryButtonClass} px-3 py-1 text-xs`}
+          />
         </div>
       </div>
-      <div className="flex shrink-0 gap-1.5">
-        <button
-          type="button"
-          className={secondaryButtonClass}
-          onClick={() => setRevealed((v) => !v)}
-        >
-          {revealed ? "Hide" : "Reveal"}
-        </button>
-        <CopyButton value={value} label={label} sensitive />
-      </div>
+      {children}
     </div>
   );
 }
@@ -73,9 +116,9 @@ function TextRow({
 }) {
   if (!value) return null;
   return (
-    <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline py-3">
+    <div className="flex flex-wrap items-center justify-between gap-2 px-4 py-3 transition-colors hover:bg-page/40">
       <div className="min-w-0 flex-1">
-        <div className="text-xs font-medium text-muted">{label}</div>
+        <div className="text-[11.5px] font-medium text-muted">{label}</div>
         {isUrl && /^https?:\/\//i.test(value) ? (
           <a
             href={value}
@@ -95,7 +138,11 @@ function TextRow({
           </div>
         )}
       </div>
-      <CopyButton value={value} label={label} />
+      <CopyButton
+        value={value}
+        label={label}
+        className={`${secondaryButtonClass} px-3 py-1 text-xs`}
+      />
     </div>
   );
 }
@@ -118,8 +165,8 @@ function CustomFieldRow({ field }: { field: CustomField }) {
         );
     }
     return (
-      <div className="border-b border-hairline py-3">
-        <div className="mb-1.5 text-xs font-medium text-muted">
+      <div className="bg-ice/60 px-4 py-3">
+        <div className="mb-1.5 text-[11.5px] font-medium text-muted">
           {field.label}
         </div>
         {totpCfg ? (
@@ -147,7 +194,7 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
 }
 
-function AttachmentsSection(props: {
+function AttachmentsCard(props: {
   api: ApiClient;
   client: PasswowldClient;
   item: ItemEntry;
@@ -279,13 +326,15 @@ function AttachmentsSection(props: {
   };
 
   return (
-    <div className="mt-5 border-t border-hairline pt-4">
-      <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-[11px] font-semibold uppercase tracking-wider text-muted">
+    <div className="overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-hairline bg-page/60 px-4 py-2.5">
+        <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">
           Attachments ({attachments.length})
         </h3>
         <label
-          className={`${secondaryButtonClass} cursor-pointer ${busy ? "pointer-events-none opacity-60" : ""}`}
+          className={`${secondaryButtonClass} cursor-pointer px-3 py-1 text-xs ${
+            busy ? "pointer-events-none opacity-60" : ""
+          }`}
         >
           <span>{busy ? "Working…" : "Upload encrypted file"}</span>
           <input
@@ -297,59 +346,61 @@ function AttachmentsSection(props: {
         </label>
       </div>
 
-      {error ? (
-        <div className="mb-2">
-          <ErrorBanner message={error} />
-        </div>
-      ) : null}
+      <div className="p-4">
+        {error ? (
+          <div className="mb-3">
+            <ErrorBanner message={error} />
+          </div>
+        ) : null}
 
-      {loading && attachments.length === 0 ? (
-        <p className="text-xs text-muted">Loading attachments…</p>
-      ) : attachments.length === 0 ? (
-        <p className="rounded-xl border border-dashed border-hairline bg-ice/60 px-3.5 py-3 text-xs text-muted">
-          No encrypted attachments yet. Filenames and contents are encrypted
-          end-to-end with this item&apos;s key.
-        </p>
-      ) : (
-        <ul className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-page">
-          {attachments.map((att) => {
-            const ref = refById.get(att.id);
-            return (
-              <li
-                key={att.id}
-                className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
-              >
-                <div className="min-w-0">
-                  <div className="truncate text-sm font-medium text-ink">
-                    {ref?.filename ?? `attachment-${att.id.slice(0, 8)}`}
+        {loading && attachments.length === 0 ? (
+          <p className="text-xs text-muted">Loading attachments…</p>
+        ) : attachments.length === 0 ? (
+          <p className="rounded-xl border border-dashed border-hairline bg-ice/60 px-3.5 py-3 text-xs text-muted">
+            No encrypted attachments yet. Filenames and contents are encrypted
+            end-to-end with this item&apos;s key.
+          </p>
+        ) : (
+          <ul className="divide-y divide-hairline overflow-hidden rounded-xl border border-hairline bg-page">
+            {attachments.map((att) => {
+              const ref = refById.get(att.id);
+              return (
+                <li
+                  key={att.id}
+                  className="flex flex-wrap items-center justify-between gap-2 px-3.5 py-2.5"
+                >
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-medium text-ink">
+                      {ref?.filename ?? `attachment-${att.id.slice(0, 8)}`}
+                    </div>
+                    <div className="text-xs text-muted">
+                      {formatBytes(att.size_bytes)} · kv {att.key_version}
+                    </div>
                   </div>
-                  <div className="text-xs text-muted">
-                    {formatBytes(att.size_bytes)} · kv {att.key_version}
+                  <div className="flex shrink-0 gap-1.5">
+                    <button
+                      type="button"
+                      className={`${secondaryButtonClass} px-3 py-1 text-xs`}
+                      disabled={busy}
+                      onClick={() => void handleDownload(att)}
+                    >
+                      Download
+                    </button>
+                    <button
+                      type="button"
+                      className={`${dangerButtonClass} px-3 py-1 text-xs`}
+                      disabled={busy}
+                      onClick={() => void handleDelete(att)}
+                    >
+                      Delete
+                    </button>
                   </div>
-                </div>
-                <div className="flex shrink-0 gap-1.5">
-                  <button
-                    type="button"
-                    className={secondaryButtonClass}
-                    disabled={busy}
-                    onClick={() => void handleDownload(att)}
-                  >
-                    Download
-                  </button>
-                  <button
-                    type="button"
-                    className={dangerButtonClass}
-                    disabled={busy}
-                    onClick={() => void handleDelete(att)}
-                  >
-                    Delete
-                  </button>
-                </div>
-              </li>
-            );
-          })}
-        </ul>
-      )}
+                </li>
+              );
+            })}
+          </ul>
+        )}
+      </div>
     </div>
   );
 }
@@ -360,6 +411,7 @@ export function ItemDetail(props: {
   item: ItemEntry;
   vaultName: string;
   busy: boolean;
+  onBack?: () => void;
   onEdit: () => void;
   onToggleFavorite: (data: ItemData) => void;
   onUpdateItem: (updated: ItemData) => Promise<void>;
@@ -369,165 +421,228 @@ export function ItemDetail(props: {
   const data = props.item.data;
   if (!data) {
     return (
-      <section className={`${cardClass} p-6`}>
-        <p className="text-sm text-danger">
+      <section className="p-6">
+        <div className="rounded-2xl border border-danger-border bg-danger-bg p-5 text-sm text-danger">
           Cannot decrypt item: {props.item.decryptError ?? "unknown error"}
-        </p>
+        </div>
       </section>
     );
   }
 
+  const hasLoginPrimary =
+    data.kind.type === "login" &&
+    Boolean(
+      data.kind.username ||
+        data.kind.email ||
+        data.kind.password ||
+        data.kind.totp,
+    );
+  const hasLoginWeb =
+    data.kind.type === "login" &&
+    (data.kind.urls.length > 0 || data.kind.passkeys.length > 0);
+
+  const hasIdentityPersonal =
+    data.kind.type === "identity" &&
+    Boolean(
+      data.kind.full_name ||
+        data.kind.email ||
+        data.kind.phone ||
+        data.kind.company ||
+        data.kind.birth_date,
+    );
+  const hasIdentityAddress =
+    data.kind.type === "identity" &&
+    Boolean(
+      data.kind.address_line1 ||
+        data.kind.address_line2 ||
+        data.kind.city ||
+        data.kind.state ||
+        data.kind.postal_code ||
+        data.kind.country,
+    );
+  const hasIdentityDocs =
+    data.kind.type === "identity" &&
+    Boolean(data.kind.passport_number || data.kind.license_number);
+
   return (
-    <section
-      aria-label="Item details"
-      className={`${cardClass} p-5 sm:p-6`}
-    >
-      <div className="flex flex-wrap items-start justify-between gap-3 border-b border-hairline pb-4">
-        <div className="min-w-0">
-          <div className="flex flex-wrap items-center gap-2">
-            <h2 className="truncate text-xl font-bold tracking-tight text-ink">
+    <section aria-label="Item details" className="min-h-full bg-page">
+      {/* Sticky Proton Pass-style detail header */}
+      <div className="sticky top-0 z-10 flex flex-wrap items-center justify-between gap-3 border-b border-hairline bg-canvas/95 px-5 py-3.5 backdrop-blur sm:px-6">
+        <div className="flex min-w-0 items-center gap-3">
+          {props.onBack ? (
+            <button
+              type="button"
+              aria-label="Back to items"
+              className="rounded-lg p-1.5 text-muted hover:bg-sky hover:text-ink md:hidden"
+              onClick={props.onBack}
+            >
+              <IconArrowLeft />
+            </button>
+          ) : null}
+          <ItemBadge kind={data.kind.type} title={data.title} size="lg" />
+          <div className="min-w-0">
+            <h2 className="truncate text-lg font-bold tracking-tight text-ink sm:text-xl">
               {data.title}
             </h2>
-            <span className="rounded-full border border-blue-border bg-brand-soft px-2.5 py-0.5 text-xs font-semibold text-brand">
-              {itemKindLabel(data.kind.type)}
-            </span>
+            <div className="mt-0.5 flex flex-wrap items-center gap-1.5 text-xs text-muted">
+              <span className="rounded-full border border-blue-border bg-brand-soft px-2 py-0.5 text-[11px] font-semibold text-brand">
+                {props.vaultName}
+              </span>
+              <span className="rounded-full bg-ice px-2 py-0.5 text-[11px] font-medium text-muted">
+                {itemKindLabel(data.kind.type)}
+              </span>
+              <span className="hidden sm:inline">
+                · rev {props.item.envelope.revision} ·{" "}
+                {new Date(data.updated_at).toLocaleString()}
+              </span>
+            </div>
           </div>
-          <p className="mt-1 text-xs text-muted">
-            {props.vaultName} · rev {props.item.envelope.revision} · updated{" "}
-            {new Date(data.updated_at).toLocaleString()}
-          </p>
         </div>
 
-        <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-wrap items-center gap-1.5">
           <button
             type="button"
-            className={secondaryButtonClass}
+            className={`${secondaryButtonClass} px-3 py-1.5 text-xs`}
             disabled={props.busy}
             aria-pressed={data.favorite}
             onClick={() => props.onToggleFavorite(data)}
           >
             {data.favorite ? (
-              <span className="text-warn">★ </span>
+              <span className="mr-1 text-warn">★</span>
             ) : (
-              <span>☆ </span>
+              <span className="mr-1">☆</span>
             )}
             {data.favorite ? "Starred" : "Star"}
           </button>
           <button
             type="button"
-            className={secondaryButtonClass}
+            className={`${secondaryButtonClass} gap-1.5 px-3 py-1.5 text-xs`}
             onClick={props.onOpenHistory}
           >
+            <IconHistory />
             History
           </button>
           <button
             type="button"
-            className={primaryButtonClass}
+            className={`${primaryButtonClass} gap-1.5 px-4 py-1.5 text-xs`}
             disabled={props.busy}
             onClick={props.onEdit}
           >
+            <IconEdit />
             Edit
           </button>
           <button
             type="button"
-            className={dangerButtonClass}
+            className={`${dangerButtonClass} gap-1.5 px-3 py-1.5 text-xs`}
             disabled={props.busy}
             onClick={props.onDelete}
           >
+            <IconTrash className="h-3.5 w-3.5" />
             Trash
           </button>
         </div>
       </div>
 
-      {data.tags.length > 0 ? (
-        <div className="mt-3 flex flex-wrap gap-1.5">
-          {data.tags.map((tag) => (
-            <span
-              key={tag}
-              className="rounded-full border border-hairline bg-ice px-2.5 py-0.5 text-xs font-medium text-muted"
-            >
-              #{tag}
-            </span>
-          ))}
-        </div>
-      ) : null}
-
-      <div className="mt-4">
-        {data.kind.type === "login" ? (
-          <div>
-            <TextRow label="Username" value={data.kind.username} />
-            <TextRow label="Email" value={data.kind.email} />
-            {data.kind.password ? (
-              <div>
-                <SecretRow label="Password" value={data.kind.password} />
-                <div className="py-2">
-                  <EntropyMeter password={data.kind.password} />
-                </div>
-              </div>
-            ) : null}
-            {data.kind.totp ? (
-              <div className="border-b border-hairline py-3">
-                <div className="mb-1.5 text-xs font-medium text-muted">
-                  One-time password (TOTP)
-                </div>
-                <TotpWidget config={data.kind.totp} />
-              </div>
-            ) : null}
-            {data.kind.urls.map((u, idx) => (
-              <TextRow
-                key={`${u.uri}-${idx}`}
-                label={`Website (${u.match_mode})`}
-                value={u.uri}
-                isUrl
-              />
+      {/* Grouped field cards body */}
+      <div className="mx-auto max-w-3xl space-y-4 p-5 sm:p-6">
+        {data.tags.length > 0 ? (
+          <div className="flex flex-wrap gap-1.5">
+            {data.tags.map((tag) => (
+              <span
+                key={tag}
+                className="rounded-full border border-hairline bg-canvas px-2.5 py-0.5 text-xs font-medium text-muted"
+              >
+                #{tag}
+              </span>
             ))}
-            {data.kind.passkeys.length > 0 ? (
-              <div className="border-b border-hairline py-3">
-                <div className="text-xs font-medium text-muted">
-                  Passkeys ({data.kind.passkeys.length})
-                </div>
-                <ul className="mt-1.5 space-y-1.5">
-                  {data.kind.passkeys.map((pk) => (
-                    <li
-                      key={pk.credential_id}
-                      className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-border bg-ice px-3 py-2 text-xs text-ink"
-                    >
-                      <span className="inline-flex h-2 w-2 rounded-full bg-safe" />
-                      <span className="font-semibold">{pk.rp_id}</span>
-                      {pk.user_name ? (
-                        <span className="text-muted">· {pk.user_name}</span>
-                      ) : null}
-                      <span className="rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] text-brand">
-                        {pk.algorithm}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            ) : null}
           </div>
         ) : null}
 
+        {/* Login cards */}
+        {data.kind.type === "login" ? (
+          <>
+            {hasLoginPrimary ? (
+              <FieldCard>
+                <TextRow label="Username" value={data.kind.username} />
+                <TextRow label="Email" value={data.kind.email} />
+                {data.kind.password ? (
+                  <SecretRow label="Password" value={data.kind.password}>
+                    <EntropyMeter password={data.kind.password} />
+                  </SecretRow>
+                ) : null}
+                {data.kind.totp ? (
+                  <div className="bg-ice/60 px-4 py-3">
+                    <div className="mb-1.5 text-[11.5px] font-medium text-muted">
+                      One-time password (TOTP)
+                    </div>
+                    <TotpWidget config={data.kind.totp} />
+                  </div>
+                ) : null}
+              </FieldCard>
+            ) : null}
+
+            {hasLoginWeb ? (
+              <FieldCard title="Websites & Passkeys">
+                {data.kind.urls.map((u, idx) => (
+                  <TextRow
+                    key={`${u.uri}-${idx}`}
+                    label={`Website (${u.match_mode})`}
+                    value={u.uri}
+                    isUrl
+                  />
+                ))}
+                {data.kind.passkeys.length > 0 ? (
+                  <div className="px-4 py-3">
+                    <div className="text-[11.5px] font-medium text-muted">
+                      Passkeys ({data.kind.passkeys.length})
+                    </div>
+                    <ul className="mt-2 space-y-1.5">
+                      {data.kind.passkeys.map((pk) => (
+                        <li
+                          key={pk.credential_id}
+                          className="flex flex-wrap items-center gap-2 rounded-xl border border-blue-border bg-ice px-3 py-2 text-xs text-ink"
+                        >
+                          <span className="inline-flex h-2 w-2 rounded-full bg-safe" />
+                          <span className="font-semibold">{pk.rp_id}</span>
+                          {pk.user_name ? (
+                            <span className="text-muted">· {pk.user_name}</span>
+                          ) : null}
+                          <span className="rounded-full bg-canvas px-2 py-0.5 font-mono text-[11px] text-brand">
+                            {pk.algorithm}
+                          </span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </FieldCard>
+            ) : null}
+          </>
+        ) : null}
+
+        {/* Secure note card */}
         {data.kind.type === "secure_note" ? (
-          <div className="rounded-xl border border-hairline bg-ice p-4">
-            <div className="mb-2 flex items-center justify-between">
-              <span className="text-xs font-semibold uppercase tracking-wide text-muted">
+          <div className="overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]">
+            <div className="flex items-center justify-between border-b border-hairline bg-page/60 px-4 py-2.5">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">
                 Secure note
-              </span>
+              </h3>
               <CopyButton
                 value={data.kind.body_markdown}
                 label="note body"
                 sensitive
+                className={`${secondaryButtonClass} px-3 py-1 text-xs`}
               />
             </div>
-            <pre className="whitespace-pre-wrap break-words font-sans text-sm leading-relaxed text-ink">
+            <pre className="whitespace-pre-wrap break-words p-5 font-sans text-sm leading-relaxed text-ink">
               {data.kind.body_markdown}
             </pre>
           </div>
         ) : null}
 
+        {/* Card details */}
         {data.kind.type === "card" ? (
-          <div>
+          <FieldCard title="Card details">
             <TextRow label="Cardholder name" value={data.kind.cardholder_name} />
             <TextRow label="Brand" value={data.kind.brand} />
             <SecretRow
@@ -544,29 +659,55 @@ export function ItemDetail(props: {
             ) : null}
             <SecretRow label="CVV" value={data.kind.cvv} />
             <SecretRow label="PIN" value={data.kind.pin} />
-          </div>
+          </FieldCard>
         ) : null}
 
+        {/* Identity cards */}
         {data.kind.type === "identity" ? (
-          <div>
-            <TextRow label="Full name" value={data.kind.full_name} />
-            <TextRow label="Email" value={data.kind.email} />
-            <TextRow label="Phone" value={data.kind.phone} />
-            <TextRow label="Company" value={data.kind.company} />
-            <TextRow label="Birth date" value={data.kind.birth_date} />
-            <TextRow label="Address line 1" value={data.kind.address_line1} />
-            <TextRow label="Address line 2" value={data.kind.address_line2} />
-            <TextRow label="City" value={data.kind.city} />
-            <TextRow label="State / Province" value={data.kind.state} />
-            <TextRow label="Postal code" value={data.kind.postal_code} />
-            <TextRow label="Country" value={data.kind.country} />
-            <SecretRow label="Passport number" value={data.kind.passport_number} />
-            <SecretRow label="License number" value={data.kind.license_number} />
-          </div>
+          <>
+            {hasIdentityPersonal ? (
+              <FieldCard title="Personal information">
+                <TextRow label="Full name" value={data.kind.full_name} />
+                <TextRow label="Email" value={data.kind.email} />
+                <TextRow label="Phone" value={data.kind.phone} />
+                <TextRow label="Company" value={data.kind.company} />
+                <TextRow label="Birth date" value={data.kind.birth_date} />
+              </FieldCard>
+            ) : null}
+            {hasIdentityAddress ? (
+              <FieldCard title="Address">
+                <TextRow
+                  label="Address line 1"
+                  value={data.kind.address_line1}
+                />
+                <TextRow
+                  label="Address line 2"
+                  value={data.kind.address_line2}
+                />
+                <TextRow label="City" value={data.kind.city} />
+                <TextRow label="State / Province" value={data.kind.state} />
+                <TextRow label="Postal code" value={data.kind.postal_code} />
+                <TextRow label="Country" value={data.kind.country} />
+              </FieldCard>
+            ) : null}
+            {hasIdentityDocs ? (
+              <FieldCard title="Identification">
+                <SecretRow
+                  label="Passport number"
+                  value={data.kind.passport_number}
+                />
+                <SecretRow
+                  label="License number"
+                  value={data.kind.license_number}
+                />
+              </FieldCard>
+            ) : null}
+          </>
         ) : null}
 
+        {/* SSH Key card */}
         {data.kind.type === "ssh_key" ? (
-          <div>
+          <FieldCard title="SSH key">
             <TextRow label="Fingerprint" value={data.kind.fingerprint} mono />
             <TextRow label="Public key" value={data.kind.public_key} mono />
             <SecretRow
@@ -574,41 +715,44 @@ export function ItemDetail(props: {
               value={data.kind.private_key_pem}
             />
             <SecretRow label="Passphrase" value={data.kind.passphrase} />
-          </div>
+          </FieldCard>
         ) : null}
 
+        {/* API Credential card */}
         {data.kind.type === "api_credential" ? (
-          <div>
+          <FieldCard title="API credential">
             <TextRow label="Service" value={data.kind.service} />
             <TextRow label="Endpoint" value={data.kind.endpoint} isUrl />
             <TextRow label="API key" value={data.kind.key} mono />
             <SecretRow label="API secret" value={data.kind.secret} />
-          </div>
+          </FieldCard>
         ) : null}
 
+        {/* Custom fields card */}
         {data.custom_fields.length > 0 ? (
-          <div className="mt-5">
-            <h3 className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Custom fields
-            </h3>
+          <FieldCard title="Custom fields">
             {data.custom_fields.map((cf) => (
               <CustomFieldRow key={cf.id} field={cf} />
             ))}
-          </div>
+          </FieldCard>
         ) : null}
 
+        {/* Notes card */}
         {data.notes ? (
-          <div className="mt-5">
-            <h3 className="mb-1.5 text-[11px] font-semibold uppercase tracking-wider text-muted">
-              Notes
-            </h3>
-            <p className="whitespace-pre-wrap break-words rounded-xl border border-hairline bg-ice p-3.5 text-sm leading-relaxed text-ink">
+          <div className="overflow-hidden rounded-2xl border border-hairline bg-canvas shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]">
+            <div className="border-b border-hairline bg-page/60 px-4 py-2">
+              <h3 className="text-[11px] font-bold uppercase tracking-wider text-muted">
+                Notes
+              </h3>
+            </div>
+            <p className="whitespace-pre-wrap break-words px-4 py-3.5 text-sm leading-relaxed text-ink">
               {data.notes}
             </p>
           </div>
         ) : null}
 
-        <AttachmentsSection
+        {/* Encrypted attachments card */}
+        <AttachmentsCard
           api={props.api}
           client={props.client}
           item={props.item}

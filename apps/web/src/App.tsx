@@ -2,13 +2,23 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PasswowldClient } from "@passwowld/wasm";
 import { ApiClient, ApiError } from "./api";
 import { AuthView, EmergencyKitScreen } from "./components/AuthView";
-import { PasswowldWordmark } from "./components/Brand";
+import { PasswowldOwlIcon, PasswowldWordmark } from "./components/Brand";
 import { CommandPalette } from "./components/CommandPalette";
 import { GeneratorModal } from "./components/GeneratorModal";
 import { ImportExportModal } from "./components/ImportExportModal";
+import {
+  ITEM_KIND_OPTIONS,
+  IconArrowLeft,
+  IconChevronDown,
+  IconClose,
+  IconMenu,
+  IconSearch,
+  ItemBadge,
+  ItemKindGlyph,
+} from "./components/ItemBadge";
 import { ItemDetail } from "./components/ItemDetail";
 import { ItemEditor } from "./components/ItemEditor";
-import { ItemList } from "./components/ItemList";
+import { ItemList, type ItemSortMode } from "./components/ItemList";
 import { LockScreen } from "./components/LockScreen";
 import { RevisionHistoryModal } from "./components/RevisionHistoryModal";
 import { SettingsView } from "./components/SettingsView";
@@ -40,11 +50,7 @@ import type {
   VaultEntry,
   VaultMetadata,
 } from "./types";
-import {
-  createEmptyItem,
-  errorMessage,
-  secondaryButtonClass,
-} from "./utils";
+import { createEmptyItem, errorMessage } from "./utils";
 import {
   buildEmergencyKit,
   decryptItem,
@@ -153,11 +159,17 @@ export default function App() {
   const [search, setSearch] = useState("");
   const [rankedSearchIds, setRankedSearchIds] = useState<string[] | null>(null);
   const [kindFilter, setKindFilter] = useState<ItemKindType | "all">("all");
+  const [sortMode, setSortMode] = useState<ItemSortMode>("alpha");
+  const [trashCount, setTrashCount] = useState<number>(0);
   const [selectedItemId, setSelectedItemId] = useState<string | null>(null);
   const [editor, setEditor] = useState<EditorState | null>(null);
   const [workspaceError, setWorkspaceError] = useState<string | null>(null);
   const [editorConflict, setEditorConflict] = useState<string | null>(null);
   const [mutationBusy, setMutationBusy] = useState(false);
+  const [mobileNavOpen, setMobileNavOpen] = useState(false);
+  const [mobileShowDetail, setMobileShowDetail] = useState(false);
+  const [createMenuOpen, setCreateMenuOpen] = useState(false);
+  const createMenuRef = useRef<HTMLDivElement | null>(null);
 
   // Modals
   const [showGenerator, setShowGenerator] = useState(false);
@@ -192,6 +204,28 @@ export default function App() {
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
   }, [screen]);
+
+  // Close Create dropdown on outside click or Escape
+  useEffect(() => {
+    if (!createMenuOpen) return;
+    const onPointerDown = (e: MouseEvent) => {
+      if (
+        createMenuRef.current &&
+        !createMenuRef.current.contains(e.target as Node)
+      ) {
+        setCreateMenuOpen(false);
+      }
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setCreateMenuOpen(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, [createMenuOpen]);
 
   const persistConnectionPrefs = useCallback((url: string, mail: string) => {
     localStorage.setItem(LS_SERVER_URL, url);
@@ -316,6 +350,10 @@ export default function App() {
     setSharingVaultId(null);
     setWorkspaceError(null);
     setEditorConflict(null);
+    setTrashCount(0);
+    setMobileNavOpen(false);
+    setMobileShowDetail(false);
+    setCreateMenuOpen(false);
   }, []);
 
   const logoutCompletely = useCallback(
@@ -419,6 +457,16 @@ export default function App() {
       setLastSyncedAt(new Date());
       setSyncStatus("idle");
       setSyncError(null);
+      void current.api
+        .listTrash()
+        .then((res) => {
+          if (sessionRef.current === current) {
+            setTrashCount(res.items.length);
+          }
+        })
+        .catch(() => {
+          // Trash count is decorative; ignore transient errors.
+        });
     } catch (err) {
       if (err instanceof ApiError && err.status === 401) {
         void logoutCompletely("Your session expired. Please log in again.");
@@ -899,6 +947,7 @@ export default function App() {
         await current.api.deleteItem(entry.envelope.vault_id, entry.envelope.id);
         setSelectedItemId(null);
         setEditor(null);
+        setMobileShowDetail(false);
       });
     } catch (err) {
       setWorkspaceError(errorMessage(err));
@@ -945,6 +994,11 @@ export default function App() {
   const activeVaultId =
     nav.type === "vault" ? nav.vaultId : vaults[0]?.envelope.id ?? null;
 
+  const favoriteItems = useMemo(
+    () => items.filter((i) => i.data?.favorite),
+    [items],
+  );
+
   const visibleItems = useMemo(() => {
     let list = items;
     if (nav.type === "favorites") {
@@ -964,9 +1018,42 @@ export default function App() {
             (rank.get(a.envelope.id) ?? 9999) -
             (rank.get(b.envelope.id) ?? 9999),
         );
+    } else if (sortMode === "recent") {
+      list = [...list].sort((a, b) =>
+        (b.data?.updated_at ?? "").localeCompare(a.data?.updated_at ?? ""),
+      );
+    } else {
+      list = [...list].sort((a, b) =>
+        (a.data?.title ?? "").localeCompare(b.data?.title ?? ""),
+      );
     }
     return list;
-  }, [items, nav, kindFilter, rankedSearchIds]);
+  }, [items, nav, kindFilter, rankedSearchIds, sortMode]);
+
+  const openNewItem = useCallback(
+    (kind: ItemKindType) => {
+      if (!activeVaultId) return;
+      if (
+        nav.type === "watchtower" ||
+        nav.type === "trash" ||
+        nav.type === "settings"
+      ) {
+        setNav({ type: "all" });
+      }
+      setCreateMenuOpen(false);
+      setEditorConflict(null);
+      setWorkspaceError(null);
+      setEditor({
+        mode: "new",
+        vaultId: activeVaultId,
+        itemId: null,
+        expectedRevision: 0,
+        initialItem: createEmptyItem(activeVaultId, kind),
+      });
+      setMobileShowDetail(true);
+    },
+    [activeVaultId, nav.type],
+  );
 
   const selectedItem = useMemo(
     () => items.find((i) => i.envelope.id === selectedItemId) ?? null,
@@ -1003,306 +1090,391 @@ export default function App() {
   // Render
   // -------------------------------------------------------------------------
 
-  const isAuthSurface =
-    screen === "auth" || screen === "emergency-kit" || screen === "locked";
+  const showPinnedStrip =
+    favoriteItems.length > 0 &&
+    (nav.type === "all" || nav.type === "vault" || nav.type === "favorites");
+
+  const isMasterDetail =
+    nav.type === "all" || nav.type === "vault" || nav.type === "favorites";
+
+  const sidebarProps = session
+    ? {
+        email: session.email,
+        vaults,
+        items,
+        trashCount,
+        nav,
+        syncStatus,
+        syncLabel,
+        busy: mutationBusy,
+        onSync: () => void sync(),
+        onLock: () => void lockVault(),
+        onLogout: () => void logoutCompletely(),
+        onSelectNav: (next: NavSection) => {
+          setNav(next);
+          setEditor(null);
+          setWorkspaceError(null);
+          setMobileShowDetail(false);
+        },
+        onCreateVault: handleCreateVault,
+        onRenameVault: handleRenameVault,
+        onShareVault: (vault: VaultEntry) => setSharingVaultId(vault.envelope.id),
+        onDeleteVault: handleDeleteVault,
+        onOpenGenerator: () => setShowGenerator(true),
+        onOpenImportExport: () => setShowImportExport(true),
+      }
+    : null;
 
   return (
-    <div
-      className={`min-h-screen w-full ${
-        isAuthSurface
-          ? "bg-gradient-to-b from-ice via-page to-canvas"
-          : "bg-page"
-      }`}
-    >
-      <header className="no-print sticky top-0 z-30 border-b border-hairline bg-canvas/95 backdrop-blur">
-        <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
-          <div className="flex items-center gap-3">
-            <h1 className="text-[22px] leading-none">
-              <PasswowldWordmark />
-            </h1>
-            {screen === "vault" && session ? (
-              <span
-                className={`hidden items-center gap-1.5 rounded-full border px-2.5 py-0.5 text-xs font-semibold sm:inline-flex ${
-                  syncStatus === "error"
-                    ? "border-danger-border bg-danger-bg text-danger"
-                    : syncStatus === "syncing"
-                      ? "border-blue-border bg-brand-soft text-brand"
-                      : "border-safe-border bg-safe-bg text-safe"
-                }`}
-              >
-                <span
-                  aria-hidden="true"
-                  className={`h-1.5 w-1.5 rounded-full ${
-                    syncStatus === "error"
-                      ? "bg-danger"
-                      : syncStatus === "syncing"
-                        ? "animate-pulse bg-owl"
-                        : "bg-safe"
-                  }`}
-                />
-                {syncStatus === "error"
-                  ? "Sync issue"
-                  : syncStatus === "syncing"
-                    ? "Syncing"
-                    : "Live SSE"}
-              </span>
-            ) : (
-              <span className="hidden rounded-full border border-blue-border bg-ice px-2.5 py-0.5 text-xs font-medium text-muted sm:inline-flex">
-                Zero-knowledge web vault
-                {wasmReady ? "" : wasmError ? "" : " · loading crypto module…"}
-              </span>
-            )}
+    <>
+      {screen === "vault" && session && sidebarProps ? (
+        <div className="flex h-screen w-full overflow-hidden bg-page">
+          {/* Desktop Left Sidebar (248px fixed, full viewport height) */}
+          <div className="no-print hidden h-full shrink-0 lg:flex">
+            <Sidebar {...sidebarProps} />
           </div>
-          {screen === "vault" && session ? (
-            <div className="flex items-center gap-2">
-              <span className="hidden rounded-full border border-hairline bg-ice px-3 py-1 text-xs font-medium text-muted md:inline">
-                {session.email}
-              </span>
-              <button
-                type="button"
-                className={secondaryButtonClass}
-                onClick={() => void lockVault()}
-              >
-                Lock
-              </button>
-              <button
-                type="button"
-                className={secondaryButtonClass}
-                onClick={() => void logoutCompletely()}
-              >
-                Log out
-              </button>
+
+          {/* Mobile Slide-Over Navigation Drawer */}
+          {mobileNavOpen ? (
+            <div className="no-print fixed inset-0 z-40 flex lg:hidden">
+              <div
+                aria-hidden="true"
+                className="fixed inset-0 bg-ink/25 backdrop-blur-[1px]"
+                onClick={() => setMobileNavOpen(false)}
+              />
+              <div className="relative z-10 flex h-full shadow-[0_18px_44px_rgba(26,27,36,0.16)]">
+                <Sidebar
+                  {...sidebarProps}
+                  onCloseMobile={() => setMobileNavOpen(false)}
+                />
+              </div>
             </div>
           ) : null}
-        </div>
-      </header>
 
-      <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
-        {!wasmReady && !wasmError && screen === "vault" ? (
-          <p className="mb-3 text-xs text-muted">Loading crypto module…</p>
-        ) : null}
-        {wasmError ? (
-          <div className="mb-4">
-            <ErrorBanner message={wasmError} />
-          </div>
-        ) : null}
+          {/* Right Workspace Column */}
+          <div className="flex h-full min-w-0 flex-1 flex-col overflow-hidden">
+            {/* Top Action Header (56px / h-14) */}
+            <header className="no-print flex h-14 shrink-0 items-center gap-3 border-b border-hairline bg-canvas px-3.5 sm:px-4">
+              <button
+                type="button"
+                aria-label="Open navigation"
+                className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-xl text-ink transition-colors hover:bg-sky lg:hidden"
+                onClick={() => setMobileNavOpen(true)}
+              >
+                <IconMenu />
+              </button>
 
-      {screen === "auth" ? (
-        <AuthView
-          tab={authTab}
-          onTabChange={setAuthTab}
-          serverUrl={serverUrl}
-          onServerUrlChange={setServerUrl}
-          email={email}
-          onEmailChange={setEmail}
-          busy={authBusy}
-          wasmReady={wasmReady}
-          error={authError}
-          notice={authNotice}
-          twoFactorChallenge={
-            twoFactorChallenge
-              ? {
-                  challengeId: twoFactorChallenge.challengeId,
-                  methods: twoFactorChallenge.methods,
-                }
-              : null
-          }
-          onCancel2fa={() => {
-            twoFactorChallenge?.client.lock();
-            setTwoFactorChallenge(null);
-            setAuthError(null);
-          }}
-          onSubmit2fa={(code) => void handleSubmit2fa(code)}
-          onLogin={(input) => void handleLogin(input)}
-          onRegister={(input) => void handleRegisterPrepare(input)}
-        />
-      ) : null}
-
-      {screen === "emergency-kit" && pendingRegistration ? (
-        <EmergencyKitScreen
-          kit={pendingRegistration.kit}
-          busy={authBusy}
-          error={authError}
-          onContinue={() => void handleRegisterFinish()}
-          onCancel={() => {
-            setPendingRegistration(null);
-            setScreen("auth");
-          }}
-        />
-      ) : null}
-
-      {screen === "locked" && session ? (
-        <LockScreen
-          email={session.email}
-          hasQuickPin={hasQuickPin}
-          remainingPinAttempts={remainingPinAttempts}
-          busy={lockBusy}
-          error={lockError}
-          onUnlockWithPin={(pin) => void handleUnlockWithPin(pin)}
-          onUseFullLogin={() => {
-            setEmail(session.email);
-            setAuthTab("login");
-            setScreen("auth");
-          }}
-          onLogout={() => void logoutCompletely()}
-        />
-      ) : null}
-
-      {screen === "vault" && session ? (
-        <main className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2 rounded-2xl border border-hairline bg-canvas px-4 py-2.5 shadow-[0_1px_2px_rgba(26,27,36,0.04),0_6px_20px_rgba(35,69,230,0.04)]">
-            <p
-              aria-live="polite"
-              className="inline-flex items-center gap-2 text-xs font-medium text-muted"
-            >
-              <span
-                aria-hidden="true"
-                className={`h-2 w-2 rounded-full ${
-                  syncStatus === "error"
-                    ? "bg-danger"
-                    : syncStatus === "syncing"
-                      ? "animate-pulse bg-owl"
-                      : "bg-safe"
-                }`}
-              />
-              {syncLabel}
-            </p>
-            <button
-              type="button"
-              className={secondaryButtonClass}
-              onClick={() => void sync()}
-              disabled={syncStatus === "syncing"}
-            >
-              Sync now
-            </button>
-          </div>
-
-          {workspaceError ? <ErrorBanner message={workspaceError} /> : null}
-
-          <div className="grid gap-4 lg:grid-cols-[15rem_1fr]">
-            <Sidebar
-              vaults={vaults}
-              items={items}
-              nav={nav}
-              onSelectNav={(next) => {
-                setNav(next);
-                setEditor(null);
-                setWorkspaceError(null);
-              }}
-              busy={mutationBusy}
-              onCreateVault={handleCreateVault}
-              onRenameVault={handleRenameVault}
-              onShareVault={(vault) => setSharingVaultId(vault.envelope.id)}
-              onDeleteVault={handleDeleteVault}
-              onOpenGenerator={() => setShowGenerator(true)}
-              onOpenCommandPalette={() => setShowCommandPalette(true)}
-              onOpenImportExport={() => setShowImportExport(true)}
-            />
-
-            <div className="min-w-0">
-              {nav.type === "watchtower" ? (
-                <WatchtowerView
-                  items={items}
-                  onSelectItem={(itemId) => {
-                    setNav({ type: "all" });
-                    setSelectedItemId(itemId);
-                    setEditor(null);
+              {/* Wide Pill Global Search Bar */}
+              <div className="flex min-w-0 max-w-2xl flex-1 items-center gap-2 rounded-full border border-hairline bg-page px-3.5 py-1.5 transition-all focus-within:border-owl focus-within:bg-canvas focus-within:ring-2 focus-within:ring-owl/20">
+                <IconSearch className="h-4 w-4 text-subtle" />
+                <input
+                  id="item-search"
+                  type="search"
+                  aria-label="Search items"
+                  className="min-w-0 flex-1 bg-transparent text-sm text-body placeholder:text-subtle focus:outline-none"
+                  value={search}
+                  onChange={(e) => {
+                    const next = e.target.value;
+                    setSearch(next);
+                    if (next.trim() && !isMasterDetail) {
+                      setNav({ type: "all" });
+                    }
                   }}
+                  placeholder={`Search in ${listHeading}…`}
                 />
-              ) : nav.type === "trash" ? (
-                <TrashView
-                  api={session.api}
-                  client={session.client}
-                  vaults={vaults}
-                  onRestored={() => void sync()}
-                />
-              ) : nav.type === "settings" ? (
-                <SettingsView
-                  api={session.api}
-                  client={session.client}
-                  email={session.email}
-                  accountKeyVersion={session.accountKeyVersion}
-                  autoLockMinutes={autoLockMinutes}
-                  onAutoLockChange={(minutes) => {
-                    setAutoLockMinutes(minutes);
-                    localStorage.setItem(LS_AUTO_LOCK_MIN, String(minutes));
-                  }}
-                  hasQuickPin={hasQuickPin}
-                  onSetQuickPin={async (envelope: QuickPinEnvelope) => {
-                    await saveQuickPin(
-                      session.api.baseUrl,
-                      session.accountId,
-                      envelope,
-                    );
-                    setHasQuickPin(true);
-                    setRemainingPinAttempts(MAX_QUICK_PIN_ATTEMPTS);
-                  }}
-                  onRemoveQuickPin={async () => {
-                    await clearQuickPin(session.api.baseUrl, session.accountId);
-                    setHasQuickPin(false);
-                  }}
-                  onPasswordChanged={(newVersion) => {
-                    const updated: Session = {
-                      ...session,
-                      accountKeyVersion: newVersion,
-                    };
-                    sessionRef.current = updated;
-                    setSession(updated);
-                    void clearQuickPin(session.api.baseUrl, session.accountId);
-                    setHasQuickPin(false);
-                    setRemainingPinAttempts(MAX_QUICK_PIN_ATTEMPTS);
-                  }}
-                />
-              ) : (
-                <div className="grid gap-4 md:grid-cols-[19rem_1fr]">
-                  <ItemList
-                    heading={listHeading}
-                    items={visibleItems}
-                    selectedItemId={selectedItemId}
-                    search={search}
-                    onSearchChange={setSearch}
-                    kindFilter={kindFilter}
-                    onKindFilterChange={setKindFilter}
-                    canCreate={activeVaultId !== null}
-                    onSelectItem={(item) => {
-                      setSelectedItemId(item.envelope.id);
-                      setEditor(null);
-                      setEditorConflict(null);
-                    }}
-                    onNewItem={(kind) => {
-                      if (!activeVaultId) return;
-                      setEditorConflict(null);
-                      setWorkspaceError(null);
-                      setEditor({
-                        mode: "new",
-                        vaultId: activeVaultId,
-                        itemId: null,
-                        expectedRevision: 0,
-                        initialItem: createEmptyItem(activeVaultId, kind),
-                      });
-                    }}
-                  />
+                {search ? (
+                  <button
+                    type="button"
+                    aria-label="Clear search"
+                    className="rounded-full p-0.5 text-subtle transition-colors hover:bg-sky hover:text-ink"
+                    onClick={() => setSearch("")}
+                  >
+                    <IconClose className="h-3.5 w-3.5" />
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  title="Open quick command palette (⌘K)"
+                  onClick={() => setShowCommandPalette(true)}
+                  className="hidden shrink-0 items-center rounded-full border border-blue-border bg-canvas px-2 py-0.5 font-mono text-[10px] font-semibold text-brand transition-colors hover:bg-brand-soft sm:inline-flex"
+                >
+                  ⌘K
+                </button>
+              </div>
 
-                  <div className="min-w-0">
-                    {editor ? (
-                      <ItemEditor
-                        key={editor.itemId ?? `new-${editor.initialItem.kind.type}`}
-                        mode={editor.mode}
-                        initialItem={editor.initialItem}
-                        busy={mutationBusy}
-                        error={workspaceError}
-                        conflict={editorConflict}
-                        onSave={handleSaveItem}
-                        onCancel={() => {
+              <div className="hidden flex-1 sm:block" />
+
+              {/* Primary Split Create Pill Button (+ New | ▾) */}
+              <div ref={createMenuRef} className="relative shrink-0">
+                <div
+                  className={`inline-flex items-center overflow-hidden rounded-full bg-brand text-white shadow-[0_4px_14px_rgba(35,69,230,0.24)] ${
+                    !activeVaultId ? "opacity-50" : ""
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={!activeVaultId}
+                    onClick={() => openNewItem("login")}
+                    className="inline-flex h-9 items-center pl-4 pr-2.5 text-sm font-semibold transition-colors hover:bg-brand-hover active:bg-brand-active disabled:cursor-not-allowed"
+                  >
+                    <span className="whitespace-nowrap">+ New</span>
+                  </button>
+                  <span aria-hidden="true" className="h-5 w-px bg-white/25" />
+                  <button
+                    type="button"
+                    aria-label="Create item type"
+                    aria-haspopup="menu"
+                    aria-expanded={createMenuOpen}
+                    disabled={!activeVaultId}
+                    onClick={() => setCreateMenuOpen((v) => !v)}
+                    className="inline-flex h-9 items-center justify-center pl-2 pr-3 transition-colors hover:bg-brand-hover active:bg-brand-active disabled:cursor-not-allowed"
+                  >
+                    <IconChevronDown className="h-4 w-4" />
+                  </button>
+                </div>
+
+                {createMenuOpen ? (
+                  <div
+                    role="menu"
+                    aria-label="Create item"
+                    className="absolute right-0 z-30 mt-2 w-64 overflow-hidden rounded-2xl border border-hairline bg-canvas p-1.5 shadow-[0_18px_44px_rgba(26,27,36,0.12),0_4px_12px_rgba(35,69,230,0.08)]"
+                  >
+                    <div className="px-2.5 py-1.5 text-[10.5px] font-bold uppercase tracking-wider text-muted">
+                      Create item
+                    </div>
+                    {ITEM_KIND_OPTIONS.map((opt) => (
+                      <button
+                        key={opt.value}
+                        type="button"
+                        role="menuitem"
+                        className="flex w-full items-start gap-2.5 rounded-xl px-2.5 py-2 text-left transition-colors hover:bg-sky"
+                        onClick={() => openNewItem(opt.value)}
+                      >
+                        <span className="mt-0.5 inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg border border-blue-border bg-brand-soft text-brand">
+                          <ItemKindGlyph kind={opt.value} className="h-3.5 w-3.5" />
+                        </span>
+                        <span className="min-w-0">
+                          <span className="block text-[13px] font-semibold text-ink">
+                            {opt.label}
+                          </span>
+                          <span className="block truncate text-[11px] text-muted">
+                            {opt.description}
+                          </span>
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                ) : null}
+              </div>
+            </header>
+
+            {wasmError ? (
+              <div className="shrink-0 border-b border-hairline bg-canvas px-4 py-2">
+                <ErrorBanner message={wasmError} />
+              </div>
+            ) : null}
+
+            {!wasmReady && !wasmError ? (
+              <div className="shrink-0 border-b border-hairline bg-ice px-4 py-1.5 text-xs text-muted">
+                Loading crypto module…
+              </div>
+            ) : null}
+
+            {workspaceError && !editor ? (
+              <div className="shrink-0 border-b border-hairline bg-canvas px-4 py-2">
+                <ErrorBanner message={workspaceError} />
+              </div>
+            ) : null}
+
+            {/* Pinned / Favorites Strip */}
+            {showPinnedStrip ? (
+              <div
+                aria-label="Pinned items"
+                className="flex shrink-0 items-center gap-2 overflow-x-auto border-b border-hairline bg-canvas/85 px-4 py-2"
+              >
+                <span className="inline-flex shrink-0 items-center gap-1 text-[11px] font-bold uppercase tracking-wider text-muted">
+                  <span aria-hidden="true" className="text-warn">
+                    ★
+                  </span>
+                  Pinned
+                </span>
+                <div className="flex items-center gap-1.5">
+                  {favoriteItems.map((fav) => {
+                    const isSelected = selectedItemId === fav.envelope.id;
+                    return (
+                      <button
+                        key={fav.envelope.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedItemId(fav.envelope.id);
                           setEditor(null);
                           setEditorConflict(null);
+                          setMobileShowDetail(true);
                         }}
-                        onDelete={
-                          editor.mode === "edit" && selectedItem
-                            ? () => handleTrashItem(selectedItem)
-                            : undefined
-                        }
-                      />
+                        className={`inline-flex shrink-0 items-center gap-1.5 rounded-full border py-1 pl-1.5 pr-3 text-xs font-medium transition-colors ${
+                          isSelected
+                            ? "border-blue-border bg-brand-soft text-brand"
+                            : "border-hairline bg-page text-ink hover:border-blue-border hover:bg-sky"
+                        }`}
+                      >
+                        <ItemBadge
+                          kind={fav.data?.kind.type ?? "login"}
+                          title={fav.data?.title ?? "?"}
+                          size="xs"
+                        />
+                        <span className="max-w-[140px] truncate">
+                          {fav.data?.title ?? "(undecryptable)"}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </div>
+            ) : null}
+
+            {/* Main Content Body */}
+            <main className="flex min-h-0 flex-1 overflow-hidden">
+              {nav.type === "watchtower" ? (
+                <div className="min-w-0 flex-1 overflow-y-auto bg-page p-5 sm:p-6">
+                  <div className="mx-auto max-w-4xl">
+                    <WatchtowerView
+                      items={items}
+                      onSelectItem={(itemId) => {
+                        setNav({ type: "all" });
+                        setSelectedItemId(itemId);
+                        setEditor(null);
+                        setMobileShowDetail(true);
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : nav.type === "trash" ? (
+                <div className="min-w-0 flex-1 overflow-y-auto bg-page p-5 sm:p-6">
+                  <div className="mx-auto max-w-4xl">
+                    <TrashView
+                      api={session.api}
+                      client={session.client}
+                      vaults={vaults}
+                      onRestored={() => void sync()}
+                    />
+                  </div>
+                </div>
+              ) : nav.type === "settings" ? (
+                <div className="min-w-0 flex-1 overflow-y-auto bg-page p-5 sm:p-6">
+                  <div className="mx-auto max-w-4xl">
+                    <SettingsView
+                      api={session.api}
+                      client={session.client}
+                      email={session.email}
+                      accountKeyVersion={session.accountKeyVersion}
+                      autoLockMinutes={autoLockMinutes}
+                      onAutoLockChange={(minutes) => {
+                        setAutoLockMinutes(minutes);
+                        localStorage.setItem(LS_AUTO_LOCK_MIN, String(minutes));
+                      }}
+                      hasQuickPin={hasQuickPin}
+                      onSetQuickPin={async (envelope: QuickPinEnvelope) => {
+                        await saveQuickPin(
+                          session.api.baseUrl,
+                          session.accountId,
+                          envelope,
+                        );
+                        setHasQuickPin(true);
+                        setRemainingPinAttempts(MAX_QUICK_PIN_ATTEMPTS);
+                      }}
+                      onRemoveQuickPin={async () => {
+                        await clearQuickPin(
+                          session.api.baseUrl,
+                          session.accountId,
+                        );
+                        setHasQuickPin(false);
+                      }}
+                      onPasswordChanged={(newVersion) => {
+                        const updated: Session = {
+                          ...session,
+                          accountKeyVersion: newVersion,
+                        };
+                        sessionRef.current = updated;
+                        setSession(updated);
+                        void clearQuickPin(
+                          session.api.baseUrl,
+                          session.accountId,
+                        );
+                        setHasQuickPin(false);
+                        setRemainingPinAttempts(MAX_QUICK_PIN_ATTEMPTS);
+                      }}
+                    />
+                  </div>
+                </div>
+              ) : (
+                <div className="flex min-h-0 min-w-0 flex-1 overflow-hidden">
+                  {/* Middle Item List Pane */}
+                  <div
+                    className={`${
+                      mobileShowDetail ? "hidden md:flex" : "flex"
+                    } h-full min-h-0 w-full shrink-0 md:w-auto`}
+                  >
+                    <ItemList
+                      heading={listHeading}
+                      items={visibleItems}
+                      selectedItemId={selectedItemId}
+                      search={search}
+                      kindFilter={kindFilter}
+                      onKindFilterChange={setKindFilter}
+                      sortMode={sortMode}
+                      onSortModeChange={setSortMode}
+                      onSelectItem={(item) => {
+                        setSelectedItemId(item.envelope.id);
+                        setEditor(null);
+                        setEditorConflict(null);
+                        setMobileShowDetail(true);
+                      }}
+                    />
+                  </div>
+
+                  {/* Right Item Detail / Editor Panel */}
+                  <div
+                    className={`${
+                      mobileShowDetail ? "block" : "hidden md:block"
+                    } min-w-0 flex-1 overflow-y-auto bg-page`}
+                  >
+                    {editor ? (
+                      <div className="mx-auto max-w-3xl p-4 sm:p-6">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditor(null);
+                            setEditorConflict(null);
+                            setMobileShowDetail(Boolean(selectedItem));
+                          }}
+                          className="mb-3 inline-flex items-center gap-1.5 rounded-full border border-hairline bg-canvas px-3 py-1 text-xs font-medium text-muted hover:text-ink md:hidden"
+                        >
+                          <IconArrowLeft className="h-3.5 w-3.5" />
+                          Back
+                        </button>
+                        <ItemEditor
+                          key={
+                            editor.itemId ??
+                            `new-${editor.initialItem.kind.type}`
+                          }
+                          mode={editor.mode}
+                          initialItem={editor.initialItem}
+                          busy={mutationBusy}
+                          error={workspaceError}
+                          conflict={editorConflict}
+                          onSave={handleSaveItem}
+                          onCancel={() => {
+                            setEditor(null);
+                            setEditorConflict(null);
+                            setMobileShowDetail(Boolean(selectedItem));
+                          }}
+                          onDelete={
+                            editor.mode === "edit" && selectedItem
+                              ? () => handleTrashItem(selectedItem)
+                              : undefined
+                          }
+                        />
+                      </div>
                     ) : selectedItem ? (
                       <ItemDetail
                         api={session.api}
@@ -1312,6 +1484,7 @@ export default function App() {
                           selectedItemVault?.metadata?.name ?? "Unknown vault"
                         }
                         busy={mutationBusy}
+                        onBack={() => setMobileShowDetail(false)}
                         onEdit={() => {
                           if (!selectedItem.data) return;
                           setEditorConflict(null);
@@ -1333,22 +1506,120 @@ export default function App() {
                         onDelete={() => void handleTrashItem(selectedItem)}
                       />
                     ) : (
-                      <section className="flex h-56 flex-col items-center justify-center gap-2 rounded-2xl border border-dashed border-blue-border bg-ice/60 p-6 text-center text-sm text-muted">
-                        <p className="font-medium text-ink">
-                          Select an item or create a new one.
-                        </p>
-                        <p className="text-xs text-muted">
-                          Everything is decrypted locally in WebAssembly.
-                        </p>
-                      </section>
+                      <div className="flex h-full min-h-[16rem] items-center justify-center p-6">
+                        <section className="flex max-w-sm flex-col items-center gap-3 rounded-2xl border border-dashed border-blue-border bg-ice/60 px-8 py-10 text-center">
+                          <PasswowldOwlIcon size={40} />
+                          <div>
+                            <p className="text-sm font-semibold text-ink">
+                              Select an item or create a new one.
+                            </p>
+                            <p className="mt-1 text-xs text-muted">
+                              Everything is decrypted locally in WebAssembly.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={() => setShowCommandPalette(true)}
+                            className="mt-1 inline-flex items-center gap-1.5 rounded-full border border-blue-border bg-canvas px-3 py-1 text-xs font-medium text-brand transition-colors hover:bg-brand-soft"
+                          >
+                            Quick search
+                            <kbd className="font-mono text-[10px]">⌘K</kbd>
+                          </button>
+                        </section>
+                      </div>
                     )}
                   </div>
                 </div>
               )}
-            </div>
+            </main>
           </div>
-        </main>
-      ) : null}
+        </div>
+      ) : (
+        <div className="min-h-screen w-full bg-gradient-to-b from-ice via-page to-canvas">
+          <header className="no-print sticky top-0 z-30 border-b border-hairline bg-canvas/95 backdrop-blur">
+            <div className="mx-auto flex max-w-6xl items-center justify-between gap-3 px-4 py-3.5 sm:px-6">
+              <div className="flex items-center gap-3">
+                <h1 className="text-[22px] leading-none">
+                  <PasswowldWordmark />
+                </h1>
+                <span className="hidden rounded-full border border-blue-border bg-ice px-2.5 py-0.5 text-xs font-medium text-muted sm:inline-flex">
+                  Zero-knowledge web vault
+                  {wasmReady ? "" : wasmError ? "" : " · loading crypto module…"}
+                </span>
+              </div>
+            </div>
+          </header>
+
+          <div className="mx-auto w-full max-w-6xl px-4 py-6 sm:px-6 sm:py-8">
+            {wasmError ? (
+              <div className="mb-4">
+                <ErrorBanner message={wasmError} />
+              </div>
+            ) : null}
+
+            {screen === "auth" ? (
+              <AuthView
+                tab={authTab}
+                onTabChange={setAuthTab}
+                serverUrl={serverUrl}
+                onServerUrlChange={setServerUrl}
+                email={email}
+                onEmailChange={setEmail}
+                busy={authBusy}
+                wasmReady={wasmReady}
+                error={authError}
+                notice={authNotice}
+                twoFactorChallenge={
+                  twoFactorChallenge
+                    ? {
+                        challengeId: twoFactorChallenge.challengeId,
+                        methods: twoFactorChallenge.methods,
+                      }
+                    : null
+                }
+                onCancel2fa={() => {
+                  twoFactorChallenge?.client.lock();
+                  setTwoFactorChallenge(null);
+                  setAuthError(null);
+                }}
+                onSubmit2fa={(code) => void handleSubmit2fa(code)}
+                onLogin={(input) => void handleLogin(input)}
+                onRegister={(input) => void handleRegisterPrepare(input)}
+              />
+            ) : null}
+
+            {screen === "emergency-kit" && pendingRegistration ? (
+              <EmergencyKitScreen
+                kit={pendingRegistration.kit}
+                busy={authBusy}
+                error={authError}
+                onContinue={() => void handleRegisterFinish()}
+                onCancel={() => {
+                  setPendingRegistration(null);
+                  setScreen("auth");
+                }}
+              />
+            ) : null}
+
+            {screen === "locked" && session ? (
+              <LockScreen
+                email={session.email}
+                hasQuickPin={hasQuickPin}
+                remainingPinAttempts={remainingPinAttempts}
+                busy={lockBusy}
+                error={lockError}
+                onUnlockWithPin={(pin) => void handleUnlockWithPin(pin)}
+                onUseFullLogin={() => {
+                  setEmail(session.email);
+                  setAuthTab("login");
+                  setScreen("auth");
+                }}
+                onLogout={() => void logoutCompletely()}
+              />
+            ) : null}
+          </div>
+        </div>
+      )}
 
       {showGenerator ? (
         <GeneratorModal onClose={() => setShowGenerator(false)} />
@@ -1362,6 +1633,7 @@ export default function App() {
             setNav({ type: "all" });
             setSelectedItemId(item.envelope.id);
             setEditor(null);
+            setMobileShowDetail(true);
           }}
         />
       ) : null}
@@ -1409,7 +1681,6 @@ export default function App() {
           onClose={() => setHistoryItem(null)}
         />
       ) : null}
-      </div>
-    </div>
+    </>
   );
 }
