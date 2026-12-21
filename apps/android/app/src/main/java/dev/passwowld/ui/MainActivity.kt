@@ -523,6 +523,7 @@ private fun UnlockedWorkspace(
                         onSearchChange = onSearchChange,
                         onOpenDrawer = { coroutineScope.launch { drawerState.open() } },
                         onSync = onSync,
+                        showBottomDivider = false,
                     )
 
                     MainTab.GENERATOR -> GeneratorTabTopBar()
