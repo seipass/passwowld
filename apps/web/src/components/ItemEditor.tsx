@@ -165,7 +165,7 @@ export function ItemEditor(props: {
   return (
     <section
       aria-label={props.mode === "new" ? "New item" : "Edit item"}
-      className="bg-canvas"
+      className="rounded-xl border border-hairline bg-canvas p-5 shadow-[0_1px_2px_rgba(15,23,42,0.04)] sm:p-6"
     >
       <div className="mb-5 flex items-center justify-between gap-2 border-b border-hairline pb-4">
         <h2 className="text-[20px] font-semibold tracking-tight text-ink">

@@ -94,7 +94,9 @@ export function ItemList(props: {
                     disabled={!item.data}
                     onClick={() => props.onSelectItem(item)}
                     className={`flex w-full items-center gap-3 rounded-lg px-3 py-2.5 text-left transition-colors duration-150 ${
-                      isSelected ? "bg-brand-row" : "hover:bg-page"
+                      isSelected
+                        ? "bg-brand-row ring-1 ring-inset ring-brand-row-ring"
+                        : "hover:bg-page"
                     } disabled:opacity-60`}
                   >
                     <ItemBadge

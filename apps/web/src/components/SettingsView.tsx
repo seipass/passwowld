@@ -271,7 +271,17 @@ export function SettingsView(props: {
   };
 
   return (
-    <div className="space-y-4">
+    <div className="space-y-5">
+      <div>
+        <h2 className="text-xl font-semibold tracking-tight text-ink">
+          Settings
+        </h2>
+        <p className="mt-0.5 text-[13px] text-muted">
+          Security, authentication, and active device management for{" "}
+          <span className="font-medium text-ink">{props.email}</span>.
+        </p>
+      </div>
+
       {/* --- Auto-lock & Quick PIN --- */}
       <section className={`${cardClass} p-5 sm:p-6`}>
         <h2 className="text-[17px] font-semibold tracking-tight text-ink">
@@ -646,7 +656,7 @@ export function SettingsView(props: {
           </div>
         ) : null}
 
-        <ul className="mt-3 divide-y divide-hairline">
+        <ul className="mt-3 divide-y divide-hairline-subtle">
           {sessions.map((s) => (
             <li
               key={s.id}

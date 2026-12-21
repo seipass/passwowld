@@ -1,6 +1,7 @@
 package dev.passwowld.ui.screens
 
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
@@ -132,8 +133,8 @@ fun ItemDetailScreen(
                 .fillMaxSize()
                 .padding(padding)
                 .verticalScroll(rememberScrollState())
-                .padding(horizontal = 16.dp, vertical = 18.dp),
-            verticalArrangement = Arrangement.spacedBy(20.dp),
+                .padding(horizontal = 16.dp, vertical = 16.dp),
+            verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
             when (val kind = item.kind) {
                 is ItemKind.Login -> {
@@ -148,45 +149,34 @@ fun ItemDetailScreen(
                             add(DetailFieldSpec("Password", it, sensitive = true))
                         }
                     }
-                    if (credentialFields.isNotEmpty() || kind.totp != null) {
-                        DetailSection(title = "CREDENTIALS") {
-                            credentialFields.forEachIndexed { idx, field ->
-                                if (idx > 0) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outline,
-                                    )
-                                }
-                                GroupedFieldRow(
-                                    label = field.label,
-                                    value = field.value,
-                                    sensitive = field.sensitive,
-                                    onCopy = onCopy,
-                                )
-                            }
-                            kind.totp?.let { totpConfig ->
-                                if (credentialFields.isNotEmpty()) {
-                                    HorizontalDivider(
-                                        modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outline,
-                                    )
-                                }
-                                InlineTotpRow(
-                                    config = totpConfig,
-                                    onGenerateTotp = onGenerateTotp,
-                                    onCopy = onCopy,
-                                )
-                            }
-                        }
+                    if (credentialFields.isNotEmpty()) {
+                        GroupedFieldsSection(
+                            title = "CREDENTIALS",
+                            fields = credentialFields,
+                            onCopy = onCopy,
+                        )
+                    }
+
+                    kind.totp?.let { totpConfig ->
+                        TotpSection(
+                            config = totpConfig,
+                            onGenerateTotp = onGenerateTotp,
+                            onCopy = onCopy,
+                        )
                     }
 
                     if (kind.urls.isNotEmpty() || kind.passkeys.isNotEmpty()) {
+                        val subtleDivider = if (isSystemInDarkTheme()) {
+                            PasswowldColors.DividerSubtleDark
+                        } else {
+                            PasswowldColors.DividerSubtle
+                        }
                         DetailSection(title = "WEBSITES & PASSKEYS") {
                             kind.urls.forEachIndexed { idx, entry ->
                                 if (idx > 0) {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outline,
+                                        color = subtleDivider,
                                     )
                                 }
                                 WebsiteFieldRow(
@@ -199,7 +189,7 @@ fun ItemDetailScreen(
                                 if (idx > 0 || kind.urls.isNotEmpty()) {
                                     HorizontalDivider(
                                         modifier = Modifier.padding(horizontal = 16.dp),
-                                        color = MaterialTheme.colorScheme.outline,
+                                        color = subtleDivider,
                                     )
                                 }
                                 PasskeyFieldRow(passkey = passkey)
@@ -376,6 +366,7 @@ private fun DetailSection(
             shape = RoundedCornerShape(14.dp),
             color = MaterialTheme.colorScheme.surface,
             border = BorderStroke(1.dp, MaterialTheme.colorScheme.outline),
+            tonalElevation = 0.dp,
         ) {
             Column(
                 modifier = Modifier.fillMaxWidth(),
@@ -391,12 +382,17 @@ private fun GroupedFieldsSection(
     fields: List<DetailFieldSpec>,
     onCopy: (label: String, value: String, sensitive: Boolean) -> Unit,
 ) {
+    val subtleDivider = if (isSystemInDarkTheme()) {
+        PasswowldColors.DividerSubtleDark
+    } else {
+        PasswowldColors.DividerSubtle
+    }
     DetailSection(title = title) {
         fields.forEachIndexed { idx, field ->
             if (idx > 0) {
                 HorizontalDivider(
                     modifier = Modifier.padding(horizontal = 16.dp),
-                    color = MaterialTheme.colorScheme.outline,
+                    color = subtleDivider,
                 )
             }
             GroupedFieldRow(
@@ -546,8 +542,12 @@ private fun PasskeyFieldRow(
     }
 }
 
+/**
+ * Dedicated Level-2 TOTP card (`#F4F8FF` surface, `#D8E4FF` border in light mode) —
+ * never nested inside another bordered card (`SPEC/DESIGN_SYSTEM.md` §7.3).
+ */
 @Composable
-private fun InlineTotpRow(
+private fun TotpSection(
     config: TotpConfig,
     onGenerateTotp: (TotpConfig) -> TotpCode?,
     onCopy: (label: String, value: String, sensitive: Boolean) -> Unit,
@@ -562,6 +562,9 @@ private fun InlineTotpRow(
     }
 
     val current = totp ?: return
+    val isDark = isSystemInDarkTheme()
+    val totpSurface = if (isDark) PasswowldColors.TotpSurfaceDark else PasswowldColors.TotpSurface
+    val totpBorder = if (isDark) PasswowldColors.TotpBorderDark else PasswowldColors.TotpBorder
     val progress = if (current.period > 0) {
         current.remainingSeconds.toFloat() / current.period.toFloat()
     } else {
@@ -574,70 +577,76 @@ private fun InlineTotpRow(
         MaterialTheme.colorScheme.primary
     }
 
-    Column(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(start = 16.dp, end = 6.dp, top = 12.dp, bottom = 14.dp),
-    ) {
-        Row(
+    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            text = "ONE-TIME PASSWORD",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 4.dp),
+        )
+        Surface(
             modifier = Modifier.fillMaxWidth(),
-            verticalAlignment = Alignment.CenterVertically,
+            shape = RoundedCornerShape(14.dp),
+            color = totpSurface,
+            border = BorderStroke(1.dp, totpBorder),
+            tonalElevation = 0.dp,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 16.dp, end = 6.dp, top = 14.dp, bottom = 14.dp),
+            ) {
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
-                    Text(
-                        text = "One-time password",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "${current.remainingSeconds}s",
-                        style = MaterialTheme.typography.labelMedium.copy(
-                            fontFamily = FontFamily.Monospace,
-                            fontFeatureSettings = "tnum",
-                        ),
-                        color = if (expiringSoon) {
-                            MaterialTheme.colorScheme.error
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                    )
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = current.code,
+                            style = MaterialTheme.typography.headlineMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                                fontWeight = FontWeight.Medium,
+                                fontSize = 26.sp,
+                                letterSpacing = 2.5.sp,
+                            ),
+                            color = accentColor,
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Refreshes in ${current.remainingSeconds}s",
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontFeatureSettings = "tnum",
+                            ),
+                            color = if (expiringSoon) {
+                                MaterialTheme.colorScheme.error
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                        )
+                    }
+                    IconButton(onClick = { onCopy("TOTP", current.code, true) }) {
+                        Icon(
+                            imageVector = Icons.Filled.ContentCopy,
+                            contentDescription = "Copy TOTP",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
                 }
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = current.code,
-                    style = MaterialTheme.typography.headlineMedium.copy(
-                        fontFamily = FontFamily.Monospace,
-                        fontFeatureSettings = "tnum",
-                        fontWeight = FontWeight.Medium,
-                        fontSize = 24.sp,
-                        letterSpacing = 2.sp,
-                    ),
+                Spacer(modifier = Modifier.height(10.dp))
+                LinearProgressIndicator(
+                    progress = { progress.coerceIn(0f, 1f) },
                     color = accentColor,
-                )
-            }
-            IconButton(onClick = { onCopy("TOTP", current.code, true) }) {
-                Icon(
-                    imageVector = Icons.Filled.ContentCopy,
-                    contentDescription = "Copy TOTP",
-                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.size(18.dp),
+                    trackColor = totpBorder,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(end = 10.dp)
+                        .height(3.dp)
+                        .clip(CircleShape),
                 )
             }
         }
-        Spacer(modifier = Modifier.height(10.dp))
-        LinearProgressIndicator(
-            progress = { progress.coerceIn(0f, 1f) },
-            color = accentColor,
-            trackColor = MaterialTheme.colorScheme.outline,
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(end = 10.dp)
-                .height(3.dp)
-                .clip(CircleShape),
-        )
     }
 }

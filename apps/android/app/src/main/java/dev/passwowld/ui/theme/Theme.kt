@@ -17,7 +17,8 @@ import androidx.compose.ui.unit.sp
 
 /**
  * Semantic Passwowld brand & status color tokens from `SPEC/DESIGN_SYSTEM.md` §3 & §7.
- * Calm neutral surfaces (90% crisp white & quiet slate) with restrained brand blue accents.
+ * Calm 3-level surface hierarchy: `#F6F8FB` backdrop, `#FFFFFF` elevated cards,
+ * and soft `#F4F8FF` focused TOTP / suggestion cards.
  */
 object PasswowldColors {
     val OwlBlue = Color(0xFF5068FC)
@@ -25,14 +26,20 @@ object PasswowldColors {
     val PrimaryBlueHover = Color(0xFF1C38C4)
     val PrimaryBlueActive = Color(0xFF172FA6)
     val SoftBrandBg = Color(0xFFEEF2FF)
-    val PageBackground = Color(0xFFFFFFFF)
-    val IceSurface = Color(0xFFF6F8FB)
-    val SkySurface = Color(0xFFF3F5F8)
+    val PageBackground = Color(0xFFF6F8FB)
+    val IceSurface = Color(0xFFF4F8FF)
+    val SkySurface = Color(0xFFF0F4F8)
+    val TotpSurface = Color(0xFFF4F8FF)
+    val TotpBorder = Color(0xFFD8E4FF)
+    val TotpSurfaceDark = Color(0xFF192440)
+    val TotpBorderDark = Color(0xFF2B3E6B)
+    val DividerSubtle = Color(0xFFEFF3F8)
+    val DividerSubtleDark = Color(0xFF202B46)
     val TextInk = Color(0xFF1A1B24)
     val TextMuted = Color(0xFF5B6478)
     val TextSubtle = Color(0xFF8A94A6)
-    val BorderHairline = Color(0xFFEAEEF4)
-    val BorderBlue = Color(0xFFDCE3EE)
+    val BorderHairline = Color(0xFFE6EBF2)
+    val BorderBlue = Color(0xFFD8E4FF)
     val SafeGreen = Color(0xFF16A34A)
     val SafeGreenBg = Color(0xFFECFDF5)
     val SafeGreenBorder = Color(0xFFBBF7D0)
@@ -57,19 +64,19 @@ private val LightColorScheme = lightColorScheme(
     onTertiary = Color(0xFFFFFFFF),
     tertiaryContainer = Color(0xFFECFDF5),
     onTertiaryContainer = Color(0xFF166534),
-    background = Color(0xFFFFFFFF),
+    background = Color(0xFFF6F8FB),
     onBackground = Color(0xFF1A1B24),
     surface = Color(0xFFFFFFFF),
     onSurface = Color(0xFF1A1B24),
-    surfaceVariant = Color(0xFFF6F8FB),
+    surfaceVariant = Color(0xFFF0F4F8),
     onSurfaceVariant = Color(0xFF5B6478),
     surfaceContainerLowest = Color(0xFFFFFFFF),
-    surfaceContainerLow = Color(0xFFF9FAFC),
+    surfaceContainerLow = Color(0xFFF9FBFD),
     surfaceContainer = Color(0xFFF6F8FB),
-    surfaceContainerHigh = Color(0xFFF1F4F8),
-    surfaceContainerHighest = Color(0xFFEAEEF4),
-    outline = Color(0xFFEAEEF4),
-    outlineVariant = Color(0xFFDCE3EE),
+    surfaceContainerHigh = Color(0xFFF0F4F8),
+    surfaceContainerHighest = Color(0xFFE6EBF2),
+    outline = Color(0xFFE6EBF2),
+    outlineVariant = Color(0xFFD8E4FF),
     error = Color(0xFFDC2626),
     onError = Color(0xFFFFFFFF),
     errorContainer = Color(0xFFFEF2F2),

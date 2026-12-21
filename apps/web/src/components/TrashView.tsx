@@ -118,11 +118,8 @@ export function TrashView(props: {
   };
 
   return (
-    <section
-      aria-label="Trash"
-      className={`${cardClass} p-5 sm:p-6`}
-    >
-      <div className="mb-4 flex items-center justify-between gap-2 border-b border-hairline pb-4">
+    <section aria-label="Trash" className="space-y-5">
+      <div className="flex items-center justify-between gap-2">
         <div>
           <h2 className="text-xl font-semibold tracking-tight text-ink">Trash</h2>
           <p className="mt-0.5 text-[13px] text-muted">
@@ -139,73 +136,67 @@ export function TrashView(props: {
         </button>
       </div>
 
-      {error ? (
-        <div className="mb-3">
-          <ErrorBanner message={error} />
-        </div>
-      ) : null}
-      {notice ? (
-        <div className="mb-3">
-          <NoticeBanner message={notice} />
-        </div>
-      ) : null}
+      {error ? <ErrorBanner message={error} /> : null}
+      {notice ? <NoticeBanner message={notice} /> : null}
 
-      {loading ? (
-        <p className="text-sm text-muted">Loading trash…</p>
-      ) : rows.length === 0 ? (
-        <p className="py-10 text-center text-sm text-subtle">
-          Trash is empty.
-        </p>
-      ) : (
-        <ul className="divide-y divide-hairline">
-          {rows.map((row) => (
-            <li
-              key={row.envelope.id}
-              className="flex flex-wrap items-center justify-between gap-2 py-3"
-            >
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <span className="truncate text-sm font-medium text-ink">
-                    {row.data?.title ?? "(undecryptable item)"}
-                  </span>
-                  {row.data ? (
-                    <span className="text-xs text-subtle">
-                      {itemKindLabel(row.data.kind.type)}
+      <div className={`${cardClass} overflow-hidden`}>
+        {loading ? (
+          <p className="px-5 py-6 text-sm text-muted">Loading trash…</p>
+        ) : rows.length === 0 ? (
+          <p className="px-5 py-12 text-center text-sm text-subtle">
+            Trash is empty.
+          </p>
+        ) : (
+          <ul className="divide-y divide-hairline-subtle">
+            {rows.map((row) => (
+              <li
+                key={row.envelope.id}
+                className="flex flex-wrap items-center justify-between gap-2 px-5 py-3.5"
+              >
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2">
+                    <span className="truncate text-sm font-medium text-ink">
+                      {row.data?.title ?? "(undecryptable item)"}
                     </span>
-                  ) : null}
+                    {row.data ? (
+                      <span className="text-xs text-subtle">
+                        {itemKindLabel(row.data.kind.type)}
+                      </span>
+                    ) : null}
+                  </div>
+                  <p className="mt-0.5 text-xs text-muted">
+                    {row.decryptError
+                      ? `Decrypt failed: ${row.decryptError}`
+                      : `Deleted ${
+                          row.envelope.deleted_at
+                            ? new Date(row.envelope.deleted_at).toLocaleString()
+                            : "recently"
+                        }`}
+                  </p>
                 </div>
-                <p className="mt-0.5 text-xs text-muted">
-                  {row.decryptError
-                    ? `Decrypt failed: ${row.decryptError}`
-                    : `Deleted ${
-                        row.envelope.deleted_at
-                          ? new Date(row.envelope.deleted_at).toLocaleString()
-                          : "recently"
-                      }`}
-                </p>
-              </div>
-              <div className="flex shrink-0 gap-1">
-                <button
-                  type="button"
-                  className={ghostButtonClass}
-                  disabled={busyId === row.envelope.id}
-                  onClick={() => void handleRestore(row)}
-                >
-                  Restore
-                </button>
-                <button
-                  type="button"
-                  className={ghostDangerButtonClass}
-                  disabled={busyId === row.envelope.id}
-                  onClick={() => void handlePermanentDelete(row)}
-                >
-                  Delete forever
-                </button>
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+                <div className="flex shrink-0 gap-1">
+                  <button
+                    type="button"
+                    className={ghostButtonClass}
+                    disabled={busyId === row.envelope.id}
+                    onClick={() => void handleRestore(row)}
+                  >
+                    Restore
+                  </button>
+                  <button
+                    type="button"
+                    className={ghostDangerButtonClass}
+                    disabled={busyId === row.envelope.id}
+                    onClick={() => void handlePermanentDelete(row)}
+                  >
+                    Delete forever
+                  </button>
+                </div>
+              </li>
+            ))}
+          </ul>
+        )}
+      </div>
     </section>
   );
 }
