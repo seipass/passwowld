@@ -74,7 +74,7 @@ class FakePasswowldCoreBridge : PasswowldCoreBridge {
     }
 
     override fun exportSessionEnvelope(sessionKeyB64: String): String =
-        "{\"account_id\":\"${accountIdValue ?: "acct-1"}\",\"account_key_version\":1,\"wrapped_account_key_b64\":\"ZmFrZQ==\",\"wrapped_identity_priv_b64\":\"ZmFrZQ==\"}"
+        "{\"account_id\":\"${accountId() ?: "acct-1"}\",\"account_key_version\":1,\"wrapped_account_key_b64\":\"ZmFrZQ==\",\"wrapped_identity_priv_b64\":\"ZmFrZQ==\"}"
 
     override fun restoreSessionEnvelope(sessionKeyB64: String, envelopeJson: String) {
         unlocked = true
