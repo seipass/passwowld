@@ -16,6 +16,7 @@ import { ItemDetail } from "./components/ItemDetail";
 import { ItemEditor } from "./components/ItemEditor";
 import { ItemList, type ItemSortMode } from "./components/ItemList";
 import { LockScreen } from "./components/LockScreen";
+import { PairExtensionModal } from "./components/PairExtensionModal";
 import { RevisionHistoryModal } from "./components/RevisionHistoryModal";
 import { SettingsView } from "./components/SettingsView";
 import { Sidebar, type NavSection } from "./components/Sidebar";
@@ -179,6 +180,7 @@ export default function App() {
   const [showGenerator, setShowGenerator] = useState(false);
   const [showCommandPalette, setShowCommandPalette] = useState(false);
   const [showImportExport, setShowImportExport] = useState(false);
+  const [showPairExtension, setShowPairExtension] = useState(false);
   const [sharingVaultId, setSharingVaultId] = useState<string | null>(null);
   const [historyItem, setHistoryItem] = useState<ItemEntry | null>(null);
 
@@ -347,6 +349,7 @@ export default function App() {
     setShowCommandPalette(false);
     setShowGenerator(false);
     setShowImportExport(false);
+    setShowPairExtension(false);
     setSharingVaultId(null);
     setWorkspaceError(null);
     setEditorConflict(null);
@@ -1482,6 +1485,7 @@ export default function App() {
         onDeleteVault: handleDeleteVault,
         onOpenGenerator: () => setShowGenerator(true),
         onOpenImportExport: () => setShowImportExport(true),
+        onOpenPairExtension: () => setShowPairExtension(true),
       }
     : null;
 
@@ -1914,6 +1918,15 @@ export default function App() {
 
       {showGenerator ? (
         <GeneratorModal onClose={() => setShowGenerator(false)} />
+      ) : null}
+
+      {showPairExtension && session && screen === "vault" ? (
+        <PairExtensionModal
+          api={session.api}
+          client={session.client}
+          serverUrl={serverUrl}
+          onClose={() => setShowPairExtension(false)}
+        />
       ) : null}
 
       <ToastHost />

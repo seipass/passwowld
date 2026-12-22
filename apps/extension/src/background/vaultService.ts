@@ -288,6 +288,89 @@ export class VaultService implements VaultBackend {
     return this.completeAuthenticatedLogin(auth);
   }
 
+  /**
+   * Zero-knowledge QR device pairing: decodes `passwowld-pair://v1?s=...&id=...&k=...`,
+   * claims the single-use encrypted `SessionEnvelope` from the server, unseals
+   * it in Rust WASM using `k`, persists the encrypted session, and syncs.
+   */
+  async loginWithPairUri(rawUri: string): Promise<SyncStatus> {
+    let parsed: URL;
+    try {
+      parsed = new URL(rawUri.trim());
+    } catch {
+      throw new Error("Invalid Passwowld QR code.");
+    }
+    if (parsed.protocol !== "passwowld-pair:") {
+      throw new Error("QR code is not a Passwowld pairing code.");
+    }
+    const serverUrl = (parsed.searchParams.get("s") ?? "")
+      .trim()
+      .replace(/\/+$/, "");
+    const pairId = (parsed.searchParams.get("id") ?? "").trim();
+    const keyB64Url = (parsed.searchParams.get("k") ?? "").trim();
+    if (
+      !serverUrl ||
+      (!serverUrl.startsWith("https://") && !serverUrl.startsWith("http://")) ||
+      !pairId ||
+      !keyB64Url
+    ) {
+      throw new Error("Incomplete Passwowld pairing QR code.");
+    }
+
+    const padded = keyB64Url
+      .replace(/-/g, "+")
+      .replace(/_/g, "/")
+      .padEnd(Math.ceil(keyB64Url.length / 4) * 4, "=");
+
+    const api = new ExtensionApiClient(serverUrl);
+    api.onTokensRotated = (_access, refresh) => {
+      void updatePersistedRefreshToken(refresh);
+    };
+    const claimed = await api.claimDevicePair(
+      pairId,
+      "Passwowld Browser Extension",
+    );
+    const client = await getClient();
+    client.restore_session_envelope(padded, claimed.envelope_json);
+
+    api.setTokens(claimed.access_token, claimed.refresh_token);
+    this.client = client;
+    this.api = api;
+    this.serverUrl = serverUrl;
+    this.accountId = claimed.account_id;
+    this.accountEmail = claimed.email;
+    this.unlocked = true;
+    this.lastActivityMs = Date.now();
+    this.lastError = null;
+
+    await saveActiveAccount({
+      server_url: serverUrl,
+      account_id: claimed.account_id,
+      account_email: claimed.email,
+    });
+
+    await savePersistedSession({
+      serverUrl,
+      accountId: claimed.account_id,
+      accountEmail: claimed.email,
+      refreshToken: claimed.refresh_token,
+      exportEnvelope: (sk) => client.export_session_envelope(sk),
+    });
+
+    const cached = await loadCache(serverUrl, claimed.account_id);
+    if (cached) {
+      this.lastSyncSeq = cached.last_sync_seq;
+      this.replaceEnvelopes(cached.vaults, cached.items);
+      this.rebuildDecryptedView();
+    }
+
+    await this.syncNow().catch((err) => {
+      this.lastError = err instanceof Error ? err.message : String(err);
+    });
+    this.startSse();
+    return this.getStatus();
+  }
+
   private async completeAuthenticatedLogin(
     auth: AuthenticatedLoginResponse,
   ): Promise<SyncStatus> {

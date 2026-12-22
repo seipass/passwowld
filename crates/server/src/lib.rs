@@ -113,6 +113,8 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v1/auth/recover/prepare", post(auth::recover_prepare))
         .route("/v1/auth/recover/start", post(auth::recover_start))
         .route("/v1/auth/recover/finish", post(auth::recover_finish))
+        .route("/v1/auth/pair/create", post(auth::pair_create))
+        .route("/v1/auth/pair/claim", post(auth::pair_claim))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::ip_rate_limit,

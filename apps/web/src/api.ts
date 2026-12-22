@@ -14,6 +14,7 @@ import type {
   AttachmentMetadataResponse,
   AttachmentUploadRequest,
   AuthenticatedLoginResponse,
+  DevicePairCreateResponse,
   EncryptedItemEnvelope,
   EncryptedVaultEnvelope,
   ItemRevisionsResponse,
@@ -289,6 +290,14 @@ export class ApiClient {
     } finally {
       this.clearTokens();
     }
+  }
+
+  createDevicePair(envelopeJson: string): Promise<DevicePairCreateResponse> {
+    return this.post(
+      "/v1/auth/pair/create",
+      { envelope_json: envelopeJson },
+      true,
+    );
   }
 
   // -------------------------------------------------------------------------

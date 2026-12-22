@@ -725,3 +725,8 @@ export interface ItemEntry {
   data: ItemData | null;
   decryptError: string | null;
 }
+
+export interface DevicePairCreateResponse {
+  pair_id: string;
+  expires_in_seconds: number;
+}

@@ -744,6 +744,49 @@ pub struct AttachmentListResponse {
     pub attachments: Vec<AttachmentMetadataResponse>,
 }
 
+// ---------------------------------------------------------------------------
+// Zero-Knowledge One-Time Device Pairing (Web QR -> Browser Extension / Mobile)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairCreateRequest {
+    /// Rust-encrypted `SessionEnvelope` JSON sealed under an ephemeral 32-byte
+    /// pairing key that lives strictly in the client-rendered QR code (never
+    /// transmitted to the server).
+    pub envelope_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairCreateResponse {
+    /// Single-use, 256-bit URL-safe pairing identifier.
+    pub pair_id: String,
+    pub expires_in_seconds: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairClaimRequest {
+    pub pair_id: String,
+    #[serde(default)]
+    pub device_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairClaimResponse {
+    pub account_id: Uuid,
+    pub email: String,
+    pub account_salt_b64: String,
+    #[serde(default = "default_kdf_version_v1")]
+    pub kdf_version: u8,
+    pub account_key_version: u32,
+    pub envelope_json: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub access_token_expires_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub refresh_token_expires_at: OffsetDateTime,
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {

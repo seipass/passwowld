@@ -1,3 +1,12 @@
+export interface QrSelectionRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  viewportWidth: number;
+  viewportHeight: number;
+}
+
 /**
  * Typed message protocol between Content Script / Popup UI and the Background
  * Service Worker.
@@ -146,6 +155,13 @@ export type ContentMessage =
       challengeB64Url: string;
       userVerified?: boolean;
       origin?: string;
+    }
+  | {
+      type: "QR_PICKER_REGION_SELECTED";
+      rect: QrSelectionRect | null;
+    }
+  | {
+      type: "QR_PICKER_CANCELLED";
     };
 
 export type MessageErrorCode =
@@ -342,6 +358,11 @@ export type PopupMessage =
   | {
       type: "POPUP_GENERATE_PASSWORD";
       options: PasswordOptions;
+    }
+  | {
+      type: "POPUP_START_QR_LOGIN";
+      tabId: number;
+      windowId: number;
     };
 
 export type PopupResponse =
@@ -374,6 +395,7 @@ export type PopupResponse =
     }
   | { ok: true; filled: boolean }
   | { ok: true; generated: GeneratedSecretResult }
+  | { ok: true; started: boolean }
   | ErrorResponse;
 
 // ---------------------------------------------------------------------------
@@ -383,4 +405,6 @@ export type PopupResponse =
 export type BackgroundPushEvent =
   | { type: "OPEN_COMMAND_PALETTE" }
   | { type: "VAULT_LOCKED" }
-  | { type: "FILL_FROM_POPUP"; origin: string; credential: FillCredential };
+  | { type: "FILL_FROM_POPUP"; origin: string; credential: FillCredential }
+  | { type: "OPEN_QR_PICKER" }
+  | { type: "QR_LOGIN_RESULT"; ok: boolean; email?: string; error?: string };

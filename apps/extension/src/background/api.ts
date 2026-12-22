@@ -1,3 +1,17 @@
+
+export interface DevicePairClaimResponse {
+  account_id: string;
+  email: string;
+  account_salt_b64: string;
+  kdf_version: number;
+  account_key_version: number;
+  envelope_json: string;
+  access_token: string;
+  refresh_token: string;
+  access_token_expires_at: string;
+  refresh_token_expires_at: string;
+}
+
 /**
  * Background-only HTTP client for the Passwowld server API (/v1/...).
  *
@@ -201,6 +215,17 @@ export class ExtensionApiClient {
     return this.post(
       "/v1/auth/login/2fa",
       { challenge_id: challengeId, code },
+      false,
+    );
+  }
+
+  claimDevicePair(
+    pairId: string,
+    deviceName: string,
+  ): Promise<DevicePairClaimResponse> {
+    return this.post(
+      "/v1/auth/pair/claim",
+      { pair_id: pairId, device_name: deviceName },
       false,
     );
   }

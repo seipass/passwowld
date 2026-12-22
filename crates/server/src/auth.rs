@@ -24,7 +24,8 @@ use passwowld_core_crypto::{
     server_register_start,
 };
 use passwowld_core_sync::{
-    Argon2ParamsDto, AuthenticatedLoginResponse, Login2faRequest, LoginFinishRequest,
+    Argon2ParamsDto, AuthenticatedLoginResponse, DevicePairClaimRequest, DevicePairClaimResponse,
+    DevicePairCreateRequest, DevicePairCreateResponse, Login2faRequest, LoginFinishRequest,
     LoginFinishResponse, LoginPrepareRequest, LoginPrepareResponse, LoginStartRequest,
     LoginStartResponse, LogoutRequest, RecoverFinishRequest, RecoverFinishResponse,
     RecoverPrepareRequest, RecoverPrepareResponse, RecoverStartRequest, RecoverStartResponse,
@@ -43,8 +44,8 @@ use crate::error::{
 };
 use crate::jwt;
 use crate::state::{
-    AppState, MAX_PENDING_ENTRIES, Pending2faChallenge, PendingLogin, PendingRecovery,
-    PendingRegistration, ensure_pending_capacity, lock,
+    AppState, MAX_PENDING_ENTRIES, Pending2faChallenge, PendingDevicePair, PendingLogin,
+    PendingRecovery, PendingRegistration, ensure_pending_capacity, lock,
 };
 use crate::totp::{ct_eq, decrypt_totp_secret, hash_recovery_code, verify_totp_code};
 
@@ -1260,6 +1261,123 @@ pub(crate) async fn recover_finish(
     Ok(Json(RecoverFinishResponse {
         account_key_version: req.account_key_version,
         revoked_sessions: usize::try_from(revoked).unwrap_or(usize::MAX),
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Zero-Knowledge One-Time Device Pairing (Web QR -> Browser Extension / Mobile)
+// ---------------------------------------------------------------------------
+
+const DEVICE_PAIR_TTL: Duration = Duration::seconds(120);
+const MAX_PAIR_ENVELOPE_LEN: usize = 16 * 1024;
+
+#[derive(sqlx::FromRow)]
+struct AccountPairInfoRow {
+    email: String,
+    account_salt: Vec<u8>,
+    kdf_version: i16,
+    account_key_version: i32,
+}
+
+/// Authenticated endpoint: stores a short-lived, single-use encrypted
+/// `SessionEnvelope` for QR-based device pairing. The server never sees the
+/// ephemeral 32-byte pairing key (which stays strictly in the client QR code).
+pub(crate) async fn pair_create(
+    State(state): State<Arc<AppState>>,
+    auth: AuthUser,
+    ApiJson(req): ApiJson<DevicePairCreateRequest>,
+) -> Result<Json<DevicePairCreateResponse>, ApiError> {
+    let envelope_json = req.envelope_json.trim().to_owned();
+    if envelope_json.is_empty() || envelope_json.len() > MAX_PAIR_ENVELOPE_LEN {
+        return Err(ApiError::invalid_request(
+            "envelope_json must be non-empty and at most 16 KiB",
+        ));
+    }
+
+    let pool = state.require_db()?;
+    let row: AccountPairInfoRow = sqlx::query_as(
+        "SELECT email, account_salt, kdf_version, account_key_version
+         FROM accounts WHERE id = $1",
+    )
+    .bind(auth.account_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(ApiError::unauthorized)?;
+
+    let mut raw_id = [0u8; 32];
+    OsRng.fill_bytes(&mut raw_id);
+    let pair_id = URL_SAFE_NO_PAD.encode(raw_id);
+
+    let now = OffsetDateTime::now_utc();
+    let expires_at = now + DEVICE_PAIR_TTL;
+    let kdf_version = u8::try_from(row.kdf_version).unwrap_or(2);
+    let account_key_version = u32::try_from(row.account_key_version).unwrap_or(1);
+
+    {
+        let mut pending = lock(&state.pending_pairs);
+        pending.retain(|_, v| v.expires_at > now);
+        ensure_pending_capacity(&pending, MAX_PENDING_ENTRIES)?;
+        pending.insert(
+            pair_id.clone(),
+            PendingDevicePair {
+                account_id: auth.account_id,
+                email: row.email,
+                account_salt_b64: encode_b64(&row.account_salt),
+                kdf_version,
+                account_key_version,
+                envelope_json,
+                expires_at,
+            },
+        );
+    }
+
+    Ok(Json(DevicePairCreateResponse {
+        pair_id,
+        expires_in_seconds: u64::try_from(DEVICE_PAIR_TTL.whole_seconds()).unwrap_or(120),
+    }))
+}
+
+/// Single-use claim endpoint: exchanges an unguessable 256-bit `pair_id` for
+/// the sealed `SessionEnvelope` and a newly minted device session (JWT +
+/// refresh token). Always consumes `pair_id` on first lookup.
+pub(crate) async fn pair_claim(
+    State(state): State<Arc<AppState>>,
+    ApiJson(req): ApiJson<DevicePairClaimRequest>,
+) -> Result<Json<DevicePairClaimResponse>, ApiError> {
+    let pair_id = req.pair_id.trim();
+    if pair_id.len() < 16 || pair_id.len() > 128 {
+        return Err(ApiError::invalid_credentials());
+    }
+    let device_name = sanitize_device_name(&req.device_name)?;
+
+    let now = OffsetDateTime::now_utc();
+    let entry = {
+        let mut pending = lock(&state.pending_pairs);
+        pending.retain(|_, v| v.expires_at > now);
+        pending.remove(pair_id)
+    }
+    .ok_or_else(ApiError::invalid_credentials)?;
+
+    if entry.expires_at <= now {
+        return Err(ApiError::invalid_credentials());
+    }
+
+    let pool = state.require_db()?;
+    let issued = insert_session(pool, entry.account_id, Uuid::now_v7(), &device_name, now).await?;
+    let (access_token, access_expires_at) =
+        jwt::issue_access_token(&state.jwt_secret, entry.account_id, issued.session_id, now)?;
+
+    Ok(Json(DevicePairClaimResponse {
+        account_id: entry.account_id,
+        email: entry.email,
+        account_salt_b64: entry.account_salt_b64,
+        kdf_version: entry.kdf_version,
+        account_key_version: entry.account_key_version,
+        envelope_json: entry.envelope_json,
+        access_token,
+        refresh_token: issued.refresh_token,
+        access_token_expires_at: access_expires_at,
+        refresh_token_expires_at: issued.refresh_expires_at,
     }))
 }
 

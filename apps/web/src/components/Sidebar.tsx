@@ -47,6 +47,7 @@ export function Sidebar(props: {
   onDeleteVault: (vault: VaultEntry) => Promise<void>;
   onOpenGenerator: () => void;
   onOpenImportExport: () => void;
+  onOpenPairExtension: () => void;
   onCloseMobile?: () => void;
 }) {
   const [showNewVault, setShowNewVault] = useState(false);
@@ -460,6 +461,32 @@ export function Sidebar(props: {
             />
           </button>
         </div>
+
+        <button
+          type="button"
+          className="btn-tactile mb-1.5 flex w-full items-center justify-center gap-1.5 rounded-lg border border-hairline bg-canvas px-2.5 py-1.5 text-xs font-medium text-ink hover:bg-badge"
+          onClick={() => {
+            props.onOpenPairExtension();
+            props.onCloseMobile?.();
+          }}
+        >
+          <svg
+            className="h-3.5 w-3.5 shrink-0 text-brand"
+            viewBox="0 0 24 24"
+            fill="none"
+            stroke="currentColor"
+            strokeWidth="2"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            aria-hidden="true"
+          >
+            <rect x="3" y="3" width="7" height="7" rx="1" />
+            <rect x="14" y="3" width="7" height="7" rx="1" />
+            <rect x="3" y="14" width="7" height="7" rx="1" />
+            <path d="M14 14h3v3h-3zM20 14v3h-1M14 20h3M20 20h.01" />
+          </svg>
+          <span>Pair Extension (QR)</span>
+        </button>
 
         <div className="flex items-center justify-between gap-1">
           <button

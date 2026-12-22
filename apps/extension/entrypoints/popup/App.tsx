@@ -350,6 +350,48 @@ export function App(): React.ReactElement {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen, showPinSetup, view]);
 
+  const handleStartQrLogin = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const tabs = await browser.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      const tab = tabs[0];
+      if (typeof tab?.id !== "number" || typeof tab.windowId !== "number") {
+        setError("No active browser tab found.");
+        return;
+      }
+      if (tab.url && /^https?:\/\//i.test(tab.url)) {
+        try {
+          const originPattern = `${new URL(tab.url).origin}/*`;
+          await browser.permissions?.request?.({ origins: [originPattern] });
+        } catch {
+          // Best-effort host permission request; proceed if already allowed.
+        }
+      }
+      const res = await sendPopup({
+        type: "POPUP_START_QR_LOGIN",
+        tabId: tab.id,
+        windowId: tab.windowId,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      window.close();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not start QR picker on this tab.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -740,6 +782,14 @@ export function App(): React.ReactElement {
               </form>
             ) : (
               <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
+                <button
+                  className="btn btn-secondary btn-full"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleStartQrLogin()}
+                >
+                  Scan QR on this page (Web版QRでログイン)
+                </button>
                 <label>
                   Server URL
                   <input

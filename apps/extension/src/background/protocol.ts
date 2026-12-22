@@ -964,7 +964,9 @@ export function isContentMessage(value: unknown): value is ContentMessage {
     t === "SAVE_LOGIN" ||
     t === "PASSKEY_LIST_FOR_RP" ||
     t === "PASSKEY_CREATE" ||
-    t === "PASSKEY_GET"
+    t === "PASSKEY_GET" ||
+    t === "QR_PICKER_REGION_SELECTED" ||
+    t === "QR_PICKER_CANCELLED"
   );
 }
 
