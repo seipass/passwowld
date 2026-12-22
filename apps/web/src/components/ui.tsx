@@ -1,10 +1,12 @@
 import { useEffect, useState, type ReactNode } from "react";
 import type { EntropyReport, TotpCodeResult, TotpConfig } from "../types";
 import {
+  TOAST_EVENT,
   copyToClipboard,
   formatTotpCode,
   ghostButtonClass,
   strengthMeta,
+  type ToastPayload,
 } from "../utils";
 import { estimateEntropy, generateTotp } from "../wasm";
 
@@ -67,18 +69,19 @@ export function CopyButton({
   return (
     <button
       type="button"
-      className={className ?? ghostButtonClass}
+      className={`${className ?? ghostButtonClass} ${copied ? "text-safe" : ""}`}
       aria-label={`Copy ${label}`}
       disabled={!value}
-      title={sensitive ? "Copies and clears clipboard after 30s" : undefined}
-      onClick={() => {
-        void copyToClipboard(value, sensitive).then((ok) => {
+      title={sensitive ? "Copies and clears clipboard after 30s" : `Copy ${label}`}
+      onClick={(e) => {
+        e.stopPropagation();
+        void copyToClipboard(value, sensitive, label).then((ok) => {
           setCopied(ok);
           if (ok) setTimeout(() => setCopied(false), 1500);
         });
       }}
     >
-      {copied ? (sensitive ? "Copied" : "Copied") : "Copy"}
+      {copied ? "Copied" : "Copy"}
     </button>
   );
 }
@@ -137,7 +140,7 @@ export function EntropyMeter({
   );
 }
 
-/** Inline RFC 6238 TOTP display with quiet 18px countdown ring, powered by WASM `generate_totp`. */
+/** Click-to-copy RFC 6238 TOTP display with quiet 18px countdown ring, powered by WASM `generate_totp`. */
 export function TotpWidget({
   config,
   compact = false,
@@ -147,6 +150,7 @@ export function TotpWidget({
 }) {
   const [totp, setTotp] = useState<TotpCodeResult | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [copied, setCopied] = useState(false);
 
   useEffect(() => {
     let cancelled = false;
@@ -187,19 +191,33 @@ export function TotpWidget({
   const circumference = 2 * Math.PI * radius;
   const dashOffset = circumference * (1 - ratio);
 
+  const handleCopy = (e: React.MouseEvent) => {
+    e.stopPropagation();
+    void copyToClipboard(totp.code, true, "TOTP code").then((ok) => {
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }
+    });
+  };
+
   return (
-    <div
+    <button
+      type="button"
+      onClick={handleCopy}
+      title="Click to copy TOTP code"
+      aria-label={`Copy TOTP code ${totp.code}`}
       className={
         compact
-          ? "inline-flex items-center gap-2"
-          : "flex items-center justify-between gap-3"
+          ? "group inline-flex cursor-pointer items-center gap-2 rounded-md px-1.5 py-0.5 text-left transition-colors hover:bg-badge"
+          : "group -mx-2 flex w-[calc(100%+1rem)] cursor-pointer items-center justify-between gap-3 rounded-lg px-2 py-1 text-left transition-colors hover:bg-page"
       }
     >
       <div className="flex items-center gap-2.5">
         <span
           className={`font-mono font-medium tabular-nums tracking-[0.06em] ${
             compact ? "text-sm" : "text-[22px] leading-tight"
-          } ${urgent ? "text-danger" : "text-ink"}`}
+          } ${copied ? "text-safe" : urgent ? "text-danger" : "text-ink"}`}
         >
           {formatTotpCode(totp.code)}
         </span>
@@ -223,7 +241,7 @@ export function TotpWidget({
             cy={9}
             r={radius}
             fill="none"
-            stroke={urgent ? "#dc2626" : "#5068fc"}
+            stroke={copied ? "#16a34a" : urgent ? "#dc2626" : "#5068fc"}
             strokeWidth={2}
             strokeLinecap="round"
             strokeDasharray={circumference}
@@ -241,9 +259,17 @@ export function TotpWidget({
         ) : null}
       </div>
       {!compact ? (
-        <CopyButton value={totp.code} label="TOTP code" sensitive />
+        <span
+          className={`text-xs font-medium transition-opacity ${
+            copied
+              ? "text-safe opacity-100"
+              : "text-muted opacity-0 group-hover:opacity-100"
+          }`}
+        >
+          {copied ? "Copied" : "Click to copy"}
+        </span>
       ) : null}
-    </div>
+    </button>
   );
 }
 
@@ -291,6 +317,56 @@ export function Modal({
           </button>
         </div>
         {children}
+      </div>
+    </div>
+  );
+}
+
+export function ToastHost() {
+  const [toast, setToast] = useState<ToastPayload | null>(null);
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    const onToast = (e: Event) => {
+      const detail = (e as CustomEvent<ToastPayload>).detail;
+      if (!detail?.message) return;
+      setToast(detail);
+      if (timer !== null) clearTimeout(timer);
+      timer = setTimeout(() => {
+        setToast(null);
+        timer = null;
+      }, 2200);
+    };
+    window.addEventListener(TOAST_EVENT, onToast);
+    return () => {
+      window.removeEventListener(TOAST_EVENT, onToast);
+      if (timer !== null) clearTimeout(timer);
+    };
+  }, []);
+
+  if (!toast) return null;
+  const toneClass =
+    toast.tone === "error"
+      ? "border-danger-border bg-danger-bg text-danger"
+      : toast.tone === "success"
+        ? "border-safe-border bg-canvas text-ink"
+        : "border-hairline bg-canvas text-ink";
+
+  return (
+    <div
+      role="status"
+      aria-live="polite"
+      className="pointer-events-none fixed bottom-5 right-5 z-[60] flex items-center"
+    >
+      <div
+        className={`flex items-center gap-2 rounded-lg border px-3.5 py-2 text-xs font-medium shadow-[0_8px_24px_rgba(15,23,42,0.12)] ${toneClass}`}
+      >
+        {toast.tone === "success" ? (
+          <span className="h-2 w-2 rounded-full bg-safe" aria-hidden="true" />
+        ) : toast.tone === "error" ? (
+          <span className="h-2 w-2 rounded-full bg-danger" aria-hidden="true" />
+        ) : null}
+        <span>{toast.message}</span>
       </div>
     </div>
   );

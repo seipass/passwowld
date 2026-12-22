@@ -118,6 +118,14 @@ export class PasswowldClient {
   create_quick_pin_envelope(pin: string): string;
   unlock_with_quick_pin(pin: string, envelope_json: string): void;
 
+  begin_login_v2(
+    email: string,
+    master_password: string,
+    account_salt_b64: string,
+    argon2_json: string,
+  ): string;
+  export_session_envelope(session_key_b64: string): string;
+  restore_session_envelope(session_key_b64: string, envelope_json: string): void;
   lock(): void;
   is_unlocked(): boolean;
   account_key_version(): number;

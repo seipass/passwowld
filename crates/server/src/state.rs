@@ -91,6 +91,26 @@ pub(crate) struct Pending2faChallenge {
     pub expires_at: OffsetDateTime,
 }
 
+/// Pending zero-knowledge account recovery via PW1 Recovery Key
+/// between `recover/start` and `recover/finish` (10-minute TTL).
+/// In-flight zero-knowledge device pairing (short-lived, single-use).
+pub(crate) struct PendingDevicePair {
+    pub account_id: Uuid,
+    pub email: String,
+    pub account_salt_b64: String,
+    pub kdf_version: u8,
+    pub account_key_version: u32,
+    pub envelope_json: String,
+    pub expires_at: OffsetDateTime,
+}
+
+pub(crate) struct PendingRecovery {
+    pub account_id: Uuid,
+    pub email_normalized: String,
+    pub current_account_key_version: i32,
+    pub expires_at: OffsetDateTime,
+}
+
 /// Pending zero-knowledge master password change between `prepare` and `finish`
 /// (10-minute TTL, bound to the initiating account).
 pub(crate) struct PendingPasswordChange {
@@ -140,6 +160,8 @@ pub struct AppState {
     pub(crate) pending_2fa_setups: Mutex<HashMap<Uuid, Pending2faSetup>>,
     pub(crate) pending_2fa_challenges: Mutex<HashMap<Uuid, Pending2faChallenge>>,
     pub(crate) pending_password_changes: Mutex<HashMap<Uuid, PendingPasswordChange>>,
+    pub(crate) pending_recoveries: Mutex<HashMap<Uuid, PendingRecovery>>,
+    pub(crate) pending_pairs: Mutex<HashMap<String, PendingDevicePair>>,
     pub(crate) rate_limiter: RateLimiter,
     /// Broadcast of committed sync notifications for SSE. Carries the
     /// `sync_seq` and the account ids allowed to see it (vault members)
@@ -190,6 +212,8 @@ impl AppState {
             pending_2fa_setups: Mutex::new(HashMap::new()),
             pending_2fa_challenges: Mutex::new(HashMap::new()),
             pending_password_changes: Mutex::new(HashMap::new()),
+            pending_recoveries: Mutex::new(HashMap::new()),
+            pending_pairs: Mutex::new(HashMap::new()),
             rate_limiter: RateLimiter::new(),
             sync_events,
         }
@@ -236,6 +260,7 @@ impl AppState {
         lock(&self.pending_2fa_setups).retain(|_, p| p.expires_at > now);
         lock(&self.pending_2fa_challenges).retain(|_, p| p.expires_at > now);
         lock(&self.pending_password_changes).retain(|_, p| p.expires_at > now);
+        lock(&self.pending_recoveries).retain(|_, p| p.expires_at > now);
     }
 }
 

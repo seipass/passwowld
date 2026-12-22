@@ -14,8 +14,9 @@ use passwowld_core_crypto::{server_login_start, server_register_finish, server_r
 use passwowld_core_sync::{
     Argon2ParamsDto, PasswordChangeFinishRequest, PasswordChangeFinishResponse,
     PasswordChangePrepareResponse, PasswordChangeStartRequest, PasswordChangeStartResponse,
-    RevokeSessionsResponse, SessionInfo, SessionsListResponse, TotpConfirmRequest,
-    TotpConfirmResponse, TotpDisableRequest, TotpSetupResponse, TwoFactorStatusResponse,
+    RecoveryKeyStatusResponse, RevokeSessionsResponse, SessionInfo, SessionsListResponse,
+    SetRecoveryKeyRequest, TotpConfirmRequest, TotpConfirmResponse, TotpDisableRequest,
+    TotpSetupResponse, TwoFactorStatusResponse,
 };
 use rand_core::{OsRng, RngCore};
 use time::{Duration, OffsetDateTime};
@@ -23,8 +24,8 @@ use uuid::Uuid;
 
 use crate::auth::{AuthUser, MAX_2FA_ATTEMPTS, argon2_dto, verify_and_consume_2fa_code};
 use crate::error::{
-    ApiError, ApiJson, MAX_OPAQUE_MESSAGE_LEN, MAX_WRAPPED_KEY_LEN, decode_b64, encode_b64,
-    validate_key_version,
+    ApiError, ApiJson, MAX_OPAQUE_MESSAGE_LEN, MAX_WRAPPED_KEY_LEN, decode_b64, decode_b64_exact,
+    encode_b64, validate_key_version,
 };
 use crate::state::{
     AppState, MAX_PENDING_ENTRIES, Pending2faSetup, PendingPasswordChange, ensure_pending_capacity,
@@ -266,6 +267,7 @@ struct PasswordPrepareRow {
     argon2_memory_kib: i32,
     argon2_iterations: i32,
     argon2_parallelism: i32,
+    kdf_version: i16,
 }
 
 pub(crate) async fn password_prepare(
@@ -275,7 +277,7 @@ pub(crate) async fn password_prepare(
     let pool = state.require_db()?;
     let row: PasswordPrepareRow = sqlx::query_as(
         "SELECT email_normalized, account_salt,
-                argon2_memory_kib, argon2_iterations, argon2_parallelism
+                argon2_memory_kib, argon2_iterations, argon2_parallelism, kdf_version
          FROM accounts WHERE id = $1",
     )
     .bind(user.account_id)
@@ -317,6 +319,8 @@ pub(crate) async fn password_prepare(
         current_argon2,
         new_account_salt_b64: encode_b64(&new_account_salt),
         new_argon2: argon2_dto(new_argon2),
+        current_kdf_version: u8::try_from(row.kdf_version).unwrap_or(1),
+        new_kdf_version: 2,
     }))
 }
 
@@ -460,6 +464,33 @@ pub(crate) async fn password_finish(
         )));
     }
 
+    let new_kdf_version: Option<i16> = match req.new_kdf_version {
+        None => None,
+        Some(1) => Some(1),
+        Some(2) => Some(2),
+        Some(_) => return Err(ApiError::invalid_request("new_kdf_version must be 1 or 2")),
+    };
+    let (wrapped_recovery, recovery_verifier) = match (
+        &req.wrapped_account_key_recovery_b64,
+        &req.recovery_key_verifier_b64,
+    ) {
+        (Some(w), Some(v)) => (
+            Some(decode_b64(
+                "wrapped_account_key_recovery_b64",
+                w,
+                MAX_WRAPPED_KEY_LEN,
+            )?),
+            Some(decode_b64_exact("recovery_key_verifier_b64", v, 32)?),
+        ),
+        (None, None) => (None, None),
+        _ => {
+            return Err(ApiError::invalid_request(
+                "wrapped_account_key_recovery_b64 and recovery_key_verifier_b64 must be provided together",
+            ));
+        }
+    };
+    let recovery_updated_at = wrapped_recovery.as_ref().map(|_| now);
+
     sqlx::query(
         "UPDATE accounts
          SET account_salt = $2,
@@ -470,6 +501,10 @@ pub(crate) async fn password_finish(
              wrapped_account_key = $7,
              wrapped_identity_priv = $8,
              account_key_version = $9,
+             kdf_version = COALESCE($11, kdf_version),
+             wrapped_account_key_recovery = COALESCE($12, wrapped_account_key_recovery),
+             recovery_key_verifier = COALESCE($13, recovery_key_verifier),
+             recovery_key_updated_at = COALESCE($14, recovery_key_updated_at),
              updated_at = $10
          WHERE id = $1",
     )
@@ -483,6 +518,10 @@ pub(crate) async fn password_finish(
     .bind(&wrapped_identity_priv)
     .bind(new_key_version_i32)
     .bind(now)
+    .bind(new_kdf_version)
+    .bind(wrapped_recovery.as_deref())
+    .bind(recovery_verifier.as_deref())
+    .bind(recovery_updated_at)
     .execute(&mut *tx)
     .await?;
 
@@ -595,5 +634,91 @@ pub(crate) async fn revoke_other_sessions(
     .await?;
     Ok(Json(RevokeSessionsResponse {
         revoked_sessions: usize::try_from(result.rows_affected()).unwrap_or_default(),
+    }))
+}
+
+// ---------------------------------------------------------------------------
+// Recovery Key management (Bearer required)
+// ---------------------------------------------------------------------------
+
+#[derive(sqlx::FromRow)]
+struct RecoveryKeyStatusRow {
+    account_key_version: i32,
+    wrapped_account_key_recovery: Option<Vec<u8>>,
+    recovery_key_updated_at: Option<OffsetDateTime>,
+}
+
+pub(crate) async fn recovery_key_status(
+    State(state): State<Arc<AppState>>,
+    user: AuthUser,
+) -> Result<Json<RecoveryKeyStatusResponse>, ApiError> {
+    let pool = state.require_db()?;
+    let row: RecoveryKeyStatusRow = sqlx::query_as(
+        "SELECT account_key_version, wrapped_account_key_recovery, recovery_key_updated_at
+         FROM accounts WHERE id = $1",
+    )
+    .bind(user.account_id)
+    .fetch_optional(pool)
+    .await?
+    .ok_or_else(ApiError::unauthorized)?;
+
+    Ok(Json(RecoveryKeyStatusResponse {
+        configured: row.wrapped_account_key_recovery.is_some(),
+        account_key_version: u32::try_from(row.account_key_version).unwrap_or(1),
+        updated_at: row.recovery_key_updated_at,
+    }))
+}
+
+pub(crate) async fn set_recovery_key(
+    State(state): State<Arc<AppState>>,
+    user: AuthUser,
+    ApiJson(req): ApiJson<SetRecoveryKeyRequest>,
+) -> Result<Json<RecoveryKeyStatusResponse>, ApiError> {
+    let wrapped_recovery = decode_b64(
+        "wrapped_account_key_recovery_b64",
+        &req.wrapped_account_key_recovery_b64,
+        MAX_WRAPPED_KEY_LEN,
+    )?;
+    let recovery_verifier = decode_b64_exact(
+        "recovery_key_verifier_b64",
+        &req.recovery_key_verifier_b64,
+        32,
+    )?;
+    let requested_version = validate_key_version(req.account_key_version)?;
+    let pool = state.require_db()?;
+
+    let current_version: i32 =
+        sqlx::query_scalar("SELECT account_key_version FROM accounts WHERE id = $1")
+            .bind(user.account_id)
+            .fetch_optional(pool)
+            .await?
+            .ok_or_else(ApiError::unauthorized)?;
+
+    if requested_version != current_version {
+        return Err(ApiError::invalid_request(
+            "account_key_version does not match current account version",
+        ));
+    }
+
+    let now = OffsetDateTime::now_utc();
+    sqlx::query(
+        "UPDATE accounts
+         SET wrapped_account_key_recovery = $2,
+             recovery_key_verifier = $3,
+             recovery_key_updated_at = $4,
+             updated_at = $4
+         WHERE id = $1",
+    )
+    .bind(user.account_id)
+    .bind(&wrapped_recovery)
+    .bind(&recovery_verifier)
+    .bind(now)
+    .execute(pool)
+    .await?;
+
+    Ok(Json(RecoveryKeyStatusResponse {
+        configured: true,
+        account_key_version: req.account_key_version,
+        updated_at: Some(now),
     }))
 }

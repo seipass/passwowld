@@ -83,6 +83,46 @@ class UniFfiCoreBridge(
         client.unlockWithQuickPin(pin, envelopeJson)
     }
 
+    override fun exportSessionEnvelope(sessionKeyB64: String): String =
+        client.exportSessionEnvelope(sessionKeyB64)
+
+    override fun restoreSessionEnvelope(sessionKeyB64: String, envelopeJson: String) {
+        client.restoreSessionEnvelope(sessionKeyB64, envelopeJson)
+    }
+
+    override fun createRecoveryKeyBundle(
+        recoveryKey: String,
+        accountSaltB64: String,
+    ): String = client.createRecoveryKeyBundle(recoveryKey, accountSaltB64)
+
+    override fun beginRecoveryReset(
+        email: String,
+        newMasterPassword: String,
+        recoveryKey: String,
+        accountId: String,
+        accountSaltB64: String,
+        argon2Json: String,
+    ): String = client.beginRecoveryReset(
+        email,
+        newMasterPassword,
+        recoveryKey,
+        accountId,
+        accountSaltB64,
+        argon2Json,
+    )
+
+    override fun finishRecoveryReset(
+        registrationResponseB64: String,
+        wrappedAccountKeyRecoveryB64: String,
+        wrappedIdentityPrivB64: String,
+        currentAccountKeyVersion: UInt,
+    ): String = client.finishRecoveryReset(
+        registrationResponseB64,
+        wrappedAccountKeyRecoveryB64,
+        wrappedIdentityPrivB64,
+        currentAccountKeyVersion,
+    )
+
     override fun passwordChangeStart(
         email: String,
         currentPassword: String,

@@ -362,6 +362,7 @@ data class RegisterPrepareResponse(
     @SerialName("account_id") val accountId: String,
     @SerialName("account_salt_b64") val accountSaltB64: String,
     val argon2: Argon2ParamsDto,
+    @SerialName("kdf_version") val kdfVersion: Int = 1,
 )
 
 @Serializable
@@ -408,6 +409,7 @@ data class LoginPrepareRequest(val email: String)
 data class LoginPrepareResponse(
     @SerialName("account_salt_b64") val accountSaltB64: String,
     val argon2: Argon2ParamsDto,
+    @SerialName("kdf_version") val kdfVersion: Int = 1,
 )
 
 @Serializable

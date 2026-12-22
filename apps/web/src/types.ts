@@ -19,6 +19,7 @@ export interface RegisterPrepareResponse {
   account_id: string;
   account_salt_b64: string;
   argon2: Argon2ParamsDto;
+  kdf_version?: number;
 }
 
 export interface RegisterStartResponse {
@@ -33,6 +34,7 @@ export interface RegisterFinishResponse {
 export interface LoginPrepareResponse {
   account_salt_b64: string;
   argon2: Argon2ParamsDto;
+  kdf_version?: number;
 }
 
 export interface LoginStartResponse {
@@ -94,6 +96,8 @@ export interface PasswordChangePrepareResponse {
   current_argon2: Argon2ParamsDto;
   new_account_salt_b64: string;
   new_argon2: Argon2ParamsDto;
+  current_kdf_version?: number;
+  new_kdf_version?: number;
 }
 
 export interface PasswordChangeStartResponse {
@@ -108,6 +112,57 @@ export interface PasswordChangeFinishRequest {
   wrapped_account_key_b64: string;
   wrapped_identity_priv_b64: string;
   account_key_version: number;
+  wrapped_account_key_recovery_b64?: string;
+  recovery_key_verifier_b64?: string;
+}
+
+// ---------------------------------------------------------------------------
+// Recovery Key & Zero-Knowledge Account Recovery DTOs (v2)
+// ---------------------------------------------------------------------------
+
+export interface RecoveryKeyStatusResponse {
+  configured: boolean;
+  account_key_version: number;
+  updated_at?: string | null;
+}
+
+export interface SetRecoveryKeyRequest {
+  wrapped_account_key_recovery_b64: string;
+  recovery_key_verifier_b64: string;
+  account_key_version: number;
+}
+
+export interface RecoverPrepareResponse {
+  account_id: string;
+  account_salt_b64: string;
+  argon2: Argon2ParamsDto;
+  kdf_version: number;
+}
+
+export interface RecoverStartResponse {
+  recovery_session_id: string;
+  account_id: string;
+  new_account_salt_b64: string;
+  new_argon2: Argon2ParamsDto;
+  registration_response_b64: string;
+  wrapped_account_key_recovery_b64: string;
+  wrapped_identity_priv_b64: string;
+  account_key_version: number;
+}
+
+export interface RecoverFinishRequest {
+  recovery_session_id: string;
+  registration_upload_b64: string;
+  wrapped_account_key_b64: string;
+  wrapped_identity_priv_b64: string;
+  wrapped_account_key_recovery_b64: string;
+  recovery_key_verifier_b64: string;
+  account_key_version: number;
+}
+
+export interface RecoverFinishResponse {
+  account_key_version: number;
+  revoked_sessions: number;
 }
 
 export interface PasswordChangeFinishResponse {
@@ -669,4 +724,9 @@ export interface ItemEntry {
   envelope: EncryptedItemEnvelope;
   data: ItemData | null;
   decryptError: string | null;
+}
+
+export interface DevicePairCreateResponse {
+  pair_id: string;
+  expires_in_seconds: number;
 }

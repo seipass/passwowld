@@ -12,6 +12,7 @@ import { detectLoginForms, type DetectedLoginForm } from "../src/content/formDet
 import { InlineAutofillController } from "../src/content/inlineAutofill";
 import { PasskeyBridgeController } from "../src/content/passkeyBridge";
 import { onBackgroundEvent, sendContentMessage } from "../src/content/runtime";
+import { QrPickerController } from "../src/content/qrPicker";
 import { SaveBannerController } from "../src/content/saveBanner";
 
 function bootstrap(): void {
@@ -21,6 +22,7 @@ function bootstrap(): void {
   win.__passwowldInitialized = true;
 
   const saveBanner = new SaveBannerController();
+  const qrPicker = new QrPickerController();
   const palette = new CommandPaletteController();
   const autofill = new InlineAutofillController();
   const passkeyBridge = new PasskeyBridgeController();
@@ -186,6 +188,23 @@ function bootstrap(): void {
       autofill.syncForms(forms);
       if (forms.length > 0) {
         void autofill.fillCredential(forms[0]!, event.credential);
+      }
+    } else if (event.type === "OPEN_QR_PICKER") {
+      qrPicker.open();
+    } else if (event.type === "QR_LOGIN_RESULT") {
+      qrPicker.close();
+      if (event.ok) {
+        qrPicker.showToast(
+          event.email
+            ? `Passwowld: Signed in as ${event.email}`
+            : "Passwowld: Signed in!",
+          "success",
+        );
+      } else {
+        qrPicker.showToast(
+          `Passwowld: ${event.error ?? "QR sign-in failed."}`,
+          "error",
+        );
       }
     }
   });

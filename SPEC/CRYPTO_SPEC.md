@@ -207,3 +207,33 @@ Master Password + Secret Key
   - `vault_aad_hex`: `70617373776f776c643a6161643a76313a7661756c740102030405060708090a0b0c0d0e0f10000000010000000000000007`
   - `wrap_aad_hex`: `70617373776f776c643a6161643a76313a77726170000b6163636f756e745f6b65792122232425262728292a2b2c2d2e2f3000000001`
   - `envelope_b64`: `AVpaWlpaWlpaWlpaWlpaWlpaWlpaWlpaWo6TOGhzuwnFOm5NxOh3kX2LvcBKk4hSWwv8RhyrM2qY5ZwD`
+
+
+---
+
+## v2 拡張: パスワード単体 KDF・Recovery Key・永続セッションエンベロープ
+
+v1 の 2SKD および凍結テストベクター（`crates/core-crypto/src/golden_tests.rs`）は完全互換のまま維持しつつ、日常ログインから Secret Key を不要にする v2 を追加した。
+
+### v2 Master Key 導出 (`derive_root_secrets_v2`)
+
+1. `argon_salt_v2 = HKDF-SHA256(ikm = account_salt, salt = "passwowld:v2:argon-salt", info = email_norm)[0..32]`
+2. `pwd_stretched = Argon2id(password = password_norm, salt = argon_salt_v2, params)`
+3. `ikm = pwd_stretched`（Secret Key 不要）
+4. `master_key = HKDF-SHA256(ikm, salt = "passwowld:v2:master-key", info = account_salt || email_norm)[0..32]`
+5. `opaque_password_key = HKDF-SHA256(ikm, salt = "passwowld:v2:opaque-key", info = account_salt || email_norm)[0..32]`
+
+### オプション Recovery Key (`PW1-...`) によるゼロ知識パスワード復旧
+
+- `PW1-...` の 128-bit フォーマットおよびチェックサム検証は v1 と同一。
+- **Recovery Wrapping Key**:
+  `recovery_wrap_key = HKDF-SHA256(ikm = recovery_key_raw, salt = "passwowld:v2:recovery-wrap", info = account_id_bytes || account_salt)[0..32]`
+- `AccountKey` を `recovery_wrap_key` と `WrapAad { purpose: "account_key_recovery", entity_id: account_id, key_version }` で XChaCha20-Poly1305 ラップして `wrapped_account_key_recovery` として保存する。
+- **Recovery Key Verifier**（サーバー側定数時間照合用）:
+  `verifier = HKDF-SHA256(ikm = recovery_key_raw, salt = "passwowld:v2:recovery-verifier", info = account_salt)[0..32]`
+- パスワード忘却時は Recovery Key で `AccountKey` と `IdentityKeypair` をクライアント側で復号し、新しい Master Password と `account_key_version + 1` で再ラップしてサーバーへ登録する（サーバーは平文鍵を一切見ない）。
+
+### 永続セッションエンベロープ (`SessionEnvelope`)
+
+- 端末ローカルの 32 バイトランダム鍵 `session_key` と `WrapAad { purpose: "session_snapshot", entity_id: account_id, key_version }` を用いて `AccountKey` および `IdentityKeypair` を Rust コア内で XChaCha20-Poly1305 ラップする。
+- Web / ブラウザ拡張では `session_key` と Refresh Token を非抽出 (non-extractable) な WebCrypto AES-GCM `CryptoKey` で保護して IndexedDB に格納し、auto-lock 時間内のリロード・再起動で自動アンロックする。Android では Android Keystore で同様に保護する。

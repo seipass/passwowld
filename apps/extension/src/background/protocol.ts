@@ -89,11 +89,12 @@ export interface VaultBackend {
     serverUrl: string;
     email: string;
     masterPassword: string;
-    secretKey: string;
+    secretKey?: string;
     deviceName: string;
   }): Promise<
     | { status: "authenticated"; syncStatus: SyncStatus }
     | { status: "requires_2fa"; challengeId: string; methods: string[] }
+    | { status: "requires_legacy_secret_key" }
   >;
   login2fa(challengeId: string, code: string): Promise<SyncStatus>;
   unlockWithPin(pin: string): Promise<SyncStatus>;
@@ -766,6 +767,12 @@ export async function handlePopupMessage(
             methods: result.methods,
           };
         }
+        if (result.status === "requires_legacy_secret_key") {
+          return {
+            ok: true,
+            loginStatus: "requires_legacy_secret_key",
+          };
+        }
         return {
           ok: true,
           loginStatus: "authenticated",
@@ -957,7 +964,9 @@ export function isContentMessage(value: unknown): value is ContentMessage {
     t === "SAVE_LOGIN" ||
     t === "PASSKEY_LIST_FOR_RP" ||
     t === "PASSKEY_CREATE" ||
-    t === "PASSKEY_GET"
+    t === "PASSKEY_GET" ||
+    t === "QR_PICKER_REGION_SELECTED" ||
+    t === "QR_PICKER_CANCELLED"
   );
 }
 

@@ -10,6 +10,10 @@ use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
 use uuid::Uuid;
 
+fn default_kdf_version_v1() -> u8 {
+    1
+}
+
 /// Machine-readable error codes carried in [`ApiErrorResponse::code`] (and in
 /// the `code` field of conflict responses). Clients must branch on these
 /// strings, never on the human-readable `message`.
@@ -97,6 +101,8 @@ pub struct RegisterPrepareResponse {
     pub account_id: Uuid,
     pub account_salt_b64: String,
     pub argon2: Argon2ParamsDto,
+    #[serde(default = "default_kdf_version_v1")]
+    pub kdf_version: u8,
 }
 
 /// `POST /v1/auth/register/start` request (OPAQUE RegistrationRequest).
@@ -134,6 +140,12 @@ pub struct RegisterFinishRequest {
     pub identity_ed25519_pub_b64: String,
     pub wrapped_identity_priv_b64: String,
     pub initial_vault: InitialVaultRequest,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub kdf_version: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapped_account_key_recovery_b64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_key_verifier_b64: Option<String>,
 }
 
 /// `POST /v1/auth/register/finish` response.
@@ -160,6 +172,8 @@ pub struct LoginPrepareRequest {
 pub struct LoginPrepareResponse {
     pub account_salt_b64: String,
     pub argon2: Argon2ParamsDto,
+    #[serde(default = "default_kdf_version_v1")]
+    pub kdf_version: u8,
 }
 
 /// `POST /v1/auth/login/start` request (OPAQUE CredentialRequest).
@@ -277,6 +291,10 @@ pub struct PasswordChangePrepareResponse {
     pub current_argon2: Argon2ParamsDto,
     pub new_account_salt_b64: String,
     pub new_argon2: Argon2ParamsDto,
+    #[serde(default = "default_kdf_version_v1")]
+    pub current_kdf_version: u8,
+    #[serde(default = "default_kdf_version_v1")]
+    pub new_kdf_version: u8,
 }
 
 /// `POST /v1/auth/password/start` request.
@@ -303,11 +321,99 @@ pub struct PasswordChangeFinishRequest {
     pub wrapped_account_key_b64: String,
     pub wrapped_identity_priv_b64: String,
     pub account_key_version: u32,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub new_kdf_version: Option<u8>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub wrapped_account_key_recovery_b64: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub recovery_key_verifier_b64: Option<String>,
 }
 
 /// `POST /v1/auth/password/finish` response.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PasswordChangeFinishResponse {
+    pub account_key_version: u32,
+    pub revoked_sessions: usize,
+}
+
+// ---------------------------------------------------------------------------
+// Recovery Key & Zero-Knowledge Password Recovery (v2)
+// ---------------------------------------------------------------------------
+
+/// `GET /v1/auth/recovery-key/status` response (Bearer required).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoveryKeyStatusResponse {
+    pub configured: bool,
+    pub account_key_version: u32,
+    #[serde(
+        default,
+        skip_serializing_if = "Option::is_none",
+        with = "time::serde::rfc3339::option"
+    )]
+    pub updated_at: Option<OffsetDateTime>,
+}
+
+/// `PUT /v1/auth/recovery-key` request (Bearer required).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SetRecoveryKeyRequest {
+    pub wrapped_account_key_recovery_b64: String,
+    pub recovery_key_verifier_b64: String,
+    pub account_key_version: u32,
+}
+
+/// `POST /v1/auth/recover/prepare` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoverPrepareRequest {
+    pub email: String,
+}
+
+/// `POST /v1/auth/recover/prepare` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoverPrepareResponse {
+    pub account_id: Uuid,
+    pub account_salt_b64: String,
+    pub argon2: Argon2ParamsDto,
+    pub kdf_version: u8,
+}
+
+/// `POST /v1/auth/recover/start` request. Proves possession of the Recovery Key
+/// via `recovery_key_verifier_b64` and begins OPAQUE registration for the new
+/// master password.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoverStartRequest {
+    pub email: String,
+    pub recovery_key_verifier_b64: String,
+    pub registration_request_b64: String,
+}
+
+/// `POST /v1/auth/recover/start` response.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoverStartResponse {
+    pub recovery_session_id: Uuid,
+    pub account_id: Uuid,
+    pub new_account_salt_b64: String,
+    pub new_argon2: Argon2ParamsDto,
+    pub registration_response_b64: String,
+    pub wrapped_account_key_recovery_b64: String,
+    pub wrapped_identity_priv_b64: String,
+    pub account_key_version: u32,
+}
+
+/// `POST /v1/auth/recover/finish` request.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoverFinishRequest {
+    pub recovery_session_id: Uuid,
+    pub registration_upload_b64: String,
+    pub wrapped_account_key_b64: String,
+    pub wrapped_identity_priv_b64: String,
+    pub wrapped_account_key_recovery_b64: String,
+    pub recovery_key_verifier_b64: String,
+    pub account_key_version: u32,
+}
+
+/// `POST /v1/auth/recover/finish` response.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct RecoverFinishResponse {
     pub account_key_version: u32,
     pub revoked_sessions: usize,
 }
@@ -638,6 +744,49 @@ pub struct AttachmentListResponse {
     pub attachments: Vec<AttachmentMetadataResponse>,
 }
 
+// ---------------------------------------------------------------------------
+// Zero-Knowledge One-Time Device Pairing (Web QR -> Browser Extension / Mobile)
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairCreateRequest {
+    /// Rust-encrypted `SessionEnvelope` JSON sealed under an ephemeral 32-byte
+    /// pairing key that lives strictly in the client-rendered QR code (never
+    /// transmitted to the server).
+    pub envelope_json: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairCreateResponse {
+    /// Single-use, 256-bit URL-safe pairing identifier.
+    pub pair_id: String,
+    pub expires_in_seconds: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairClaimRequest {
+    pub pair_id: String,
+    #[serde(default)]
+    pub device_name: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DevicePairClaimResponse {
+    pub account_id: Uuid,
+    pub email: String,
+    pub account_salt_b64: String,
+    #[serde(default = "default_kdf_version_v1")]
+    pub kdf_version: u8,
+    pub account_key_version: u32,
+    pub envelope_json: String,
+    pub access_token: String,
+    pub refresh_token: String,
+    #[serde(with = "time::serde::rfc3339")]
+    pub access_token_expires_at: OffsetDateTime,
+    #[serde(with = "time::serde::rfc3339")]
+    pub refresh_token_expires_at: OffsetDateTime,
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, clippy::expect_used)]
 mod tests {
@@ -712,6 +861,7 @@ mod tests {
             account_id: Uuid::from_u128(2),
             account_salt_b64: "c2FsdA==".to_owned(),
             argon2,
+            kdf_version: 2,
         });
         roundtrip(&RegisterStartRequest {
             registration_id: Uuid::from_u128(1),
@@ -736,6 +886,9 @@ mod tests {
             identity_ed25519_pub_b64: "ZWQyNTUxOQ==".to_owned(),
             wrapped_identity_priv_b64: "d3JhcHBlZA==".to_owned(),
             initial_vault,
+            kdf_version: Some(2),
+            wrapped_account_key_recovery_b64: Some("cmVj".to_owned()),
+            recovery_key_verifier_b64: Some("dmVy".to_owned()),
         });
         roundtrip(&RegisterFinishResponse {
             account_id: Uuid::from_u128(2),
@@ -747,6 +900,7 @@ mod tests {
         roundtrip(&LoginPrepareResponse {
             account_salt_b64: "c2FsdA==".to_owned(),
             argon2,
+            kdf_version: 2,
         });
         roundtrip(&LoginStartRequest {
             email: "user@example.com".to_owned(),
@@ -809,6 +963,8 @@ mod tests {
             current_argon2: argon2,
             new_account_salt_b64: "c2FsdDI=".to_owned(),
             new_argon2: argon2,
+            current_kdf_version: 2,
+            new_kdf_version: 2,
         });
         roundtrip(&PasswordChangeStartRequest {
             password_change_id: Uuid::from_u128(7),
@@ -826,6 +982,56 @@ mod tests {
             wrapped_account_key_b64: "d3JhcHBlZA==".to_owned(),
             wrapped_identity_priv_b64: "aWRlbnRpdHk=".to_owned(),
             account_key_version: 2,
+            new_kdf_version: Some(2),
+            wrapped_account_key_recovery_b64: None,
+            recovery_key_verifier_b64: None,
+        });
+        roundtrip(&RecoveryKeyStatusResponse {
+            configured: true,
+            account_key_version: 2,
+            updated_at: Some(OffsetDateTime::UNIX_EPOCH),
+        });
+        roundtrip(&SetRecoveryKeyRequest {
+            wrapped_account_key_recovery_b64: "cmVj".to_owned(),
+            recovery_key_verifier_b64: "dmVy".to_owned(),
+            account_key_version: 2,
+        });
+        roundtrip(&RecoverPrepareRequest {
+            email: "user@example.com".to_owned(),
+        });
+        roundtrip(&RecoverPrepareResponse {
+            account_id: Uuid::from_u128(2),
+            account_salt_b64: "c2FsdA==".to_owned(),
+            argon2,
+            kdf_version: 2,
+        });
+        roundtrip(&RecoverStartRequest {
+            email: "user@example.com".to_owned(),
+            recovery_key_verifier_b64: "dmVy".to_owned(),
+            registration_request_b64: "cmVx".to_owned(),
+        });
+        roundtrip(&RecoverStartResponse {
+            recovery_session_id: Uuid::from_u128(9),
+            account_id: Uuid::from_u128(2),
+            new_account_salt_b64: "c2FsdDI=".to_owned(),
+            new_argon2: argon2,
+            registration_response_b64: "cmVz".to_owned(),
+            wrapped_account_key_recovery_b64: "cmVj".to_owned(),
+            wrapped_identity_priv_b64: "d2lw".to_owned(),
+            account_key_version: 1,
+        });
+        roundtrip(&RecoverFinishRequest {
+            recovery_session_id: Uuid::from_u128(9),
+            registration_upload_b64: "dXA=".to_owned(),
+            wrapped_account_key_b64: "d2Fr".to_owned(),
+            wrapped_identity_priv_b64: "d2lwMg==".to_owned(),
+            wrapped_account_key_recovery_b64: "cmVjMg==".to_owned(),
+            recovery_key_verifier_b64: "dmVyMg==".to_owned(),
+            account_key_version: 2,
+        });
+        roundtrip(&RecoverFinishResponse {
+            account_key_version: 2,
+            revoked_sessions: 1,
         });
         roundtrip(&PasswordChangeFinishResponse {
             account_key_version: 2,
@@ -941,6 +1147,7 @@ mod tests {
                 iterations: 3,
                 parallelism: 4,
             },
+            kdf_version: 2,
         };
         let json: serde_json::Value =
             serde_json::from_str(&serde_json::to_string(&prepare).unwrap()).unwrap();

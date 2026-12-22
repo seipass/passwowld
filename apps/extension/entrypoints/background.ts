@@ -7,6 +7,7 @@ import {
   isContentMessage,
   isPopupMessage,
 } from "../src/background/protocol";
+import { decodeQrFromDataUrl } from "../src/background/qrDecode";
 import { VaultService } from "../src/background/vaultService";
 import type { BackgroundPushEvent } from "../src/shared/messages";
 
@@ -37,6 +38,7 @@ export default defineBackground(() => {
   });
 
   const ready = vault.init();
+  const pendingQrShots = new Map<number, { dataUrl: string; createdAt: number }>();
 
   // Periodic alarms for auto-lock enforcement and background delta sync.
   browser.alarms.create(AUTO_LOCK_ALARM, { periodInMinutes: 1 });
@@ -85,6 +87,35 @@ export default defineBackground(() => {
             code: "ORIGIN_MISMATCH",
             error: "Popup commands are rejected from content scripts.",
           });
+          return;
+        }
+        if (message.type === "POPUP_START_QR_LOGIN") {
+          try {
+            const dataUrl = await browser.tabs.captureVisibleTab(
+              message.windowId,
+              { format: "png" },
+            );
+            const now = Date.now();
+            for (const [tid, shot] of pendingQrShots.entries()) {
+              if (now - shot.createdAt > 90_000) pendingQrShots.delete(tid);
+            }
+            pendingQrShots.set(message.tabId, { dataUrl, createdAt: now });
+            await browser.tabs.sendMessage(
+              message.tabId,
+              { type: "OPEN_QR_PICKER" } satisfies BackgroundPushEvent,
+              { frameId: 0 },
+            );
+            sendResponse({ ok: true, started: true });
+          } catch (err) {
+            sendResponse({
+              ok: false,
+              code: "BACKEND_ERROR",
+              error:
+                err instanceof Error
+                  ? err.message
+                  : "Could not start QR picker on this tab. Open Passwowld Web and try again.",
+            });
+          }
           return;
         }
         if (message.type === "POPUP_FILL_ACTIVE_TAB") {
@@ -151,6 +182,85 @@ export default defineBackground(() => {
       }
 
       if (isContentMessage(message)) {
+        if (message.type === "QR_PICKER_CANCELLED") {
+          const tabId = sender.tab?.id;
+          if (typeof tabId === "number") pendingQrShots.delete(tabId);
+          sendResponse({ ok: true, saved: false });
+          return;
+        }
+        if (message.type === "QR_PICKER_REGION_SELECTED") {
+          const tabId = sender.tab?.id;
+          if (typeof tabId !== "number") {
+            sendResponse({
+              ok: false,
+              code: "INVALID_REQUEST",
+              error: "Missing tab context.",
+            });
+            return;
+          }
+          const shot = pendingQrShots.get(tabId);
+          pendingQrShots.delete(tabId);
+          if (!shot) {
+            void browser.tabs
+              .sendMessage(
+                tabId,
+                {
+                  type: "QR_LOGIN_RESULT",
+                  ok: false,
+                  error: "QR capture expired. Please try again.",
+                } satisfies BackgroundPushEvent,
+                { frameId: 0 },
+              )
+              .catch(() => undefined);
+            sendResponse({
+              ok: false,
+              code: "INVALID_REQUEST",
+              error: "QR capture expired.",
+            });
+            return;
+          }
+          try {
+            const qrText = await decodeQrFromDataUrl(shot.dataUrl, message.rect);
+            if (!qrText) {
+              throw new Error(
+                "No QR code found in the selected area. Please try again.",
+              );
+            }
+            const status = await vault.loginWithPairUri(qrText);
+            void browser.tabs
+              .sendMessage(
+                tabId,
+                {
+                  type: "QR_LOGIN_RESULT",
+                  ok: true,
+                  email: status.accountEmail ?? undefined,
+                } satisfies BackgroundPushEvent,
+                { frameId: 0 },
+              )
+              .catch(() => undefined);
+            sendResponse({ ok: true, saved: true });
+          } catch (err) {
+            const msg =
+              err instanceof Error ? err.message : "QR sign-in failed.";
+            void browser.tabs
+              .sendMessage(
+                tabId,
+                {
+                  type: "QR_LOGIN_RESULT",
+                  ok: false,
+                  error: msg,
+                } satisfies BackgroundPushEvent,
+                { frameId: 0 },
+              )
+              .catch(() => undefined);
+            sendResponse({
+              ok: false,
+              code: "BACKEND_ERROR",
+              error: msg,
+            });
+          }
+          return;
+        }
         sendResponse(
           await handleContentMessage(vault, message, {
             url: sender.url,

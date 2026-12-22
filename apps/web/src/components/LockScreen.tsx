@@ -10,21 +10,39 @@ import { ErrorBanner, Field } from "./ui";
 
 export function LockScreen(props: {
   email: string;
+  kdfVersion: number;
   hasQuickPin: boolean;
   remainingPinAttempts: number;
   busy: boolean;
   error: string | null;
   onUnlockWithPin: (pin: string) => void;
-  onUseFullLogin: () => void;
+  onUnlockWithPassword: (masterPassword: string, legacySecretKey?: string) => void;
   onLogout: () => void;
 }) {
+  const [mode, setMode] = useState<"pin" | "password">(
+    props.hasQuickPin ? "pin" : "password",
+  );
   const [pin, setPin] = useState("");
+  const [password, setPassword] = useState("");
+  const [legacySecretKey, setLegacySecretKey] = useState("");
 
-  const submit = (e: FormEvent) => {
+  const activeMode = props.hasQuickPin ? mode : "password";
+
+  const submitPin = (e: FormEvent) => {
     e.preventDefault();
     if (!pin.trim()) return;
     props.onUnlockWithPin(pin);
     setPin("");
+  };
+
+  const submitPassword = (e: FormEvent) => {
+    e.preventDefault();
+    if (!password) return;
+    props.onUnlockWithPassword(
+      password,
+      props.kdfVersion === 1 ? legacySecretKey.trim() : undefined,
+    );
+    setPassword("");
   };
 
   return (
@@ -42,7 +60,7 @@ export function LockScreen(props: {
         </h2>
         <p className="mt-1 text-sm text-muted">
           Signed in as <span className="font-medium text-ink">{props.email}</span>.
-          All encryption keys were wiped from memory.
+          Encryption keys were cleared from memory.
         </p>
 
         {props.error ? (
@@ -51,14 +69,14 @@ export function LockScreen(props: {
           </div>
         ) : null}
 
-        {props.hasQuickPin ? (
-          <form onSubmit={submit} className="mt-5 space-y-4">
+        {activeMode === "pin" ? (
+          <form onSubmit={submitPin} className="mt-5 space-y-4">
             <Field
               id="quick-pin-input"
               label="Quick PIN"
               hint={`${props.remainingPinAttempts} attempt${
                 props.remainingPinAttempts === 1 ? "" : "s"
-              } remaining before the Quick PIN envelope is wiped.`}
+              } remaining before Quick PIN is cleared.`}
             >
               <input
                 id="quick-pin-input"
@@ -82,23 +100,64 @@ export function LockScreen(props: {
             </button>
           </form>
         ) : (
-          <p className="mt-4 rounded-lg bg-page p-3 text-sm text-muted">
-            Quick PIN is not configured on this device. Unlock using your master
-            password and secret key.
-          </p>
+          <form onSubmit={submitPassword} className="mt-5 space-y-4">
+            <Field id="lock-master-password" label="Master password">
+              <input
+                id="lock-master-password"
+                type="password"
+                autoFocus
+                required
+                className={inputClass}
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                autoComplete="current-password"
+              />
+            </Field>
+            {props.kdfVersion === 1 ? (
+              <Field
+                id="lock-legacy-sk"
+                label="Legacy Secret Key (v1 account)"
+              >
+                <input
+                  id="lock-legacy-sk"
+                  type="text"
+                  required
+                  className={`${inputClass} font-mono`}
+                  value={legacySecretKey}
+                  onChange={(e) => setLegacySecretKey(e.target.value)}
+                  placeholder="PW1-…"
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </Field>
+            ) : null}
+            <button
+              type="submit"
+              className={`${primaryButtonClass} w-full py-2.5`}
+              disabled={props.busy || !password}
+            >
+              {props.busy ? "Unlocking…" : "Unlock vault"}
+            </button>
+          </form>
         )}
 
         <div className="mt-5 flex flex-wrap gap-2">
+          {props.hasQuickPin ? (
+            <button
+              type="button"
+              className={`${secondaryButtonClass} flex-1`}
+              onClick={() =>
+                setMode(activeMode === "pin" ? "password" : "pin")
+              }
+            >
+              {activeMode === "pin"
+                ? "Use master password"
+                : "Use Quick PIN"}
+            </button>
+          ) : null}
           <button
             type="button"
-            className={`${secondaryButtonClass} flex-1`}
-            onClick={props.onUseFullLogin}
-          >
-            Use master password
-          </button>
-          <button
-            type="button"
-            className={secondaryButtonClass}
+            className={`${secondaryButtonClass} ${props.hasQuickPin ? "" : "w-full"}`}
             onClick={props.onLogout}
           >
             Log out

@@ -73,6 +73,33 @@ class FakePasswowldCoreBridge : PasswowldCoreBridge {
         unlocked = true
     }
 
+    override fun exportSessionEnvelope(sessionKeyB64: String): String =
+        "{\"account_id\":\"${accountId() ?: "acct-1"}\",\"account_key_version\":1,\"wrapped_account_key_b64\":\"ZmFrZQ==\",\"wrapped_identity_priv_b64\":\"ZmFrZQ==\"}"
+
+    override fun restoreSessionEnvelope(sessionKeyB64: String, envelopeJson: String) {
+        unlocked = true
+    }
+
+    override fun createRecoveryKeyBundle(recoveryKey: String, accountSaltB64: String): String =
+        "{\"wrapped_account_key_recovery_b64\":\"ZmFrZQ==\",\"recovery_key_verifier_b64\":\"ZmFrZQ==\",\"account_key_version\":1}"
+
+    override fun beginRecoveryReset(
+        email: String,
+        newMasterPassword: String,
+        recoveryKey: String,
+        accountId: String,
+        accountSaltB64: String,
+        argon2Json: String,
+    ): String = "{\"recovery_key_verifier_b64\":\"ZmFrZQ==\",\"registration_request_b64\":\"ZmFrZQ==\"}"
+
+    override fun finishRecoveryReset(
+        registrationResponseB64: String,
+        wrappedAccountKeyRecoveryB64: String,
+        wrappedIdentityPrivB64: String,
+        currentAccountKeyVersion: UInt,
+    ): String = "{\"registration_upload_b64\":\"ZmFrZQ==\",\"wrapped_account_key_b64\":\"ZmFrZQ==\",\"wrapped_identity_priv_b64\":\"ZmFrZQ==\",\"wrapped_account_key_recovery_b64\":\"ZmFrZQ==\",\"recovery_key_verifier_b64\":\"ZmFrZQ==\",\"account_key_version\":2}"
+
+
     override fun passwordChangeStart(
         email: String,
         currentPassword: String,

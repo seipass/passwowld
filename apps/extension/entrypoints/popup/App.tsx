@@ -145,6 +145,7 @@ export function App(): React.ReactElement {
   const [email, setEmail] = useState("");
   const [masterPassword, setMasterPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
+  const [requireLegacySecretKey, setRequireLegacySecretKey] = useState(false);
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState("");
 
@@ -349,6 +350,48 @@ export function App(): React.ReactElement {
     return () => window.removeEventListener("keydown", onKeyDown);
   }, [drawerOpen, showPinSetup, view]);
 
+  const handleStartQrLogin = async () => {
+    setError(null);
+    setBusy(true);
+    try {
+      const tabs = await browser.tabs.query({
+        active: true,
+        currentWindow: true,
+      });
+      const tab = tabs[0];
+      if (typeof tab?.id !== "number" || typeof tab.windowId !== "number") {
+        setError("No active browser tab found.");
+        return;
+      }
+      if (tab.url && /^https?:\/\//i.test(tab.url)) {
+        try {
+          const originPattern = `${new URL(tab.url).origin}/*`;
+          await browser.permissions?.request?.({ origins: [originPattern] });
+        } catch {
+          // Best-effort host permission request; proceed if already allowed.
+        }
+      }
+      const res = await sendPopup({
+        type: "POPUP_START_QR_LOGIN",
+        tabId: tab.id,
+        windowId: tab.windowId,
+      });
+      if (!res.ok) {
+        setError(res.error);
+        return;
+      }
+      window.close();
+    } catch (err) {
+      setError(
+        err instanceof Error
+          ? err.message
+          : "Could not start QR picker on this tab.",
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const handleLogin = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
@@ -359,10 +402,17 @@ export function App(): React.ReactElement {
         serverUrl,
         email,
         masterPassword,
-        secretKey,
+        secretKey: requireLegacySecretKey ? secretKey : undefined,
       });
       if (!res.ok) {
         setError(res.error);
+        return;
+      }
+      if ("loginStatus" in res && res.loginStatus === "requires_legacy_secret_key") {
+        setRequireLegacySecretKey(true);
+        setError(
+          "This is a legacy v1 account. Enter your PW1-… Secret Key to unlock.",
+        );
         return;
       }
       if ("loginStatus" in res && res.loginStatus === "requires_2fa") {
@@ -372,6 +422,8 @@ export function App(): React.ReactElement {
       if ("status" in res) {
         setStatus(res.status);
         setMasterPassword("");
+        setSecretKey("");
+        setRequireLegacySecretKey(false);
         setView("vault");
         await hydrateUnlocked();
       }
@@ -730,6 +782,14 @@ export function App(): React.ReactElement {
               </form>
             ) : (
               <form onSubmit={(e) => void handleLogin(e)} className="auth-form">
+                <button
+                  className="btn btn-secondary btn-full"
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleStartQrLogin()}
+                >
+                  Scan QR on this page (Web版QRでログイン)
+                </button>
                 <label>
                   Server URL
                   <input
@@ -759,17 +819,19 @@ export function App(): React.ReactElement {
                     required
                   />
                 </label>
-                <label>
-                  Secret Key
-                  <input
-                    className="mono"
-                    type="text"
-                    value={secretKey}
-                    onChange={(e) => setSecretKey(e.target.value)}
-                    placeholder="PW1-..."
-                    required
-                  />
-                </label>
+                {requireLegacySecretKey ? (
+                  <label>
+                    Legacy Secret Key (v1 account)
+                    <input
+                      className="mono"
+                      type="text"
+                      value={secretKey}
+                      onChange={(e) => setSecretKey(e.target.value)}
+                      placeholder="PW1-..."
+                      required
+                    />
+                  </label>
+                ) : null}
                 <button className="btn btn-full" type="submit" disabled={busy}>
                   {busy ? "Signing in…" : "Sign in"}
                 </button>

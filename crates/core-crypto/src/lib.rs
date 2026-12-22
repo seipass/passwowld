@@ -30,7 +30,11 @@ pub use error::{CryptoError, Result};
 pub use identity::{
     IdentityKeypair, unwrap_identity_keypair, verify_ed25519, wrap_identity_keypair,
 };
-pub use kdf::{Argon2Params, DerivedRootSecrets, derive_root_secrets, normalize_email};
+pub use kdf::{
+    Argon2Params, DerivedRootSecrets, RECOVERY_ACCOUNT_KEY_PURPOSE, SESSION_SNAPSHOT_PURPOSE,
+    compute_recovery_key_verifier, derive_recovery_wrapping_key, derive_root_secrets,
+    derive_root_secrets_v2, normalize_email,
+};
 pub use keys::{AccountKey, ItemKey, MasterKey, OpaquePasswordKey, SymmetricKey, VaultKey};
 pub use opaque::{
     ClientLoginState, ClientRegistrationState, OpaqueServerSetup, OpaqueSessionKey,
