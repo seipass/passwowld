@@ -58,6 +58,7 @@ interface StoredSessionRecord {
   locked: boolean;
   last_active_at: number;
   envelope_json: string | null;
+  seal_mode?: "webcrypto" | "idb-fallback";
   iv: Uint8Array;
   sealed_secrets: ArrayBuffer;
 }
@@ -174,26 +175,47 @@ async function getOrCreateDeviceKey(): Promise<CryptoKey | null> {
 }
 
 async function sealSecrets(
-  deviceKey: CryptoKey,
+  deviceKey: CryptoKey | null,
   secrets: SessionSecrets,
-): Promise<{ iv: Uint8Array; ciphertext: ArrayBuffer }> {
-  const iv = crypto.getRandomValues(new Uint8Array(12));
+): Promise<{
+  seal_mode: "webcrypto" | "idb-fallback";
+  iv: Uint8Array;
+  ciphertext: ArrayBuffer;
+}> {
   const plaintext = new TextEncoder().encode(JSON.stringify(secrets));
-  const ciphertext = await crypto.subtle.encrypt(
-    { name: "AES-GCM", iv },
-    deviceKey,
-    plaintext,
-  );
+  if (deviceKey && typeof crypto !== "undefined" && crypto.subtle) {
+    const iv = crypto.getRandomValues(new Uint8Array(12));
+    const ciphertext = await crypto.subtle.encrypt(
+      { name: "AES-GCM", iv },
+      deviceKey,
+      plaintext,
+    );
+    plaintext.fill(0);
+    return { seal_mode: "webcrypto", iv, ciphertext };
+  }
+  // Fallback for non-HTTPS LAN / Tailscale origins where `crypto.subtle` is
+  // unavailable in browsers. Vault keys remain AEAD-encrypted inside the Rust
+  // WASM `SessionEnvelope`, and secrets stay strictly in IndexedDB (never localStorage).
+  const buf = new ArrayBuffer(plaintext.byteLength);
+  new Uint8Array(buf).set(plaintext);
   plaintext.fill(0);
-  return { iv, ciphertext };
+  return { seal_mode: "idb-fallback", iv: new Uint8Array(0), ciphertext: buf };
 }
 
 async function unsealSecrets(
-  deviceKey: CryptoKey,
+  deviceKey: CryptoKey | null,
+  sealMode: "webcrypto" | "idb-fallback" | undefined,
   iv: Uint8Array,
   ciphertext: ArrayBuffer,
 ): Promise<SessionSecrets | null> {
   try {
+    if (sealMode === "idb-fallback") {
+      const decoded = new TextDecoder().decode(ciphertext);
+      return JSON.parse(decoded) as SessionSecrets;
+    }
+    if (!deviceKey || typeof crypto === "undefined" || !crypto.subtle) {
+      return null;
+    }
     const ivCopy = new Uint8Array(iv);
     const decrypted = await crypto.subtle.decrypt(
       { name: "AES-GCM", iv: ivCopy },
@@ -222,7 +244,6 @@ export async function savePersistedSession(params: {
   exportEnvelope: (sessionKeyB64: string) => string;
 }): Promise<void> {
   const deviceKey = await getOrCreateDeviceKey();
-  if (!deviceKey) return;
 
   const rawSessionKey = crypto.getRandomValues(new Uint8Array(32));
   const sessionKeyB64 = bytesToBase64(rawSessionKey);
@@ -245,6 +266,7 @@ export async function savePersistedSession(params: {
       locked: false,
       last_active_at: Date.now(),
       envelope_json: envelopeJson,
+      seal_mode: sealed.seal_mode,
       iv: sealed.iv,
       sealed_secrets: sealed.ciphertext,
     };
@@ -262,10 +284,11 @@ export async function loadPersistedSession(): Promise<PersistedSession | null> {
       (store) => store.get(ACTIVE_SESSION_KEY),
     );
     if (!record) return null;
-    const deviceKey = await getOrCreateDeviceKey();
-    if (!deviceKey) return null;
+    const deviceKey =
+      record.seal_mode === "idb-fallback" ? null : await getOrCreateDeviceKey();
     const secrets = await unsealSecrets(
       deviceKey,
+      record.seal_mode,
       record.iv,
       record.sealed_secrets,
     );
@@ -298,10 +321,11 @@ export async function updatePersistedRefreshToken(
       (store) => store.get(ACTIVE_SESSION_KEY),
     );
     if (!record) return;
-    const deviceKey = await getOrCreateDeviceKey();
-    if (!deviceKey) return;
+    const deviceKey =
+      record.seal_mode === "idb-fallback" ? null : await getOrCreateDeviceKey();
     const secrets = await unsealSecrets(
       deviceKey,
+      record.seal_mode,
       record.iv,
       record.sealed_secrets,
     );
@@ -313,6 +337,7 @@ export async function updatePersistedRefreshToken(
     await tx(SESSION_STORE, "readwrite", (store) =>
       store.put({
         ...record,
+        seal_mode: sealed.seal_mode,
         iv: sealed.iv,
         sealed_secrets: sealed.ciphertext,
       } satisfies StoredSessionRecord),
@@ -349,13 +374,11 @@ export async function markPersistedSessionLocked(): Promise<void> {
       (store) => store.get(ACTIVE_SESSION_KEY),
     );
     if (!record) return;
-    const deviceKey = await getOrCreateDeviceKey();
-    if (!deviceKey) {
-      await clearPersistedSession();
-      return;
-    }
+    const deviceKey =
+      record.seal_mode === "idb-fallback" ? null : await getOrCreateDeviceKey();
     const secrets = await unsealSecrets(
       deviceKey,
+      record.seal_mode,
       record.iv,
       record.sealed_secrets,
     );
@@ -372,6 +395,7 @@ export async function markPersistedSessionLocked(): Promise<void> {
         ...record,
         locked: true,
         envelope_json: null,
+        seal_mode: sealed.seal_mode,
         iv: sealed.iv,
         sealed_secrets: sealed.ciphertext,
       } satisfies StoredSessionRecord),

@@ -17,6 +17,7 @@ import type {
 } from "../types";
 import {
   cardClass,
+  copyToClipboard,
   downloadBytes,
   errorMessage,
   ghostButtonClass,
@@ -69,16 +70,39 @@ function SecretRow({
   children?: ReactNode;
 }) {
   const [revealed, setRevealed] = useState(false);
+  const [copied, setCopied] = useState(false);
   if (!value) return null;
+
+  const handleRowCopy = () => {
+    void copyToClipboard(value, true, label).then((ok) => {
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }
+    });
+  };
+
   return (
-    <div className="px-4 py-3.5">
+    <div
+      role="button"
+      tabIndex={0}
+      title={`Click to copy ${label}`}
+      onClick={handleRowCopy}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handleRowCopy();
+        }
+      }}
+      className="group cursor-pointer px-4 py-3.5 transition-colors hover:bg-page/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-owl/25"
+    >
       <div className="flex items-start justify-between gap-4">
         <div className="min-w-0 flex-1">
           <div className="text-xs text-muted">{label}</div>
           <div
-            className={`mt-1 break-all text-sm text-ink ${
-              mono ? "font-mono" : ""
-            }`}
+            className={`mt-1 break-all text-sm ${
+              copied ? "text-safe" : "text-ink"
+            } ${mono ? "font-mono" : ""}`}
           >
             {revealed ? value : maskSecret(value, visibleTail)}
           </div>
@@ -87,11 +111,20 @@ function SecretRow({
           <button
             type="button"
             className={ghostButtonClass}
-            onClick={() => setRevealed((v) => !v)}
+            onClick={(e) => {
+              e.stopPropagation();
+              setRevealed((v) => !v);
+            }}
           >
             {revealed ? "Hide" : "Reveal"}
           </button>
-          <CopyButton value={value} label={label} sensitive />
+          <span
+            className={`${ghostButtonClass} ${
+              copied ? "text-safe" : "text-muted group-hover:text-ink"
+            }`}
+          >
+            {copied ? "Copied" : "Copy"}
+          </span>
         </div>
       </div>
       {children}
@@ -110,32 +143,63 @@ function TextRow({
   mono?: boolean;
   isUrl?: boolean;
 }) {
+  const [copied, setCopied] = useState(false);
   if (!value) return null;
+
+  const isExternalLink = isUrl && /^https?:\/\//i.test(value);
+  const handleRowCopy = () => {
+    void copyToClipboard(value, false, label).then((ok) => {
+      if (ok) {
+        setCopied(true);
+        setTimeout(() => setCopied(false), 1500);
+      }
+    });
+  };
+
   return (
-    <div className="flex items-start justify-between gap-4 px-4 py-3.5">
+    <div
+      role="button"
+      tabIndex={0}
+      title={`Click to copy ${label}`}
+      onClick={handleRowCopy}
+      onKeyDown={(e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          handleRowCopy();
+        }
+      }}
+      className="group flex cursor-pointer items-start justify-between gap-4 px-4 py-3.5 transition-colors hover:bg-page/70 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-owl/25"
+    >
       <div className="min-w-0 flex-1">
         <div className="text-xs text-muted">{label}</div>
-        {isUrl && /^https?:\/\//i.test(value) ? (
+        {isExternalLink ? (
           <a
             href={value}
             target="_blank"
             rel="noopener noreferrer"
-            className="mt-1 block break-all text-sm text-brand hover:underline"
+            onClick={(e) => e.stopPropagation()}
+            className="mt-1 inline-block break-all text-sm text-brand hover:underline"
           >
             {value}
           </a>
         ) : (
           <div
-            className={`mt-1 break-all text-sm text-ink ${
-              mono ? "font-mono" : ""
-            }`}
+            className={`mt-1 break-all text-sm ${
+              copied ? "text-safe" : "text-ink"
+            } ${mono ? "font-mono" : ""}`}
           >
             {value}
           </div>
         )}
       </div>
       <div className="shrink-0 pt-1">
-        <CopyButton value={value} label={label} />
+        <span
+          className={`${ghostButtonClass} ${
+            copied ? "text-safe" : "text-muted group-hover:text-ink"
+          }`}
+        >
+          {copied ? "Copied" : "Copy"}
+        </span>
       </div>
     </div>
   );

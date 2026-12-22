@@ -320,14 +320,8 @@ export function Sidebar(props: {
                       Decrypt failed
                     </p>
                   ) : null}
-                  {vault.metadata ? (
-                    <div
-                      className={`items-center gap-0.5 px-2 pb-1.5 ${
-                        isSelected
-                          ? "flex"
-                          : "hidden group-focus-within:flex group-hover:flex"
-                      }`}
-                    >
+                  {isSelected && vault.metadata ? (
+                    <div className="flex items-center gap-0.5 px-2 pb-1.5">
                       <button
                         type="button"
                         title="Share vault"

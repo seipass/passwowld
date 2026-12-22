@@ -89,38 +89,118 @@ function downloadBlob(filename: string, blob: Blob): void {
   URL.revokeObjectURL(url);
 }
 
+export interface ToastPayload {
+  message: string;
+  tone?: "default" | "success" | "error";
+}
+
+export const TOAST_EVENT = "passwowld:toast";
+
+export function showToast(
+  message: string,
+  tone: "default" | "success" | "error" = "default",
+): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(
+    new CustomEvent<ToastPayload>(TOAST_EVENT, { detail: { message, tone } }),
+  );
+}
+
 let clipboardClearTimer: ReturnType<typeof setTimeout> | null = null;
 
+function fallbackExecCommandCopy(value: string): boolean {
+  if (typeof document === "undefined") return false;
+  const textarea = document.createElement("textarea");
+  textarea.value = value;
+  textarea.setAttribute("readonly", "");
+  textarea.style.position = "fixed";
+  textarea.style.top = "-9999px";
+  textarea.style.left = "-9999px";
+  textarea.style.opacity = "0";
+  textarea.style.pointerEvents = "none";
+
+  const activeEl = document.activeElement as HTMLElement | null;
+  const selection = document.getSelection();
+  const savedRange =
+    selection && selection.rangeCount > 0 ? selection.getRangeAt(0) : null;
+
+  document.body.appendChild(textarea);
+  textarea.focus({ preventScroll: true });
+  textarea.select();
+  textarea.setSelectionRange(0, value.length);
+
+  let ok = false;
+  try {
+    ok = document.execCommand("copy");
+  } catch {
+    ok = false;
+  } finally {
+    document.body.removeChild(textarea);
+    if (savedRange && selection) {
+      selection.removeAllRanges();
+      selection.addRange(savedRange);
+    }
+    activeEl?.focus?.({ preventScroll: true });
+  }
+  return ok;
+}
+
 /**
- * Copies text to clipboard and optionally schedules a 30-second auto-clear
- * for sensitive secrets (passwords, TOTP codes, CVV, PIN, API secrets, keys).
+ * Copies text to clipboard (with a synchronous execCommand fallback for
+ * non-HTTPS LAN / Tailscale origins where `navigator.clipboard` is unavailable)
+ * and optionally schedules a 30-second auto-clear for sensitive secrets.
  */
 export async function copyToClipboard(
   value: string,
   sensitive = false,
+  label?: string,
 ): Promise<boolean> {
-  try {
-    await navigator.clipboard.writeText(value);
-  } catch {
+  let ok = false;
+  if (typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
+    try {
+      await navigator.clipboard.writeText(value);
+      ok = true;
+    } catch {
+      ok = fallbackExecCommandCopy(value);
+    }
+  } else {
+    ok = fallbackExecCommandCopy(value);
+  }
+
+  if (!ok) {
+    showToast("Could not copy to clipboard", "error");
     return false;
   }
+
+  if (label) {
+    showToast(
+      sensitive ? `Copied ${label} (clears in 30s)` : `Copied ${label}`,
+      "success",
+    );
+  } else {
+    showToast(
+      sensitive ? "Copied (clears in 30s)" : "Copied to clipboard",
+      "success",
+    );
+  }
+
   if (clipboardClearTimer !== null) {
     clearTimeout(clipboardClearTimer);
     clipboardClearTimer = null;
   }
-  if (sensitive) {
+  if (sensitive && typeof navigator !== "undefined" && navigator.clipboard?.writeText) {
     const copied = value;
     clipboardClearTimer = setTimeout(() => {
       clipboardClearTimer = null;
       void (async () => {
         try {
-          if (navigator.clipboard.readText) {
+          if (navigator.clipboard?.readText) {
             const current = await navigator.clipboard.readText();
             if (current === copied) {
               await navigator.clipboard.writeText("");
             }
           } else {
-            await navigator.clipboard.writeText("");
+            await navigator.clipboard?.writeText("");
           }
         } catch {
           // Best-effort clipboard clear; browser may deny unfocused read/write.

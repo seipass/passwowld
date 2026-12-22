@@ -22,7 +22,7 @@ import { Sidebar, type NavSection } from "./components/Sidebar";
 import { TrashView } from "./components/TrashView";
 import { VaultSharingModal } from "./components/VaultSharingModal";
 import { WatchtowerView } from "./components/WatchtowerView";
-import { ErrorBanner } from "./components/ui";
+import { ErrorBanner, ToastHost } from "./components/ui";
 import {
   clearPersistedSession,
   clearQuickPin,
@@ -106,8 +106,8 @@ export default function App() {
   );
   const [autoLockMinutes, setAutoLockMinutes] = useState<number>(() => {
     const raw = localStorage.getItem(LS_AUTO_LOCK_MIN);
-    const parsed = raw !== null ? Number(raw) : 15;
-    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 15;
+    const parsed = raw !== null ? Number(raw) : 0;
+    return Number.isFinite(parsed) && parsed >= 0 ? parsed : 0;
   });
 
   const [session, setSession] = useState<Session | null>(null);
@@ -197,6 +197,24 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setShowCommandPalette((v) => !v);
+        return;
+      }
+      if (
+        e.key === "/" &&
+        !e.metaKey &&
+        !e.ctrlKey &&
+        !e.altKey &&
+        !(
+          e.target instanceof HTMLInputElement ||
+          e.target instanceof HTMLTextAreaElement ||
+          e.target instanceof HTMLSelectElement ||
+          (e.target instanceof HTMLElement && e.target.isContentEditable)
+        )
+      ) {
+        e.preventDefault();
+        const el = document.getElementById("item-search") as HTMLInputElement | null;
+        el?.focus();
+        el?.select();
       }
     };
     window.addEventListener("keydown", onKey);
@@ -1891,6 +1909,8 @@ export default function App() {
       {showGenerator ? (
         <GeneratorModal onClose={() => setShowGenerator(false)} />
       ) : null}
+
+      <ToastHost />
 
       {showCommandPalette && screen === "vault" ? (
         <CommandPalette

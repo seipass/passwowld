@@ -75,7 +75,7 @@ import {
   type VaultBackend,
 } from "./protocol";
 
-const DEFAULT_AUTO_LOCK_MS = 15 * 60 * 1000;
+const DEFAULT_AUTO_LOCK_MS = 0;
 
 export class VaultService implements VaultBackend {
   private client: PasswowldClient | null = null;
@@ -135,7 +135,8 @@ export class VaultService implements VaultBackend {
       !persisted.locked &&
       persisted.envelopeJson !== null &&
       persisted.sessionKeyB64 !== null &&
-      Date.now() - persisted.lastActiveAt <= this.autoLockMs;
+      (this.autoLockMs === 0 ||
+        Date.now() - persisted.lastActiveAt <= this.autoLockMs);
 
     if (withinWindow && persisted.envelopeJson && persisted.sessionKeyB64) {
       try {
@@ -181,7 +182,7 @@ export class VaultService implements VaultBackend {
 
   checkAutoLock(): boolean {
     if (!this.isUnlocked()) return false;
-    if (Date.now() - this.lastActivityMs >= this.autoLockMs) {
+    if (this.autoLockMs > 0 && Date.now() - this.lastActivityMs >= this.autoLockMs) {
       this.lock();
       return true;
     }
