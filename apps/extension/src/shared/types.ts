@@ -14,6 +14,7 @@ export interface Argon2ParamsDto {
 export interface LoginPrepareResponse {
   account_salt_b64: string;
   argon2: Argon2ParamsDto;
+  kdf_version?: number;
 }
 
 export interface LoginStartResponse {

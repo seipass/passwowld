@@ -92,3 +92,10 @@ bun run dev          # http://localhost:5173
 ## ライセンス (License)
 
 Passwowld は [MIT License](LICENSE) の下で公開されています。
+
+
+## Authentication & Session UX (v2)
+
+- **Email + Master Password only**: New accounts use v2 password-only Argon2id + HKDF-SHA256 + OPAQUE authentication across Web, Browser Extension, and Android (legacy v1 2SKD accounts remain fully supported and can upgrade to v2 via Master Password change in Settings).
+- **Optional Recovery Key (`PW1-...`)**: Kept as an offline zero-knowledge recovery kit so you can reset a forgotten master password without losing your encrypted vaults.
+- **Persistent Auto-Unlock**: Unlocked sessions persist across page reloads and browser/SW restarts within your auto-lock window using Rust-encrypted `SessionEnvelope`s sealed under a non-extractable device key (WebCrypto AES-GCM / Android Keystore). Once locked, unlock with Quick PIN, biometrics, or Master Password.

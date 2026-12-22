@@ -286,7 +286,7 @@ export type PopupMessage =
       serverUrl: string;
       email: string;
       masterPassword: string;
-      secretKey: string;
+      secretKey?: string;
       deviceName?: string;
     }
   | {
@@ -356,6 +356,10 @@ export type PopupResponse =
       loginStatus: "requires_2fa";
       challengeId: string;
       methods: string[];
+    }
+  | {
+      ok: true;
+      loginStatus: "requires_legacy_secret_key";
     }
   | { ok: true; vaults: PopupVaultSummary[] }
   | { ok: true; items: PopupItemSummary[] }

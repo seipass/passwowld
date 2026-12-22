@@ -89,11 +89,12 @@ export interface VaultBackend {
     serverUrl: string;
     email: string;
     masterPassword: string;
-    secretKey: string;
+    secretKey?: string;
     deviceName: string;
   }): Promise<
     | { status: "authenticated"; syncStatus: SyncStatus }
     | { status: "requires_2fa"; challengeId: string; methods: string[] }
+    | { status: "requires_legacy_secret_key" }
   >;
   login2fa(challengeId: string, code: string): Promise<SyncStatus>;
   unlockWithPin(pin: string): Promise<SyncStatus>;
@@ -764,6 +765,12 @@ export async function handlePopupMessage(
             loginStatus: "requires_2fa",
             challengeId: result.challengeId,
             methods: result.methods,
+          };
+        }
+        if (result.status === "requires_legacy_secret_key") {
+          return {
+            ok: true,
+            loginStatus: "requires_legacy_secret_key",
           };
         }
         return {

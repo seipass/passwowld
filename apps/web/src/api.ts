@@ -24,7 +24,13 @@ import type {
   PasswordChangeFinishResponse,
   PasswordChangePrepareResponse,
   PasswordChangeStartResponse,
+  RecoverFinishRequest,
+  RecoverFinishResponse,
+  RecoverPrepareResponse,
+  RecoverStartResponse,
+  RecoveryKeyStatusResponse,
   RefreshResponse,
+  SetRecoveryKeyRequest,
   RegisterFinishResponse,
   RegisterPrepareResponse,
   RegisterStartResponse,
@@ -68,6 +74,7 @@ export class ApiClient {
   private accessToken: string | null = null;
   private refreshToken: string | null = null;
   private refreshInFlight: Promise<boolean> | null = null;
+  onTokensRotated?: (accessToken: string, refreshToken: string) => void;
 
   constructor(baseUrl: string) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
@@ -76,6 +83,14 @@ export class ApiClient {
   setTokens(accessToken: string, refreshToken: string): void {
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
+  }
+
+  setRefreshToken(refreshToken: string): void {
+    this.refreshToken = refreshToken;
+  }
+
+  getRefreshToken(): string | null {
+    return this.refreshToken;
   }
 
   clearTokens(): void {
@@ -174,6 +189,7 @@ export class ApiClient {
             { method: "POST", body: JSON.stringify({ refresh_token: token }) },
           );
           this.setTokens(res.access_token, res.refresh_token);
+          this.onTokensRotated?.(res.access_token, res.refresh_token);
           return true;
         } catch {
           this.clearTokens();
@@ -335,6 +351,51 @@ export class ApiClient {
     body: PasswordChangeFinishRequest,
   ): Promise<PasswordChangeFinishResponse> {
     return this.post("/v1/auth/password/finish", body, true);
+  }
+
+  // -------------------------------------------------------------------------
+  // Recovery Key & Zero-Knowledge Account Recovery endpoints (v2)
+  // -------------------------------------------------------------------------
+
+  getRecoveryKeyStatus(): Promise<RecoveryKeyStatusResponse> {
+    return this.request<RecoveryKeyStatusResponse>(
+      "/v1/auth/recovery-key/status",
+    );
+  }
+
+  setRecoveryKey(
+    body: SetRecoveryKeyRequest,
+  ): Promise<RecoveryKeyStatusResponse> {
+    return this.request<RecoveryKeyStatusResponse>("/v1/auth/recovery-key", {
+      method: "PUT",
+      body: JSON.stringify(body),
+    });
+  }
+
+  recoverPrepare(email: string): Promise<RecoverPrepareResponse> {
+    return this.post("/v1/auth/recover/prepare", { email }, false);
+  }
+
+  recoverStart(
+    email: string,
+    recoveryKeyVerifierB64: string,
+    registrationRequestB64: string,
+  ): Promise<RecoverStartResponse> {
+    return this.post(
+      "/v1/auth/recover/start",
+      {
+        email,
+        recovery_key_verifier_b64: recoveryKeyVerifierB64,
+        registration_request_b64: registrationRequestB64,
+      },
+      false,
+    );
+  }
+
+  recoverFinish(
+    body: RecoverFinishRequest,
+  ): Promise<RecoverFinishResponse> {
+    return this.post("/v1/auth/recover/finish", body, false);
   }
 
   // -------------------------------------------------------------------------

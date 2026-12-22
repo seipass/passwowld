@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { PasswowldClient } from "@passwowld/wasm";
 import { ApiClient, ApiError } from "./api";
-import { AuthView, EmergencyKitScreen } from "./components/AuthView";
+import { AuthView, RecoveryKitModal, type AuthTab } from "./components/AuthView";
 import { PasswowldOwlIcon, PasswowldWordmark } from "./components/Brand";
 import { CommandPalette } from "./components/CommandPalette";
 import { GeneratorModal } from "./components/GeneratorModal";
@@ -24,14 +24,20 @@ import { VaultSharingModal } from "./components/VaultSharingModal";
 import { WatchtowerView } from "./components/WatchtowerView";
 import { ErrorBanner } from "./components/ui";
 import {
+  clearPersistedSession,
   clearQuickPin,
   loadCache,
+  loadPersistedSession,
   loadQuickPin,
+  markPersistedSessionLocked,
   MAX_QUICK_PIN_ATTEMPTS,
   recordQuickPinFailure,
   resetQuickPinFailures,
   saveCache,
+  savePersistedSession,
   saveQuickPin,
+  touchPersistedSessionActivity,
+  updatePersistedRefreshToken,
 } from "./db";
 import type {
   AuthenticatedLoginResponse,
@@ -42,7 +48,6 @@ import type {
   ItemEntry,
   ItemKindType,
   QuickPinEnvelope,
-  RegisterPrepareResponse,
   VaultEntry,
   VaultMetadata,
 } from "./types";
@@ -72,16 +77,9 @@ interface Session {
   client: PasswowldClient;
   accountId: string;
   email: string;
+  accountSaltB64: string;
+  kdfVersion: number;
   accountKeyVersion: number;
-}
-
-interface PendingRegistration {
-  prepare: RegisterPrepareResponse;
-  email: string;
-  masterPassword: string;
-  secretKey: string;
-  initialVaultName: string;
-  kit: EmergencyKit;
 }
 
 interface EditorState {
@@ -92,7 +90,7 @@ interface EditorState {
   initialItem: ItemData;
 }
 
-type Screen = "auth" | "emergency-kit" | "locked" | "vault";
+type Screen = "auth" | "locked" | "vault";
 type SyncStatus = "idle" | "syncing" | "error";
 
 export default function App() {
@@ -135,19 +133,25 @@ export default function App() {
   const [lockError, setLockError] = useState<string | null>(null);
   const [lockBusy, setLockBusy] = useState(false);
 
-  // Auth state
-  const [authTab, setAuthTab] = useState<"login" | "register">("login");
+  // Auth & boot-restore state
+  const [restoringSession, setRestoringSession] = useState(true);
+  const [authTab, setAuthTab] = useState<AuthTab>("login");
   const [authError, setAuthError] = useState<string | null>(null);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
   const [authBusy, setAuthBusy] = useState(false);
-  const [pendingRegistration, setPendingRegistration] =
-    useState<PendingRegistration | null>(null);
+  const [requireLegacySecretKey, setRequireLegacySecretKey] = useState(false);
+  const [recoveryKitModal, setRecoveryKitModal] = useState<{
+    kit: EmergencyKit;
+    title?: string;
+  } | null>(null);
   const [twoFactorChallenge, setTwoFactorChallenge] = useState<{
     challengeId: string;
     methods: string[];
     api: ApiClient;
     client: PasswowldClient;
     email: string;
+    accountSaltB64: string;
+    kdfVersion: number;
   } | null>(null);
 
   // Workspace UI state
@@ -342,6 +346,11 @@ export default function App() {
           // Best-effort.
         }
         try {
+          await clearPersistedSession();
+        } catch {
+          // Best-effort.
+        }
+        try {
           await current.api.logout();
         } catch {
           current.api.clearTokens();
@@ -369,6 +378,7 @@ export default function App() {
     } catch {
       // Already locked.
     }
+    await markPersistedSessionLocked();
     clearDecryptedMemory();
     setLockError(null);
     const pinRecord = await loadQuickPin(current.api.baseUrl, current.accountId);
@@ -381,15 +391,23 @@ export default function App() {
     setScreen("locked");
   }, [clearDecryptedMemory]);
 
-  // Idle auto-lock timer
+  // Idle auto-lock timer + periodic activity timestamp persistence
   useEffect(() => {
-    if (screen !== "vault" || autoLockMinutes <= 0) return;
-    let timer: ReturnType<typeof setTimeout>;
+    if (screen !== "vault") return;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let lastTouched = 0;
     const reset = () => {
-      clearTimeout(timer);
-      timer = setTimeout(() => {
-        void lockVault();
-      }, autoLockMinutes * 60_000);
+      const now = Date.now();
+      if (now - lastTouched >= 15_000) {
+        lastTouched = now;
+        void touchPersistedSessionActivity();
+      }
+      if (autoLockMinutes > 0) {
+        clearTimeout(timer);
+        timer = setTimeout(() => {
+          void lockVault();
+        }, autoLockMinutes * 60_000);
+      }
     };
     const events: (keyof WindowEventMap)[] = [
       "pointerdown",
@@ -400,7 +418,7 @@ export default function App() {
     events.forEach((ev) => window.addEventListener(ev, reset, { passive: true }));
     reset();
     return () => {
-      clearTimeout(timer);
+      if (timer !== undefined) clearTimeout(timer);
       events.forEach((ev) => window.removeEventListener(ev, reset));
     };
   }, [screen, autoLockMinutes, lockVault]);
@@ -490,7 +508,135 @@ export default function App() {
   }, [search, items, screen]);
 
   // -------------------------------------------------------------------------
-  // Auth handlers (register, login, 2FA challenge, Quick PIN unlock)
+  // Boot-time persistent session restoration (auto-unlock within window)
+  // -------------------------------------------------------------------------
+
+  const bootRestoredRef = useRef(false);
+  useEffect(() => {
+    if (!wasmReady || bootRestoredRef.current) return;
+    bootRestoredRef.current = true;
+    let cancelled = false;
+    (async () => {
+      try {
+        const persisted = await loadPersistedSession();
+        if (!persisted || cancelled) {
+          if (!cancelled) setRestoringSession(false);
+          return;
+        }
+        const api = new ApiClient(persisted.serverUrl);
+        api.setRefreshToken(persisted.refreshToken);
+        api.onTokensRotated = (_access, refresh) => {
+          void updatePersistedRefreshToken(refresh);
+        };
+        const client = await getClient();
+        setServerUrl(persisted.serverUrl);
+        setEmail(persisted.email);
+
+        const withinWindow =
+          !persisted.locked &&
+          persisted.envelopeJson !== null &&
+          persisted.sessionKeyB64 !== null &&
+          (autoLockMinutes === 0 ||
+            Date.now() - persisted.lastActiveAt <= autoLockMinutes * 60_000);
+
+        if (withinWindow && persisted.envelopeJson && persisted.sessionKeyB64) {
+          try {
+            client.restore_session_envelope(
+              persisted.sessionKeyB64,
+              persisted.envelopeJson,
+            );
+            const refreshed = await api.refresh();
+            if (!refreshed) {
+              client.lock();
+              await clearPersistedSession();
+              if (!cancelled) setRestoringSession(false);
+              return;
+            }
+            const restored: Session = {
+              api,
+              client,
+              accountId: persisted.accountId,
+              email: persisted.email,
+              accountSaltB64: persisted.accountSaltB64,
+              kdfVersion: persisted.kdfVersion,
+              accountKeyVersion: persisted.accountKeyVersion,
+            };
+            sessionRef.current = restored;
+            setSession(restored);
+            const pinRecord = await loadQuickPin(
+              persisted.serverUrl,
+              persisted.accountId,
+            );
+            setHasQuickPin(pinRecord !== null);
+            setRemainingPinAttempts(
+              pinRecord
+                ? Math.max(0, MAX_QUICK_PIN_ATTEMPTS - pinRecord.failed_attempts)
+                : MAX_QUICK_PIN_ATTEMPTS,
+            );
+            const cached = await loadCache(
+              persisted.serverUrl,
+              persisted.accountId,
+            );
+            if (cached) {
+              applyEnvelopes(client, cached.vaults, cached.items);
+              lastSyncSeqRef.current = cached.last_sync_seq;
+              setLastSyncSeq(cached.last_sync_seq);
+            }
+            void touchPersistedSessionActivity();
+            if (!cancelled) {
+              setNav({ type: "all" });
+              setScreen("vault");
+              setRestoringSession(false);
+            }
+            void sync();
+            return;
+          } catch {
+            try {
+              client.lock();
+            } catch {
+              // ignore
+            }
+          }
+        }
+
+        // Session exists but is locked or outside auto-lock window -> LockScreen
+        await markPersistedSessionLocked();
+        const lockedSession: Session = {
+          api,
+          client,
+          accountId: persisted.accountId,
+          email: persisted.email,
+          accountSaltB64: persisted.accountSaltB64,
+          kdfVersion: persisted.kdfVersion,
+          accountKeyVersion: persisted.accountKeyVersion,
+        };
+        sessionRef.current = lockedSession;
+        setSession(lockedSession);
+        const pinRecord = await loadQuickPin(
+          persisted.serverUrl,
+          persisted.accountId,
+        );
+        setHasQuickPin(pinRecord !== null);
+        setRemainingPinAttempts(
+          pinRecord
+            ? Math.max(0, MAX_QUICK_PIN_ATTEMPTS - pinRecord.failed_attempts)
+            : MAX_QUICK_PIN_ATTEMPTS,
+        );
+        if (!cancelled) {
+          setScreen("locked");
+          setRestoringSession(false);
+        }
+      } catch {
+        if (!cancelled) setRestoringSession(false);
+      }
+    })();
+    return () => {
+      cancelled = true;
+    };
+  }, [wasmReady, autoLockMinutes, applyEnvelopes, sync]);
+
+  // -------------------------------------------------------------------------
+  // Auth handlers (register, login, recovery, 2FA, Quick PIN / password unlock)
   // -------------------------------------------------------------------------
 
   const completeAuthenticatedSession = async (
@@ -498,6 +644,8 @@ export default function App() {
     client: PasswowldClient,
     loginEmail: string,
     payload: AuthenticatedLoginResponse,
+    accountSaltB64: string,
+    kdfVersion: number,
   ) => {
     client.unlock_with_bundle(
       payload.account_id,
@@ -506,18 +654,36 @@ export default function App() {
       payload.wrapped_identity_priv_b64,
     );
     api.setTokens(payload.access_token, payload.refresh_token);
+    api.onTokensRotated = (_access, refresh) => {
+      void updatePersistedRefreshToken(refresh);
+    };
     persistConnectionPrefs(api.baseUrl, loginEmail);
+
+    await savePersistedSession({
+      serverUrl: api.baseUrl,
+      accountId: payload.account_id,
+      email: loginEmail,
+      accountSaltB64,
+      kdfVersion,
+      accountKeyVersion: payload.account_key_version,
+      refreshToken: payload.refresh_token,
+      exportEnvelope: (sessionKeyB64) =>
+        client.export_session_envelope(sessionKeyB64),
+    });
 
     const newSession: Session = {
       api,
       client,
       accountId: payload.account_id,
       email: loginEmail,
+      accountSaltB64,
+      kdfVersion,
       accountKeyVersion: payload.account_key_version,
     };
     sessionRef.current = newSession;
     setSession(newSession);
     setTwoFactorChallenge(null);
+    setRequireLegacySecretKey(false);
 
     const pinRecord = await loadQuickPin(api.baseUrl, payload.account_id);
     setHasQuickPin(pinRecord !== null);
@@ -539,7 +705,7 @@ export default function App() {
     void sync();
   };
 
-  const handleRegisterPrepare = async (input: {
+  const handleRegister = async (input: {
     email: string;
     masterPassword: string;
     initialVaultName: string;
@@ -549,61 +715,65 @@ export default function App() {
     setAuthNotice(null);
     try {
       const api = new ApiClient(serverUrl);
-      const prepare = await api.registerPrepare(input.email);
-      const secretKey = await generateSecretKey();
-      const kit = await buildEmergencyKit(api.baseUrl, input.email, secretKey);
-      persistConnectionPrefs(api.baseUrl, input.email);
-      setPendingRegistration({
-        prepare,
-        email: input.email,
-        masterPassword: input.masterPassword,
-        secretKey,
-        initialVaultName: input.initialVaultName,
-        kit,
-      });
-      setScreen("emergency-kit");
-    } catch (err) {
-      setAuthError(errorMessage(err));
-    } finally {
-      setAuthBusy(false);
-    }
-  };
-
-  const handleRegisterFinish = async () => {
-    const pending = pendingRegistration;
-    if (!pending) return;
-    setAuthBusy(true);
-    setAuthError(null);
-    try {
-      const api = new ApiClient(serverUrl);
       const client = await getClient();
-      const registrationRequestB64 = client.begin_registration(
-        pending.email,
-        pending.masterPassword,
-        pending.secretKey,
-        pending.prepare.account_id,
-        pending.prepare.account_salt_b64,
-        JSON.stringify(pending.prepare.argon2),
+      const prepare = await api.registerPrepare(input.email);
+      const recoveryKey = await generateSecretKey();
+      const kit = await buildEmergencyKit(
+        api.baseUrl,
+        input.email,
+        recoveryKey,
+      );
+      persistConnectionPrefs(api.baseUrl, input.email);
+
+      const registrationRequestB64 = client.begin_registration_v2(
+        input.email,
+        input.masterPassword,
+        prepare.account_id,
+        prepare.account_salt_b64,
+        JSON.stringify(prepare.argon2),
+        recoveryKey,
       );
       const start = await api.registerStart(
-        pending.prepare.registration_id,
+        prepare.registration_id,
         registrationRequestB64,
       );
       const finishJson = client.finish_registration(
         start.registration_response_b64,
-        pending.initialVaultName,
+        input.initialVaultName,
         nowRfc3339(),
       );
       const finishFields = parseWasmJson<Record<string, unknown>>(finishJson);
-      await api.registerFinish(pending.prepare.registration_id, finishFields);
-      client.lock();
-      setPendingRegistration(null);
-      setEmail(pending.email);
-      setAuthTab("login");
-      setScreen("auth");
-      setAuthNotice(
-        "Account created. Log in with your master password and the secret key from your Emergency Kit.",
+      await api.registerFinish(prepare.registration_id, finishFields);
+
+      // Auto-login immediately (Proton Pass style — zero re-entry)
+      const loginPrep = await api.loginPrepare(input.email);
+      const credReq = client.begin_login_v2(
+        input.email,
+        input.masterPassword,
+        loginPrep.account_salt_b64,
+        JSON.stringify(loginPrep.argon2),
       );
+      const loginStart = await api.loginStart(input.email, credReq);
+      const credFin = client.finish_login(loginStart.credential_response_b64);
+      const loginFinish = await api.loginFinish(
+        loginStart.login_id,
+        credFin,
+        "Web",
+      );
+      if (loginFinish.status === "authenticated") {
+        await completeAuthenticatedSession(
+          api,
+          client,
+          input.email,
+          loginFinish,
+          loginPrep.account_salt_b64,
+          loginPrep.kdf_version ?? 2,
+        );
+        setRecoveryKitModal({
+          kit,
+          title: "Account created — save your optional Recovery Key",
+        });
+      }
     } catch (err) {
       setAuthError(errorMessage(err));
     } finally {
@@ -614,28 +784,50 @@ export default function App() {
   const handleLogin = async (input: {
     email: string;
     masterPassword: string;
-    secretKey: string;
+    secretKey?: string;
     deviceName: string;
   }) => {
     setAuthBusy(true);
     setAuthError(null);
     setAuthNotice(null);
     try {
-      if (!(await validateSecretKey(input.secretKey.trim()))) {
-        throw new Error(
-          "That secret key does not look valid. Check for typos — it starts with PW1-.",
-        );
-      }
       const api = new ApiClient(serverUrl);
       const client = await getClient();
       const prepare = await api.loginPrepare(input.email);
-      const credentialRequestB64 = client.begin_login(
-        input.email,
-        input.masterPassword,
-        input.secretKey.trim(),
-        prepare.account_salt_b64,
-        JSON.stringify(prepare.argon2),
-      );
+      const kdfVersion = prepare.kdf_version ?? 1;
+
+      let credentialRequestB64: string;
+      if (kdfVersion === 1) {
+        const trimmedSk = input.secretKey?.trim() ?? "";
+        if (!trimmedSk) {
+          setRequireLegacySecretKey(true);
+          setAuthNotice(
+            "This is a legacy v1 account. Enter your PW1-… Secret Key to unlock (you can upgrade to password-only login in Settings).",
+          );
+          return;
+        }
+        if (!(await validateSecretKey(trimmedSk))) {
+          throw new Error(
+            "That secret key does not look valid. Check for typos — it starts with PW1-.",
+          );
+        }
+        credentialRequestB64 = client.begin_login(
+          input.email,
+          input.masterPassword,
+          trimmedSk,
+          prepare.account_salt_b64,
+          JSON.stringify(prepare.argon2),
+        );
+      } else {
+        setRequireLegacySecretKey(false);
+        credentialRequestB64 = client.begin_login_v2(
+          input.email,
+          input.masterPassword,
+          prepare.account_salt_b64,
+          JSON.stringify(prepare.argon2),
+        );
+      }
+
       const start = await api.loginStart(input.email, credentialRequestB64);
       let credentialFinalizationB64: string;
       try {
@@ -644,7 +836,9 @@ export default function App() {
         );
       } catch {
         throw new Error(
-          "Login failed. Check your email, master password and secret key.",
+          kdfVersion === 1
+            ? "Login failed. Check your email, master password and secret key."
+            : "Login failed. Check your email and master password.",
         );
       }
       const finish = await api.loginFinish(
@@ -659,10 +853,89 @@ export default function App() {
           api,
           client,
           email: input.email,
+          accountSaltB64: prepare.account_salt_b64,
+          kdfVersion,
         });
         return;
       }
-      await completeAuthenticatedSession(api, client, input.email, finish);
+      await completeAuthenticatedSession(
+        api,
+        client,
+        input.email,
+        finish,
+        prepare.account_salt_b64,
+        kdfVersion,
+      );
+    } catch (err) {
+      setAuthError(errorMessage(err));
+    } finally {
+      setAuthBusy(false);
+    }
+  };
+
+  const handleRecover = async (input: {
+    email: string;
+    recoveryKey: string;
+    newMasterPassword: string;
+  }) => {
+    setAuthBusy(true);
+    setAuthError(null);
+    setAuthNotice(null);
+    try {
+      const trimmedRk = input.recoveryKey.trim();
+      if (!(await validateSecretKey(trimmedRk))) {
+        throw new Error(
+          "Invalid Recovery Key format or checksum. It starts with PW1-.",
+        );
+      }
+      const api = new ApiClient(serverUrl);
+      const client = await getClient();
+      const prep = await api.recoverPrepare(input.email);
+      const startReq = parseWasmJson<{
+        recovery_key_verifier_b64: string;
+        registration_request_b64: string;
+      }>(
+        client.begin_recovery_reset(
+          input.email,
+          input.newMasterPassword,
+          trimmedRk,
+          prep.account_id,
+          prep.account_salt_b64,
+          JSON.stringify(prep.argon2),
+        ),
+      );
+      const startRes = await api.recoverStart(
+        input.email,
+        startReq.recovery_key_verifier_b64,
+        startReq.registration_request_b64,
+      );
+      const finishPayload = parseWasmJson<{
+        registration_upload_b64: string;
+        wrapped_account_key_b64: string;
+        wrapped_identity_priv_b64: string;
+        wrapped_account_key_recovery_b64: string;
+        recovery_key_verifier_b64: string;
+        account_key_version: number;
+      }>(
+        client.finish_recovery_reset(
+          startRes.registration_response_b64,
+          startRes.wrapped_account_key_recovery_b64,
+          startRes.wrapped_identity_priv_b64,
+          startRes.account_key_version,
+        ),
+      );
+      await api.recoverFinish({
+        recovery_session_id: startRes.recovery_session_id,
+        ...finishPayload,
+      });
+
+      // Immediately log in with the new master password
+      setAuthTab("login");
+      await handleLogin({
+        email: input.email,
+        masterPassword: input.newMasterPassword,
+        deviceName: "Web",
+      });
     } catch (err) {
       setAuthError(errorMessage(err));
     } finally {
@@ -677,7 +950,14 @@ export default function App() {
     setAuthError(null);
     try {
       const payload = await ch.api.login2fa(ch.challengeId, code);
-      await completeAuthenticatedSession(ch.api, ch.client, ch.email, payload);
+      await completeAuthenticatedSession(
+        ch.api,
+        ch.client,
+        ch.email,
+        payload,
+        ch.accountSaltB64,
+        ch.kdfVersion,
+      );
     } catch (err) {
       setAuthError(errorMessage(err));
     } finally {
@@ -711,7 +991,7 @@ export default function App() {
         if (res.wiped) {
           setHasQuickPin(false);
           setLockError(
-            "Too many incorrect PIN attempts. Quick PIN has been wiped; please log in with your master password.",
+            "Too many incorrect PIN attempts. Quick PIN has been wiped; please unlock with your master password.",
           );
         } else {
           setLockError(`Incorrect PIN (${res.remaining} attempt(s) left).`);
@@ -721,6 +1001,31 @@ export default function App() {
       await resetQuickPinFailures(current.api.baseUrl, current.accountId);
       setRemainingPinAttempts(MAX_QUICK_PIN_ATTEMPTS);
 
+      // Ensure we have a live access token (e.g. after browser restart into LockScreen)
+      if (!current.api.hasTokens) {
+        const refreshed = await current.api.refresh();
+        if (!refreshed) {
+          current.client.lock();
+          void logoutCompletely("Your session expired. Please log in again.");
+          return;
+        }
+      }
+
+      const rt = current.api.getRefreshToken();
+      if (rt) {
+        await savePersistedSession({
+          serverUrl: current.api.baseUrl,
+          accountId: current.accountId,
+          email: current.email,
+          accountSaltB64: current.accountSaltB64,
+          kdfVersion: current.kdfVersion,
+          accountKeyVersion: current.accountKeyVersion,
+          refreshToken: rt,
+          exportEnvelope: (sessionKeyB64) =>
+            current.client.export_session_envelope(sessionKeyB64),
+        });
+      }
+
       const cached = await loadCache(current.api.baseUrl, current.accountId);
       if (cached) {
         applyEnvelopes(current.client, cached.vaults, cached.items);
@@ -729,6 +1034,76 @@ export default function App() {
       }
       setScreen("vault");
       void sync();
+    } finally {
+      setLockBusy(false);
+    }
+  };
+
+  const handleUnlockWithPassword = async (
+    masterPassword: string,
+    legacySecretKey?: string,
+  ) => {
+    const current = sessionRef.current;
+    if (!current) return;
+    setLockBusy(true);
+    setLockError(null);
+    try {
+      const api = new ApiClient(current.api.baseUrl);
+      const client = await getClient();
+      const prepare = await api.loginPrepare(current.email);
+      const kdfVersion = prepare.kdf_version ?? 1;
+      let credentialRequestB64: string;
+      if (kdfVersion === 1) {
+        const sk = legacySecretKey?.trim() ?? "";
+        if (!(await validateSecretKey(sk))) {
+          throw new Error("Invalid legacy Secret Key (starts with PW1-).");
+        }
+        credentialRequestB64 = client.begin_login(
+          current.email,
+          masterPassword,
+          sk,
+          prepare.account_salt_b64,
+          JSON.stringify(prepare.argon2),
+        );
+      } else {
+        credentialRequestB64 = client.begin_login_v2(
+          current.email,
+          masterPassword,
+          prepare.account_salt_b64,
+          JSON.stringify(prepare.argon2),
+        );
+      }
+      const start = await api.loginStart(current.email, credentialRequestB64);
+      let credFin: string;
+      try {
+        credFin = client.finish_login(start.credential_response_b64);
+      } catch {
+        throw new Error("Incorrect master password.");
+      }
+      const finish = await api.loginFinish(start.login_id, credFin, "Web");
+      if (finish.status === "requires_2fa") {
+        setTwoFactorChallenge({
+          challengeId: finish.challenge_id,
+          methods: finish.methods,
+          api,
+          client,
+          email: current.email,
+          accountSaltB64: prepare.account_salt_b64,
+          kdfVersion,
+        });
+        setScreen("auth");
+        return;
+      }
+      await completeAuthenticatedSession(
+        api,
+        client,
+        current.email,
+        finish,
+        prepare.account_salt_b64,
+        kdfVersion,
+      );
+    } catch (err) {
+      setLockError(errorMessage(err));
     } finally {
       setLockBusy(false);
     }
@@ -1229,6 +1604,8 @@ export default function App() {
                       api={session.api}
                       client={session.client}
                       email={session.email}
+                      accountSaltB64={session.accountSaltB64}
+                      kdfVersion={session.kdfVersion}
                       accountKeyVersion={session.accountKeyVersion}
                       autoLockMinutes={autoLockMinutes}
                       onAutoLockChange={(minutes) => {
@@ -1252,10 +1629,11 @@ export default function App() {
                         );
                         setHasQuickPin(false);
                       }}
-                      onPasswordChanged={(newVersion) => {
+                      onPasswordChanged={(newVersion, newKdfVersion) => {
                         const updated: Session = {
                           ...session,
                           accountKeyVersion: newVersion,
+                          kdfVersion: newKdfVersion,
                         };
                         sessionRef.current = updated;
                         setSession(updated);
@@ -1265,7 +1643,24 @@ export default function App() {
                         );
                         setHasQuickPin(false);
                         setRemainingPinAttempts(MAX_QUICK_PIN_ATTEMPTS);
+                        const rt = session.api.getRefreshToken();
+                        if (rt) {
+                          void savePersistedSession({
+                            serverUrl: session.api.baseUrl,
+                            accountId: session.accountId,
+                            email: session.email,
+                            accountSaltB64: session.accountSaltB64,
+                            kdfVersion: newKdfVersion,
+                            accountKeyVersion: newVersion,
+                            refreshToken: rt,
+                            exportEnvelope: (sk) =>
+                              session.client.export_session_envelope(sk),
+                          });
+                        }
                       }}
+                      onShowRecoveryKit={(kit, title) =>
+                        setRecoveryKitModal({ kit, title })
+                      }
                     />
                   </div>
                 </div>
@@ -1423,14 +1818,25 @@ export default function App() {
               </div>
             ) : null}
 
-            {screen === "auth" ? (
+            {restoringSession && !wasmError ? (
+              <div className="mx-auto mt-16 flex max-w-xs flex-col items-center gap-3 text-center">
+                <PasswowldOwlIcon size={36} className="animate-pulse" />
+                <p className="text-sm text-muted">Restoring session…</p>
+              </div>
+            ) : screen === "auth" ? (
               <AuthView
                 tab={authTab}
-                onTabChange={setAuthTab}
+                onTabChange={(next) => {
+                  setAuthTab(next);
+                  setAuthError(null);
+                  setAuthNotice(null);
+                }}
                 serverUrl={serverUrl}
                 onServerUrlChange={setServerUrl}
                 email={email}
                 onEmailChange={setEmail}
+                requireLegacySecretKey={requireLegacySecretKey}
+                onClearLegacySecretKey={() => setRequireLegacySecretKey(false)}
                 busy={authBusy}
                 wasmReady={wasmReady}
                 error={authError}
@@ -1450,42 +1856,37 @@ export default function App() {
                 }}
                 onSubmit2fa={(code) => void handleSubmit2fa(code)}
                 onLogin={(input) => void handleLogin(input)}
-                onRegister={(input) => void handleRegisterPrepare(input)}
+                onRegister={(input) => void handleRegister(input)}
+                onRecover={(input) => void handleRecover(input)}
               />
             ) : null}
 
-            {screen === "emergency-kit" && pendingRegistration ? (
-              <EmergencyKitScreen
-                kit={pendingRegistration.kit}
-                busy={authBusy}
-                error={authError}
-                onContinue={() => void handleRegisterFinish()}
-                onCancel={() => {
-                  setPendingRegistration(null);
-                  setScreen("auth");
-                }}
-              />
-            ) : null}
-
-            {screen === "locked" && session ? (
+            {!restoringSession && screen === "locked" && session ? (
               <LockScreen
                 email={session.email}
+                kdfVersion={session.kdfVersion}
                 hasQuickPin={hasQuickPin}
                 remainingPinAttempts={remainingPinAttempts}
                 busy={lockBusy}
                 error={lockError}
                 onUnlockWithPin={(pin) => void handleUnlockWithPin(pin)}
-                onUseFullLogin={() => {
-                  setEmail(session.email);
-                  setAuthTab("login");
-                  setScreen("auth");
-                }}
+                onUnlockWithPassword={(pw, sk) =>
+                  void handleUnlockWithPassword(pw, sk)
+                }
                 onLogout={() => void logoutCompletely()}
               />
             ) : null}
           </div>
         </div>
       )}
+
+      {recoveryKitModal ? (
+        <RecoveryKitModal
+          kit={recoveryKitModal.kit}
+          title={recoveryKitModal.title}
+          onClose={() => setRecoveryKitModal(null)}
+        />
+      ) : null}
 
       {showGenerator ? (
         <GeneratorModal onClose={() => setShowGenerator(false)} />

@@ -23,13 +23,16 @@ pub use dto::{
     LoginPrepareRequest, LoginPrepareResponse, LoginStartRequest, LoginStartResponse,
     LogoutRequest, PasswordChangeFinishRequest, PasswordChangeFinishResponse,
     PasswordChangePrepareResponse, PasswordChangeStartRequest, PasswordChangeStartResponse,
-    RefreshRequest, RefreshResponse, RegisterFinishRequest, RegisterFinishResponse,
-    RegisterPrepareRequest, RegisterPrepareResponse, RegisterStartRequest, RegisterStartResponse,
-    RevokeSessionsResponse, RotateVaultKeyMemberWrap, RotateVaultKeyRequest, ServerStatusResponse,
-    SessionInfo, SessionsListResponse, SseSyncAvailableEvent, SyncPullResponse, TotpConfirmRequest,
-    TotpConfirmResponse, TotpDisableRequest, TotpSetupResponse, TrashListResponse,
-    TwoFactorStatusResponse, UpdateVaultMemberRoleRequest, VaultConflictResponse,
-    VaultCreateRequest, VaultMemberInfo, VaultMembersResponse, VaultUpdateRequest, error_codes,
+    RecoverFinishRequest, RecoverFinishResponse, RecoverPrepareRequest, RecoverPrepareResponse,
+    RecoverStartRequest, RecoverStartResponse, RecoveryKeyStatusResponse, RefreshRequest,
+    RefreshResponse, RegisterFinishRequest, RegisterFinishResponse, RegisterPrepareRequest,
+    RegisterPrepareResponse, RegisterStartRequest, RegisterStartResponse, RevokeSessionsResponse,
+    RotateVaultKeyMemberWrap, RotateVaultKeyRequest, ServerStatusResponse, SessionInfo,
+    SessionsListResponse, SetRecoveryKeyRequest, SseSyncAvailableEvent, SyncPullResponse,
+    TotpConfirmRequest, TotpConfirmResponse, TotpDisableRequest, TotpSetupResponse,
+    TrashListResponse, TwoFactorStatusResponse, UpdateVaultMemberRoleRequest,
+    VaultConflictResponse, VaultCreateRequest, VaultMemberInfo, VaultMembersResponse,
+    VaultUpdateRequest, error_codes,
 };
 pub use state::{ApplyReport, ConflictStashEntry, SyncState};
 

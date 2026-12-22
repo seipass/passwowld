@@ -613,6 +613,9 @@ async fn phase_1a_end_to_end_vertical_slice() {
                 wrapped_vault_key_b64: b64(&wrapped_initial_vault_key),
                 ciphertext_b64: b64(&initial_vault_ciphertext),
             },
+            kdf_version: Some(1),
+            wrapped_account_key_recovery_b64: None,
+            recovery_key_verifier_b64: None,
         }),
     )
     .await;
@@ -1193,6 +1196,9 @@ async fn register_and_login(
                 wrapped_vault_key_b64: b64(&wrapped_vault_key),
                 ciphertext_b64: b64(&ciphertext),
             },
+            kdf_version: Some(1),
+            wrapped_account_key_recovery_b64: None,
+            recovery_key_verifier_b64: None,
         }),
     )
     .await;
@@ -1788,6 +1794,9 @@ async fn phase1b_master_password_change_revokes_other_sessions_and_preserves_vau
             wrapped_account_key_b64: b64(&[0u8; 73]),
             wrapped_identity_priv_b64: b64(&[0u8; 105]),
             account_key_version: 2,
+            new_kdf_version: None,
+            wrapped_account_key_recovery_b64: None,
+            recovery_key_verifier_b64: None,
         }),
     )
     .await;
@@ -1878,6 +1887,9 @@ async fn phase1b_master_password_change_revokes_other_sessions_and_preserves_vau
             wrapped_account_key_b64: b64(&rewrapped_ak),
             wrapped_identity_priv_b64: b64(&rewrapped_identity),
             account_key_version: 2,
+            new_kdf_version: None,
+            wrapped_account_key_recovery_b64: None,
+            recovery_key_verifier_b64: None,
         }),
     )
     .await;

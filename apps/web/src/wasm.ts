@@ -98,6 +98,14 @@ export async function validateSecretKey(input: string): Promise<boolean> {
   return mod.validate_secret_key(input);
 }
 
+export async function computeRecoveryVerifier(
+  recoveryKey: string,
+  accountSaltB64: string,
+): Promise<string> {
+  const mod = await loadModule();
+  return mod.compute_recovery_verifier(recoveryKey, accountSaltB64);
+}
+
 export async function buildEmergencyKit(
   serverUrl: string,
   email: string,

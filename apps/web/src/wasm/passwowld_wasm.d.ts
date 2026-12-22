@@ -20,6 +20,11 @@ export function sync_protocol_version(): number;
 export function generate_secret_key(): string;
 /** Validate the format/checksum of a user-entered Secret Key. */
 export function validate_secret_key(input: string): boolean;
+/** Compute the domain-separated Recovery Key verifier (base64) for server lookup. */
+export function compute_recovery_verifier(
+  recovery_key: string,
+  account_salt_b64: string,
+): string;
 
 /**
  * Build the Emergency Kit payload. Returns a JSON string:
@@ -203,6 +208,85 @@ export class PasswowldClient {
 
   /** Unlock the in-WASM key store from a Quick PIN-wrapped envelope. */
   unlock_with_quick_pin(pin: string, envelope_json: string): void;
+
+  /**
+   * Start v2 password-only OPAQUE registration (optional Recovery Key).
+   * Pass empty string for `recovery_key_opt` to skip recovery key creation.
+   * Returns `registration_request_b64`.
+   */
+  begin_registration_v2(
+    email: string,
+    master_password: string,
+    account_id: string,
+    account_salt_b64: string,
+    argon2_json: string,
+    recovery_key_opt: string,
+  ): string;
+
+  /** Start v2 password-only OPAQUE login. Returns `credential_request_b64`. */
+  begin_login_v2(
+    email: string,
+    master_password: string,
+    account_salt_b64: string,
+    argon2_json: string,
+  ): string;
+
+  /**
+   * Start v2 zero-knowledge Master Password change (also supports upgrading
+   * a legacy v1 account to v2 by supplying `legacy_secret_key_opt`).
+   */
+  password_change_start_v2(
+    email: string,
+    current_password: string,
+    new_password: string,
+    prepare_json: string,
+    legacy_secret_key_opt: string,
+  ): string;
+
+  /**
+   * Wrap the unlocked AccountKey under a Recovery Key (`PW1-...`) and return
+   * JSON `{ wrapped_account_key_recovery_b64, recovery_key_verifier_b64, account_key_version }`.
+   */
+  create_recovery_key_bundle(
+    recovery_key: string,
+    account_salt_b64: string,
+  ): string;
+
+  /**
+   * Begin zero-knowledge password recovery using a Recovery Key (`PW1-...`).
+   * Returns JSON `{ recovery_key_verifier_b64, registration_request_b64 }`.
+   */
+  begin_recovery_reset(
+    email: string,
+    new_master_password: string,
+    recovery_key: string,
+    account_id: string,
+    account_salt_b64: string,
+    argon2_json: string,
+  ): string;
+
+  /**
+   * Finish zero-knowledge password recovery: unwraps AccountKey & IdentityKeypair
+   * and re-wraps them under the new master password at `current_account_key_version + 1`.
+   */
+  finish_recovery_reset(
+    registration_response_b64: string,
+    wrapped_account_key_recovery_b64: string,
+    wrapped_identity_priv_b64: string,
+    current_account_key_version: number,
+  ): string;
+
+  /**
+   * Export an XChaCha20-Poly1305 encrypted SessionEnvelope wrapped under a
+   * device-local 32-byte `session_key_b64` for persistent auto-unlock.
+   */
+  export_session_envelope(session_key_b64: string): string;
+
+  /** Restore an unlocked WASM key store from a persisted `SessionEnvelope`. */
+  restore_session_envelope(
+    session_key_b64: string,
+    envelope_json: string,
+  ): void;
 
   /** Drop all key material held inside the WASM module. */
   lock(): void;

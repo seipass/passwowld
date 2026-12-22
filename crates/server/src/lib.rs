@@ -105,6 +105,14 @@ pub fn build_router(state: Arc<AppState>) -> Router {
         .route("/v1/auth/password/prepare", post(account::password_prepare))
         .route("/v1/auth/password/start", post(account::password_start))
         .route("/v1/auth/password/finish", post(account::password_finish))
+        .route(
+            "/v1/auth/recovery-key/status",
+            get(account::recovery_key_status),
+        )
+        .route("/v1/auth/recovery-key", put(account::set_recovery_key))
+        .route("/v1/auth/recover/prepare", post(auth::recover_prepare))
+        .route("/v1/auth/recover/start", post(auth::recover_start))
+        .route("/v1/auth/recover/finish", post(auth::recover_finish))
         .layer(middleware::from_fn_with_state(
             state.clone(),
             auth::ip_rate_limit,

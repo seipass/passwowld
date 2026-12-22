@@ -88,6 +88,7 @@ data class MainUiState(
     val errorMessage: String? = null,
     val statusMessage: String? = null,
     val pending2fa: PendingTwoFactor? = null,
+    val requireLegacySecretKey: Boolean = false,
     val vaults: List<VaultMetadata> = emptyList(),
     val items: List<Item> = emptyList(),
     val visibleItems: List<Item> = emptyList(),
@@ -129,15 +130,11 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
         _uiState.update { it.copy(errorMessage = null, statusMessage = null) }
     }
 
-    fun login(serverUrl: String, email: String, masterPassword: String, secretKey: String) {
+    fun login(serverUrl: String, email: String, masterPassword: String, secretKey: String = "") {
         val trimmedUrl = serverUrl.trim()
         val trimmedEmail = email.trim()
-        if (trimmedUrl.isBlank() || trimmedEmail.isBlank() || masterPassword.isBlank() || secretKey.isBlank()) {
-            _uiState.update { it.copy(errorMessage = "Please fill in server URL, email, password, and Secret Key.") }
-            return
-        }
-        if (!app.coreBridge.validateSecretKey(secretKey.trim())) {
-            _uiState.update { it.copy(errorMessage = "Invalid Secret Key format (expected PW1-...).") }
+        if (trimmedUrl.isBlank() || trimmedEmail.isBlank() || masterPassword.isBlank()) {
+            _uiState.update { it.copy(errorMessage = "Please fill in server URL, email, and master password.") }
             return
         }
 
@@ -146,12 +143,35 @@ class MainViewModel(private val app: PasswowldApp) : ViewModel() {
             try {
                 app.apiClient.baseUrl = trimmedUrl
                 val prepare = app.apiClient.loginPrepare(trimmedEmail)
+                val trimmedSk = secretKey.trim()
+                if (prepare.kdfVersion == 1) {
+                    if (trimmedSk.isBlank()) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                requireLegacySecretKey = true,
+                                errorMessage = "This is a legacy v1 account. Enter your PW1-… Secret Key to sign in.",
+                            )
+                        }
+                        return@launch
+                    }
+                    if (!app.coreBridge.validateSecretKey(trimmedSk)) {
+                        _uiState.update {
+                            it.copy(
+                                isLoading = false,
+                                requireLegacySecretKey = true,
+                                errorMessage = "Invalid legacy Secret Key format (expected PW1-...).",
+                            )
+                        }
+                        return@launch
+                    }
+                }
                 val prepareJson = PasswowldJson.encodeToString(prepare)
                 val startPayload = withContext(Dispatchers.Default) {
                     app.coreBridge.loginStart(
                         email = trimmedEmail,
                         masterPassword = masterPassword,
-                        secretKey = secretKey.trim(),
+                        secretKey = if (prepare.kdfVersion == 1) trimmedSk else "",
                         prepareJson = prepareJson,
                     )
                 }

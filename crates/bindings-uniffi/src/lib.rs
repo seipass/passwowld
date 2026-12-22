@@ -17,10 +17,12 @@ use base64::{
 };
 use passwowld_core_crypto::{
     AccountKey, Argon2Params, AttachmentAad, ClientLoginState, ClientRegistrationState,
-    IdentityKeypair, ItemAad, ItemKey, MasterKey, OpaquePasswordKey, SecretKey, SymmetricKey,
-    VaultAad, VaultKey, WrapAad, build_emergency_kit as core_build_emergency_kit,
-    client_login_start, client_register_start, decrypt_attachment as core_decrypt_attachment,
-    derive_root_secrets, encrypt_attachment as core_encrypt_attachment,
+    IdentityKeypair, ItemAad, ItemKey, MasterKey, OpaquePasswordKey, RECOVERY_ACCOUNT_KEY_PURPOSE,
+    SESSION_SNAPSHOT_PURPOSE, SecretKey, SymmetricKey, VaultAad, VaultKey, WrapAad,
+    build_emergency_kit as core_build_emergency_kit, client_login_start, client_register_start,
+    compute_recovery_key_verifier, decrypt_attachment as core_decrypt_attachment,
+    derive_recovery_wrapping_key, derive_root_secrets, derive_root_secrets_v2,
+    encrypt_attachment as core_encrypt_attachment,
     open_shared_vault_key as core_open_shared_vault_key,
     seal_vault_key_for_recipient as core_seal_vault_key_for_recipient, sha256_digest,
     unwrap_identity_keypair, unwrap_key, wrap_identity_keypair, wrap_key,
@@ -275,10 +277,56 @@ struct ApplySyncPageOutput {
 // Secret-holding state inside PasswowldNativeClient
 // ---------------------------------------------------------------------------
 
+const SESSION_ENVELOPE_VERSION: u32 = 1;
+
+#[derive(Debug, Serialize, Deserialize)]
+struct SessionEnvelopeJson {
+    version: u32,
+    account_id: Uuid,
+    account_key_version: u32,
+    wrapped_account_key_b64: String,
+    wrapped_identity_priv_b64: String,
+}
+
+#[derive(Debug, Serialize)]
+struct RecoveryKeyBundleJson {
+    wrapped_account_key_recovery_b64: String,
+    recovery_key_verifier_b64: String,
+    account_key_version: u32,
+}
+
+#[derive(Debug, Serialize)]
+struct RecoveryStartJson {
+    recovery_key_verifier_b64: String,
+    registration_request_b64: String,
+}
+
+#[derive(Debug, Serialize)]
+struct RecoveryFinishJson {
+    registration_upload_b64: String,
+    wrapped_account_key_b64: String,
+    wrapped_identity_priv_b64: String,
+    wrapped_account_key_recovery_b64: String,
+    recovery_key_verifier_b64: String,
+    account_key_version: u32,
+}
+
+struct PendingRecoveryReset {
+    account_id: Uuid,
+    account_salt: [u8; 16],
+    recovery_key: SecretKey,
+    new_master_key: MasterKey,
+    new_opaque_key: OpaquePasswordKey,
+    registration_state: ClientRegistrationState,
+}
+
 struct PendingRegistration {
     registration_id: Uuid,
     state: ClientRegistrationState,
     account_id: Uuid,
+    account_salt: [u8; 16],
+    kdf_version: u8,
+    recovery_key: Option<SecretKey>,
     account_key: AccountKey,
     identity: IdentityKeypair,
 }
@@ -305,6 +353,7 @@ struct ClientInner {
     pending_registration: Option<PendingRegistration>,
     pending_login: Option<ClientLoginState>,
     pending_password_change: Option<PendingPasswordChange>,
+    pending_recovery_reset: Option<PendingRecoveryReset>,
 }
 
 impl fmt::Debug for ClientInner {
@@ -351,6 +400,30 @@ impl ClientInner {
             &parsed_secret,
             &salt,
             to_argon2_params(argon2),
+        )
+        .map_err(crypto_err)?;
+        self.master_key = Some(derived.master_key.clone());
+        self.opaque_key = Some(derived.opaque_password_key.clone());
+        Ok(())
+    }
+
+    fn derive_v2(
+        &mut self,
+        email: &str,
+        master_password: &str,
+        account_salt_b64: &str,
+        argon2: Argon2ParamsDto,
+    ) -> Result<(), PasswowldUniffiError> {
+        let salt = parse_salt(account_salt_b64)?;
+        let derived = derive_root_secrets_v2(
+            email,
+            master_password,
+            &salt,
+            Argon2Params {
+                memory_kib: argon2.memory_kib,
+                iterations: argon2.iterations,
+                parallelism: argon2.parallelism,
+            },
         )
         .map_err(crypto_err)?;
         self.master_key = Some(derived.master_key.clone());
@@ -633,13 +706,33 @@ impl PasswowldNativeClient {
         let prepare: RegisterPrepareResponse =
             serde_json::from_str(&prepare_json).map_err(invalid_request)?;
         let mut inner = self.lock_inner()?;
-        inner.derive(
-            &email,
-            &master_password,
-            &secret_key,
-            &prepare.account_salt_b64,
-            prepare.argon2,
-        )?;
+        let account_salt = parse_salt(&prepare.account_salt_b64)?;
+        let recovery_key = if prepare.kdf_version == 2 {
+            inner.derive_v2(
+                &email,
+                &master_password,
+                &prepare.account_salt_b64,
+                prepare.argon2,
+            )?;
+            if secret_key.trim().is_empty() {
+                None
+            } else {
+                Some(SecretKey::parse(&secret_key).map_err(|e| {
+                    PasswowldUniffiError::InvalidSecretKey {
+                        detail: e.to_string(),
+                    }
+                })?)
+            }
+        } else {
+            inner.derive(
+                &email,
+                &master_password,
+                &secret_key,
+                &prepare.account_salt_b64,
+                prepare.argon2,
+            )?;
+            None
+        };
         let opaque_key = inner
             .opaque_key
             .as_ref()
@@ -651,6 +744,9 @@ impl PasswowldNativeClient {
             registration_id: prepare.registration_id,
             state,
             account_id: prepare.account_id,
+            account_salt,
+            kdf_version: prepare.kdf_version,
+            recovery_key,
             account_key: AccountKey::generate(),
             identity: IdentityKeypair::generate(),
         });
@@ -720,6 +816,27 @@ impl PasswowldNativeClient {
 
         let initial_vault = inner.build_vault(&pending.account_key, &initial_vault_name, now)?;
 
+        let (wrapped_account_key_recovery_b64, recovery_key_verifier_b64) =
+            if let Some(ref rk) = pending.recovery_key {
+                let wrap_k =
+                    derive_recovery_wrapping_key(rk, pending.account_id, &pending.account_salt)
+                        .map_err(crypto_err)?;
+                let wrapped_rec = wrap_key(
+                    wrap_k.as_symmetric(),
+                    pending.account_key.as_symmetric(),
+                    &WrapAad {
+                        purpose: RECOVERY_ACCOUNT_KEY_PURPOSE,
+                        entity_id: pending.account_id,
+                        key_version: account_key_version,
+                    },
+                )
+                .map_err(crypto_err)?;
+                let verifier = compute_recovery_key_verifier(rk, &pending.account_salt);
+                (Some(B64.encode(wrapped_rec)), Some(B64.encode(verifier)))
+            } else {
+                (None, None)
+            };
+
         let payload = RegisterFinishRequest {
             registration_id: pending.registration_id,
             registration_upload_b64: B64.encode(upload),
@@ -729,6 +846,9 @@ impl PasswowldNativeClient {
             identity_ed25519_pub_b64: B64.encode(pending.identity.ed25519_public_key()),
             wrapped_identity_priv_b64: B64.encode(wrapped_identity_priv),
             initial_vault,
+            kdf_version: Some(pending.kdf_version),
+            wrapped_account_key_recovery_b64,
+            recovery_key_verifier_b64,
         };
 
         inner.account_key = Some(pending.account_key);
@@ -753,13 +873,22 @@ impl PasswowldNativeClient {
         let prepare: LoginPrepareResponse =
             serde_json::from_str(&prepare_json).map_err(invalid_request)?;
         let mut inner = self.lock_inner()?;
-        inner.derive(
-            &email,
-            &master_password,
-            &secret_key,
-            &prepare.account_salt_b64,
-            prepare.argon2,
-        )?;
+        if prepare.kdf_version == 2 {
+            inner.derive_v2(
+                &email,
+                &master_password,
+                &prepare.account_salt_b64,
+                prepare.argon2,
+            )?;
+        } else {
+            inner.derive(
+                &email,
+                &master_password,
+                &secret_key,
+                &prepare.account_salt_b64,
+                prepare.argon2,
+            )?;
+        }
         let opaque_key = inner
             .opaque_key
             .as_ref()
@@ -1104,6 +1233,9 @@ impl PasswowldNativeClient {
             wrapped_account_key_b64: B64.encode(wrapped_account_key),
             wrapped_identity_priv_b64: B64.encode(wrapped_identity_priv),
             account_key_version: new_account_key_version,
+            new_kdf_version: Some(2),
+            wrapped_account_key_recovery_b64: None,
+            recovery_key_verifier_b64: None,
         };
         serde_json::to_string(&payload).map_err(internal_err)
     }
@@ -1117,6 +1249,306 @@ impl PasswowldNativeClient {
         }
         inner.account_key_version = Some(new_version);
         Ok(())
+    }
+
+    /// Wraps the unlocked account + identity keys into an encrypted session
+    /// snapshot using a 32-byte platform Keystore-protected session key.
+    pub fn export_session_envelope(
+        &self,
+        session_key_b64: String,
+    ) -> Result<String, PasswowldUniffiError> {
+        let raw_key = B64
+            .decode(session_key_b64.trim())
+            .map_err(invalid_request)?;
+        let key_bytes: [u8; 32] = raw_key
+            .try_into()
+            .map_err(|_| invalid_request("session_key_b64 must be 32 bytes"))?;
+        let session_key = SymmetricKey::from_bytes(key_bytes);
+        let inner = self.lock_inner()?;
+        let account_key = inner.account_key()?;
+        let account_id = inner
+            .account_id
+            .ok_or_else(|| PasswowldUniffiError::Locked {
+                detail: "account id missing".to_owned(),
+            })?;
+        let identity = inner
+            .identity
+            .as_ref()
+            .ok_or_else(|| PasswowldUniffiError::Locked {
+                detail: "identity keypair missing".to_owned(),
+            })?;
+        let account_key_version = inner.account_key_version.unwrap_or(1);
+
+        let wrapped_account_key = wrap_key(
+            &session_key,
+            account_key.as_symmetric(),
+            &WrapAad {
+                purpose: SESSION_SNAPSHOT_PURPOSE,
+                entity_id: account_id,
+                key_version: SESSION_ENVELOPE_VERSION,
+            },
+        )
+        .map_err(crypto_err)?;
+        let wrapped_identity_priv =
+            wrap_identity_keypair(account_key, identity, account_id, account_key_version)
+                .map_err(crypto_err)?;
+
+        let envelope = SessionEnvelopeJson {
+            version: SESSION_ENVELOPE_VERSION,
+            account_id,
+            account_key_version,
+            wrapped_account_key_b64: B64.encode(wrapped_account_key),
+            wrapped_identity_priv_b64: B64.encode(wrapped_identity_priv),
+        };
+        serde_json::to_string(&envelope).map_err(internal_err)
+    }
+
+    /// Restores the unlocked key store from a session envelope previously
+    /// exported via `export_session_envelope`.
+    pub fn restore_session_envelope(
+        &self,
+        session_key_b64: String,
+        envelope_json: String,
+    ) -> Result<(), PasswowldUniffiError> {
+        let raw_key = B64
+            .decode(session_key_b64.trim())
+            .map_err(invalid_request)?;
+        let key_bytes: [u8; 32] = raw_key
+            .try_into()
+            .map_err(|_| invalid_request("session_key_b64 must be 32 bytes"))?;
+        let session_key = SymmetricKey::from_bytes(key_bytes);
+        let envelope: SessionEnvelopeJson =
+            serde_json::from_str(&envelope_json).map_err(invalid_request)?;
+        if envelope.version != SESSION_ENVELOPE_VERSION {
+            return Err(invalid_request("unsupported session envelope version"));
+        }
+        let wrapped_ak = B64
+            .decode(&envelope.wrapped_account_key_b64)
+            .map_err(invalid_request)?;
+        let raw_ak = unwrap_key(
+            &session_key,
+            &wrapped_ak,
+            &WrapAad {
+                purpose: SESSION_SNAPSHOT_PURPOSE,
+                entity_id: envelope.account_id,
+                key_version: SESSION_ENVELOPE_VERSION,
+            },
+        )
+        .map_err(|_| PasswowldUniffiError::InvalidCredentials {
+            detail: "could not unwrap session envelope".to_owned(),
+        })?;
+        let account_key = AccountKey::try_from_slice(raw_ak.as_bytes()).map_err(crypto_err)?;
+        let wrapped_identity = B64
+            .decode(&envelope.wrapped_identity_priv_b64)
+            .map_err(invalid_request)?;
+        let identity = unwrap_identity_keypair(
+            &account_key,
+            &wrapped_identity,
+            envelope.account_id,
+            envelope.account_key_version,
+        )
+        .map_err(|_| PasswowldUniffiError::InvalidCredentials {
+            detail: "could not unwrap identity keypair".to_owned(),
+        })?;
+
+        let mut inner = self.lock_inner()?;
+        inner.account_key = Some(account_key);
+        inner.account_key_version = Some(envelope.account_key_version);
+        inner.identity = Some(identity);
+        inner.account_id = Some(envelope.account_id);
+        inner.vault_keys.clear();
+        inner.master_key = None;
+        inner.opaque_key = None;
+        Ok(())
+    }
+
+    /// Wraps the current Account Key under a PW1 Recovery Key for upload to
+    /// `PUT /v1/auth/recovery-key`.
+    pub fn create_recovery_key_bundle(
+        &self,
+        recovery_key: String,
+        account_salt_b64: String,
+    ) -> Result<String, PasswowldUniffiError> {
+        let parsed = SecretKey::parse(&recovery_key).map_err(|e| {
+            PasswowldUniffiError::InvalidSecretKey {
+                detail: e.to_string(),
+            }
+        })?;
+        let salt = parse_salt(&account_salt_b64)?;
+        let inner = self.lock_inner()?;
+        let account_key = inner.account_key()?;
+        let account_id = inner
+            .account_id
+            .ok_or_else(|| PasswowldUniffiError::Locked {
+                detail: "account id missing".to_owned(),
+            })?;
+        let account_key_version = inner.account_key_version.unwrap_or(1);
+        let wrap_k =
+            derive_recovery_wrapping_key(&parsed, account_id, &salt).map_err(crypto_err)?;
+        let wrapped = wrap_key(
+            wrap_k.as_symmetric(),
+            account_key.as_symmetric(),
+            &WrapAad {
+                purpose: RECOVERY_ACCOUNT_KEY_PURPOSE,
+                entity_id: account_id,
+                key_version: account_key_version,
+            },
+        )
+        .map_err(crypto_err)?;
+        let verifier = compute_recovery_key_verifier(&parsed, &salt);
+        let payload = RecoveryKeyBundleJson {
+            wrapped_account_key_recovery_b64: B64.encode(wrapped),
+            recovery_key_verifier_b64: B64.encode(verifier),
+            account_key_version,
+        };
+        serde_json::to_string(&payload).map_err(internal_err)
+    }
+
+    /// Starts zero-knowledge password recovery using a PW1 Recovery Key.
+    pub fn begin_recovery_reset(
+        &self,
+        email: String,
+        new_master_password: String,
+        recovery_key: String,
+        account_id: String,
+        account_salt_b64: String,
+        argon2_json: String,
+    ) -> Result<String, PasswowldUniffiError> {
+        let account_id = Uuid::parse_str(&account_id).map_err(invalid_request)?;
+        let account_salt = parse_salt(&account_salt_b64)?;
+        let parsed_rk = SecretKey::parse(&recovery_key).map_err(|e| {
+            PasswowldUniffiError::InvalidSecretKey {
+                detail: e.to_string(),
+            }
+        })?;
+        let argon2: Argon2ParamsDto =
+            serde_json::from_str(&argon2_json).map_err(invalid_request)?;
+        let new_derived = derive_root_secrets_v2(
+            &email,
+            &new_master_password,
+            &account_salt,
+            Argon2Params {
+                memory_kib: argon2.memory_kib,
+                iterations: argon2.iterations,
+                parallelism: argon2.parallelism,
+            },
+        )
+        .map_err(crypto_err)?;
+        let (registration_state, registration_request) =
+            client_register_start(&new_derived.opaque_password_key).map_err(crypto_err)?;
+        let verifier = compute_recovery_key_verifier(&parsed_rk, &account_salt);
+
+        let mut inner = self.lock_inner()?;
+        inner.pending_recovery_reset = Some(PendingRecoveryReset {
+            account_id,
+            account_salt,
+            recovery_key: parsed_rk,
+            new_master_key: new_derived.master_key.clone(),
+            new_opaque_key: new_derived.opaque_password_key.clone(),
+            registration_state,
+        });
+
+        let payload = RecoveryStartJson {
+            recovery_key_verifier_b64: B64.encode(verifier),
+            registration_request_b64: B64.encode(registration_request),
+        };
+        serde_json::to_string(&payload).map_err(internal_err)
+    }
+
+    /// Completes zero-knowledge password recovery by unwrapping the Account Key
+    /// with the PW1 Recovery Key and re-wrapping it under the new Master Password.
+    pub fn finish_recovery_reset(
+        &self,
+        registration_response_b64: String,
+        wrapped_account_key_recovery_b64: String,
+        wrapped_identity_priv_b64: String,
+        current_account_key_version: u32,
+    ) -> Result<String, PasswowldUniffiError> {
+        let response = B64
+            .decode(registration_response_b64.trim())
+            .map_err(invalid_request)?;
+        let wrapped_rec = B64
+            .decode(wrapped_account_key_recovery_b64.trim())
+            .map_err(invalid_request)?;
+        let wrapped_identity = B64
+            .decode(wrapped_identity_priv_b64.trim())
+            .map_err(invalid_request)?;
+
+        let mut inner = self.lock_inner()?;
+        let pending = inner.pending_recovery_reset.take().ok_or_else(|| {
+            PasswowldUniffiError::InvalidState {
+                detail: "no pending recovery reset".to_owned(),
+            }
+        })?;
+
+        let rec_wrap_key = derive_recovery_wrapping_key(
+            &pending.recovery_key,
+            pending.account_id,
+            &pending.account_salt,
+        )
+        .map_err(crypto_err)?;
+        let raw_ak = unwrap_key(
+            rec_wrap_key.as_symmetric(),
+            &wrapped_rec,
+            &WrapAad {
+                purpose: RECOVERY_ACCOUNT_KEY_PURPOSE,
+                entity_id: pending.account_id,
+                key_version: current_account_key_version,
+            },
+        )
+        .map_err(|_| PasswowldUniffiError::InvalidCredentials {
+            detail: "Recovery Key could not unwrap Account Key".to_owned(),
+        })?;
+        let account_key = AccountKey::try_from_slice(raw_ak.as_bytes()).map_err(crypto_err)?;
+        let identity = unwrap_identity_keypair(
+            &account_key,
+            &wrapped_identity,
+            pending.account_id,
+            current_account_key_version,
+        )
+        .map_err(|_| PasswowldUniffiError::InvalidCredentials {
+            detail: "could not unwrap identity keypair".to_owned(),
+        })?;
+
+        let new_version = current_account_key_version.saturating_add(1);
+        let registration_upload = pending
+            .registration_state
+            .finish(&pending.new_opaque_key, &response)
+            .map_err(crypto_err)?;
+        let new_wrapped_ak = wrap_key(
+            pending.new_master_key.as_symmetric(),
+            account_key.as_symmetric(),
+            &WrapAad {
+                purpose: "account_key",
+                entity_id: pending.account_id,
+                key_version: new_version,
+            },
+        )
+        .map_err(crypto_err)?;
+        let new_wrapped_identity =
+            wrap_identity_keypair(&account_key, &identity, pending.account_id, new_version)
+                .map_err(crypto_err)?;
+        let new_wrapped_rec = wrap_key(
+            rec_wrap_key.as_symmetric(),
+            account_key.as_symmetric(),
+            &WrapAad {
+                purpose: RECOVERY_ACCOUNT_KEY_PURPOSE,
+                entity_id: pending.account_id,
+                key_version: new_version,
+            },
+        )
+        .map_err(crypto_err)?;
+        let verifier = compute_recovery_key_verifier(&pending.recovery_key, &pending.account_salt);
+
+        let payload = RecoveryFinishJson {
+            registration_upload_b64: B64.encode(registration_upload),
+            wrapped_account_key_b64: B64.encode(new_wrapped_ak),
+            wrapped_identity_priv_b64: B64.encode(new_wrapped_identity),
+            wrapped_account_key_recovery_b64: B64.encode(new_wrapped_rec),
+            recovery_key_verifier_b64: B64.encode(verifier),
+            account_key_version: new_version,
+        };
+        serde_json::to_string(&payload).map_err(internal_err)
     }
 
     /// Creates a new encrypted Vault and returns `VaultCreateRequest` JSON.

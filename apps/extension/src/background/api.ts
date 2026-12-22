@@ -40,6 +40,7 @@ export class ExtensionApiClient {
   private accessToken: string | null = null;
   private refreshToken: string | null = null;
   private refreshInFlight: Promise<boolean> | null = null;
+  onTokensRotated?: (accessToken: string, refreshToken: string) => void;
 
   constructor(baseUrl: string) {
     this.baseUrl = normalizeBaseUrl(baseUrl);
@@ -48,6 +49,14 @@ export class ExtensionApiClient {
   setTokens(accessToken: string, refreshToken: string): void {
     this.accessToken = accessToken;
     this.refreshToken = refreshToken;
+  }
+
+  setRefreshToken(refreshToken: string): void {
+    this.refreshToken = refreshToken;
+  }
+
+  getRefreshToken(): string | null {
+    return this.refreshToken;
   }
 
   clearTokens(): void {
@@ -141,6 +150,7 @@ export class ExtensionApiClient {
             { method: "POST", body: JSON.stringify({ refresh_token: token }) },
           );
           this.setTokens(res.access_token, res.refresh_token);
+          this.onTokensRotated?.(res.access_token, res.refresh_token);
           return true;
         } catch {
           this.clearTokens();

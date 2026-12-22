@@ -145,6 +145,7 @@ export function App(): React.ReactElement {
   const [email, setEmail] = useState("");
   const [masterPassword, setMasterPassword] = useState("");
   const [secretKey, setSecretKey] = useState("");
+  const [requireLegacySecretKey, setRequireLegacySecretKey] = useState(false);
   const [challengeId, setChallengeId] = useState<string | null>(null);
   const [twoFactorCode, setTwoFactorCode] = useState("");
 
@@ -359,10 +360,17 @@ export function App(): React.ReactElement {
         serverUrl,
         email,
         masterPassword,
-        secretKey,
+        secretKey: requireLegacySecretKey ? secretKey : undefined,
       });
       if (!res.ok) {
         setError(res.error);
+        return;
+      }
+      if ("loginStatus" in res && res.loginStatus === "requires_legacy_secret_key") {
+        setRequireLegacySecretKey(true);
+        setError(
+          "This is a legacy v1 account. Enter your PW1-… Secret Key to unlock.",
+        );
         return;
       }
       if ("loginStatus" in res && res.loginStatus === "requires_2fa") {
@@ -372,6 +380,8 @@ export function App(): React.ReactElement {
       if ("status" in res) {
         setStatus(res.status);
         setMasterPassword("");
+        setSecretKey("");
+        setRequireLegacySecretKey(false);
         setView("vault");
         await hydrateUnlocked();
       }
@@ -759,17 +769,19 @@ export function App(): React.ReactElement {
                     required
                   />
                 </label>
-                <label>
-                  Secret Key
-                  <input
-                    className="mono"
-                    type="text"
-                    value={secretKey}
-                    onChange={(e) => setSecretKey(e.target.value)}
-                    placeholder="PW1-..."
-                    required
-                  />
-                </label>
+                {requireLegacySecretKey ? (
+                  <label>
+                    Legacy Secret Key (v1 account)
+                    <input
+                      className="mono"
+                      type="text"
+                      value={secretKey}
+                      onChange={(e) => setSecretKey(e.target.value)}
+                      placeholder="PW1-..."
+                      required
+                    />
+                  </label>
+                ) : null}
                 <button className="btn btn-full" type="submit" disabled={busy}>
                   {busy ? "Signing in…" : "Sign in"}
                 </button>

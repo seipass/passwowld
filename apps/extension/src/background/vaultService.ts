@@ -53,15 +53,21 @@ import { ExtensionApiClient } from "./api";
 import {
   clearActiveAccount,
   clearCache,
+  clearPersistedSession,
   clearQuickPin,
   loadActiveAccount,
   loadCache,
+  loadPersistedSession,
   loadQuickPin,
+  markPersistedSessionLocked,
   recordQuickPinFailure,
   resetQuickPinFailures,
   saveActiveAccount,
   saveCache,
+  savePersistedSession,
   saveQuickPin,
+  touchPersistedSessionActivity,
+  updatePersistedRefreshToken,
 } from "./db";
 import {
   isOriginValidForRpId,
@@ -112,14 +118,65 @@ export class VaultService implements VaultBackend {
         this.replaceEnvelopes(cached.vaults, cached.items);
       }
     }
+    const persisted = await loadPersistedSession();
+    if (!persisted) return;
+    this.serverUrl = persisted.serverUrl;
+    this.accountId = persisted.accountId;
+    this.accountEmail = persisted.accountEmail;
+
+    const api = new ExtensionApiClient(persisted.serverUrl);
+    api.setRefreshToken(persisted.refreshToken);
+    api.onTokensRotated = (_a, rt) => {
+      void updatePersistedRefreshToken(rt);
+    };
+    this.api = api;
+
+    const withinWindow =
+      !persisted.locked &&
+      persisted.envelopeJson !== null &&
+      persisted.sessionKeyB64 !== null &&
+      Date.now() - persisted.lastActiveAt <= this.autoLockMs;
+
+    if (withinWindow && persisted.envelopeJson && persisted.sessionKeyB64) {
+      try {
+        const client = await getClient();
+        client.restore_session_envelope(
+          persisted.sessionKeyB64,
+          persisted.envelopeJson,
+        );
+        this.client = client;
+        this.unlocked = true;
+        this.lastActivityMs = Date.now();
+        this.rebuildDecryptedView();
+        void touchPersistedSessionActivity();
+        void api.refresh().then((ok) => {
+          if (ok && this.isUnlocked()) {
+            void this.syncNow().catch(() => undefined);
+            this.startSse();
+          }
+        });
+        return;
+      } catch {
+        await markPersistedSessionLocked();
+      }
+    } else if (!persisted.locked) {
+      await markPersistedSessionLocked();
+    }
   }
 
   isUnlocked(): boolean {
     return this.unlocked && this.client !== null && this.client.is_unlocked();
   }
 
+  private lastPersistedActivityMs = 0;
+
   touchActivity(): void {
-    this.lastActivityMs = Date.now();
+    const now = Date.now();
+    this.lastActivityMs = now;
+    if (this.unlocked && now - this.lastPersistedActivityMs >= 15_000) {
+      this.lastPersistedActivityMs = now;
+      void touchPersistedSessionActivity();
+    }
   }
 
   checkAutoLock(): boolean {
@@ -159,25 +216,44 @@ export class VaultService implements VaultBackend {
     serverUrl: string;
     email: string;
     masterPassword: string;
-    secretKey: string;
+    secretKey?: string;
     deviceName: string;
   }): Promise<
     | { status: "authenticated"; syncStatus: SyncStatus }
     | { status: "requires_2fa"; challengeId: string; methods: string[] }
+    | { status: "requires_legacy_secret_key" }
   > {
     const cleanUrl = params.serverUrl.trim().replace(/\/+$/, "");
     const cleanEmail = params.email.trim().toLowerCase();
     const api = new ExtensionApiClient(cleanUrl);
+    api.onTokensRotated = (_a, rt) => {
+      void updatePersistedRefreshToken(rt);
+    };
     const client = await getClient();
 
     const prep = await api.loginPrepare(cleanEmail);
-    const credReqB64 = client.begin_login(
-      cleanEmail,
-      params.masterPassword,
-      params.secretKey,
-      prep.account_salt_b64,
-      JSON.stringify(prep.argon2),
-    );
+    const kdfVersion = prep.kdf_version ?? 1;
+    let credReqB64: string;
+    if (kdfVersion === 1) {
+      const sk = params.secretKey?.trim() ?? "";
+      if (!sk) {
+        return { status: "requires_legacy_secret_key" };
+      }
+      credReqB64 = client.begin_login(
+        cleanEmail,
+        params.masterPassword,
+        sk,
+        prep.account_salt_b64,
+        JSON.stringify(prep.argon2),
+      );
+    } else {
+      credReqB64 = client.begin_login_v2(
+        cleanEmail,
+        params.masterPassword,
+        prep.account_salt_b64,
+        JSON.stringify(prep.argon2),
+      );
+    }
     const start = await api.loginStart(cleanEmail, credReqB64);
     const credFinalB64 = client.finish_login(start.credential_response_b64);
     const finish = await api.loginFinish(
@@ -236,6 +312,14 @@ export class VaultService implements VaultBackend {
       account_email: this.accountEmail,
     });
 
+    await savePersistedSession({
+      serverUrl: this.serverUrl,
+      accountId: auth.account_id,
+      accountEmail: this.accountEmail,
+      refreshToken: auth.refresh_token,
+      exportEnvelope: (sk) => this.client!.export_session_envelope(sk),
+    });
+
     // Hydrate encrypted cache immediately (0ms offline startup), then delta sync.
     const cached = await loadCache(this.serverUrl, auth.account_id);
     if (cached) {
@@ -286,11 +370,26 @@ export class VaultService implements VaultBackend {
       this.rebuildDecryptedView();
     }
 
-    if (this.api?.hasTokens) {
-      this.syncNow().catch(() => {
-        // Offline read stays active even if sync fails.
-      });
-      this.startSse();
+    if (this.api) {
+      if (!this.api.hasTokens && this.api.getRefreshToken()) {
+        await this.api.refresh().catch(() => false);
+      }
+      const rt = this.api.getRefreshToken();
+      if (rt && this.accountEmail) {
+        await savePersistedSession({
+          serverUrl: this.serverUrl,
+          accountId: this.accountId,
+          accountEmail: this.accountEmail,
+          refreshToken: rt,
+          exportEnvelope: (sk) => client.export_session_envelope(sk),
+        });
+      }
+      if (this.api.hasTokens) {
+        this.syncNow().catch(() => {
+          // Offline read stays active even if sync fails.
+        });
+        this.startSse();
+      }
     }
     return this.getStatus();
   }
@@ -320,6 +419,7 @@ export class VaultService implements VaultBackend {
         // Ensure memory is cleared even if WASM lock throws.
       }
     }
+    void markPersistedSessionLocked();
     this.onLockCallback?.();
   }
 
@@ -336,6 +436,7 @@ export class VaultService implements VaultBackend {
       await clearCache(this.serverUrl, this.accountId);
       await clearQuickPin(this.serverUrl, this.accountId);
     }
+    await clearPersistedSession();
     await clearActiveAccount();
     this.api = null;
     this.client = null;

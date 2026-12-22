@@ -256,3 +256,19 @@ OPAQUE の `RegistrationRequest` / `CredentialRequest` はその鍵から生成�
 `JWT_SECRET` / `OPAQUE_SERVER_SETUP_B64` / `SERVER_KMS_KEY_B64` 未設定時は起動時に一時生成して警告ログを出す
 （開発用。特に OPAQUE setup を変えると既存アカウントはログインできなくなり、`SERVER_KMS_KEY_B64` を変えると既存の 2FA シークレットを復号できなくなる）。
 `CORS_ALLOWED_ORIGINS`（カンマ区切り）未設定時は開発用に permissive CORS を警告ログ付きで使用する。
+
+
+---
+
+## v2 拡張: `kdf_version`・Recovery Key・ゼロ知識パスワード復旧 API
+
+- `RegisterPrepareResponse` / `LoginPrepareResponse` に `kdf_version: u8`（省略時は後方互換のため `1`、新規アカウントは `2`）を追加。
+- `RegisterFinishRequest` に任意の `kdf_version`, `wrapped_account_key_recovery_b64`, `recovery_key_verifier_b64` を追加。
+- `PasswordChangePrepareResponse` に `current_kdf_version` / `new_kdf_version` を追加（v1 アカウントはパスワード変更時に自動で v2 へアップグレード可能）。
+- **Recovery Key 管理**（Bearer 必須）:
+  - `GET /v1/auth/recovery-key/status` → `{ configured, account_key_version, updated_at }`
+  - `PUT /v1/auth/recovery-key` → `{ wrapped_account_key_recovery_b64, recovery_key_verifier_b64, account_key_version }`
+- **ゼロ知識パスワード復旧**（レート制限付き・未認証）:
+  - `POST /v1/auth/recover/prepare` — `{ email }` → `{ account_id, account_salt_b64, argon2, kdf_version }`
+  - `POST /v1/auth/recover/start` — `{ email, recovery_key_verifier_b64, registration_request_b64 }` → 定数時間照合後、`{ recovery_session_id, account_id, new_account_salt_b64, new_argon2, registration_response_b64, wrapped_account_key_recovery_b64, wrapped_identity_priv_b64, account_key_version }`
+  - `POST /v1/auth/recover/finish` — `{ recovery_session_id, registration_upload_b64, wrapped_account_key_b64, wrapped_identity_priv_b64, wrapped_account_key_recovery_b64, recovery_key_verifier_b64, account_key_version }` → 新 OPAQUE 登録・再ラップ済み鍵を反映し、`kdf_version = 2` へ設定・全セッションを失効させる。

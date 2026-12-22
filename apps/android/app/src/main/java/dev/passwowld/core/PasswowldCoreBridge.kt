@@ -45,6 +45,24 @@ interface PasswowldCoreBridge {
     fun createQuickPinEnvelope(pin: String): String
     fun unlockWithQuickPin(pin: String, envelopeJson: String)
 
+    fun exportSessionEnvelope(sessionKeyB64: String): String
+    fun restoreSessionEnvelope(sessionKeyB64: String, envelopeJson: String)
+    fun createRecoveryKeyBundle(recoveryKey: String, accountSaltB64: String): String
+    fun beginRecoveryReset(
+        email: String,
+        newMasterPassword: String,
+        recoveryKey: String,
+        accountId: String,
+        accountSaltB64: String,
+        argon2Json: String,
+    ): String
+    fun finishRecoveryReset(
+        registrationResponseB64: String,
+        wrappedAccountKeyRecoveryB64: String,
+        wrappedIdentityPrivB64: String,
+        currentAccountKeyVersion: UInt,
+    ): String
+
     // --- Password Change ---
     fun passwordChangeStart(
         email: String,

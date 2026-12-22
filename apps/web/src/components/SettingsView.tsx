@@ -3,8 +3,11 @@ import { useCallback, useEffect, useState, type FormEvent } from "react";
 import type { PasswowldClient } from "@passwowld/wasm";
 import type { ApiClient } from "../api";
 import type {
+  EmergencyKit,
   QuickPinEnvelope,
+  RecoveryKeyStatusResponse,
   SessionInfo,
+  SetRecoveryKeyRequest,
   TotpSetupResponse,
   TwoFactorStatusResponse,
 } from "../types";
@@ -17,7 +20,12 @@ import {
   primaryButtonClass,
   secondaryButtonClass,
 } from "../utils";
-import { parseWasmJson, validateSecretKey } from "../wasm";
+import {
+  buildEmergencyKit,
+  generateSecretKey,
+  parseWasmJson,
+  validateSecretKey,
+} from "../wasm";
 import { CopyButton, ErrorBanner, Field, NoticeBanner } from "./ui";
 
 const AUTO_LOCK_OPTIONS = [
@@ -32,13 +40,16 @@ export function SettingsView(props: {
   api: ApiClient;
   client: PasswowldClient;
   email: string;
+  accountSaltB64: string;
+  kdfVersion: number;
   accountKeyVersion: number;
   autoLockMinutes: number;
   onAutoLockChange: (minutes: number) => void;
   hasQuickPin: boolean;
   onSetQuickPin: (envelope: QuickPinEnvelope) => Promise<void>;
   onRemoveQuickPin: () => Promise<void>;
-  onPasswordChanged: (newVersion: number) => void;
+  onPasswordChanged: (newVersion: number, newKdfVersion: number) => void;
+  onShowRecoveryKit: (kit: EmergencyKit, title?: string) => void;
 }) {
   // 2FA state
   const [status2fa, setStatus2fa] = useState<TwoFactorStatusResponse | null>(
@@ -67,6 +78,14 @@ export function SettingsView(props: {
   const [pwError, setPwError] = useState<string | null>(null);
   const [pwNotice, setPwNotice] = useState<string | null>(null);
 
+  // Recovery Key state
+  const [rkStatus, setRkStatus] = useState<RecoveryKeyStatusResponse | null>(
+    null,
+  );
+  const [rkBusy, setRkBusy] = useState(false);
+  const [rkError, setRkError] = useState<string | null>(null);
+  const [rkNotice, setRkNotice] = useState<string | null>(null);
+
   // Quick PIN state
   const [pinValue, setPinValue] = useState("");
   const [pinConfirm, setPinConfirm] = useState("");
@@ -92,10 +111,20 @@ export function SettingsView(props: {
     }
   }, [props.api]);
 
+  const loadRecoveryStatus = useCallback(async () => {
+    try {
+      setRkStatus(await props.api.getRecoveryKeyStatus());
+      setRkError(null);
+    } catch (err) {
+      setRkError(errorMessage(err));
+    }
+  }, [props.api]);
+
   useEffect(() => {
     void load2fa();
     void loadSessions();
-  }, [load2fa, loadSessions]);
+    void loadRecoveryStatus();
+  }, [load2fa, loadSessions, loadRecoveryStatus]);
 
   useEffect(() => {
     if (!setup2fa) {
@@ -185,21 +214,22 @@ export function SettingsView(props: {
     }
     setPwBusy(true);
     try {
-      const sk = pwSecretKey.trim();
-      if (!(await validateSecretKey(sk))) {
-        throw new Error("Invalid Secret Key format or checksum.");
-      }
       const prepare = await props.api.passwordChangePrepare();
+      const currentKdf = prepare.current_kdf_version ?? props.kdfVersion;
+      const sk = currentKdf === 1 ? pwSecretKey.trim() : "";
+      if (currentKdf === 1 && !(await validateSecretKey(sk))) {
+        throw new Error("Invalid legacy Secret Key format or checksum.");
+      }
       const startReq = parseWasmJson<{
         current_credential_request_b64: string;
         new_registration_request_b64: string;
       }>(
-        props.client.password_change_start(
+        props.client.password_change_start_v2(
           props.email,
           curPw,
           newPw,
-          sk,
           JSON.stringify(prepare),
+          sk,
         ),
       );
       const startRes = await props.api.passwordChangeStart(
@@ -230,7 +260,8 @@ export function SettingsView(props: {
       setNewPw("");
       setNewPwConfirm("");
       setPwSecretKey("");
-      props.onPasswordChanged(finishRes.account_key_version);
+      const nextKdf = prepare.new_kdf_version ?? 2;
+      props.onPasswordChanged(finishRes.account_key_version, nextKdf);
       setPwNotice(
         `Master password updated (key v${finishRes.account_key_version}). ${finishRes.revoked_sessions} other session(s) revoked.`,
       );
@@ -239,6 +270,35 @@ export function SettingsView(props: {
       setPwError(errorMessage(err));
     } finally {
       setPwBusy(false);
+    }
+  };
+
+  const handleGenerateRecoveryKey = async () => {
+    setRkBusy(true);
+    setRkError(null);
+    setRkNotice(null);
+    try {
+      let saltB64 = props.accountSaltB64;
+      if (!saltB64) {
+        const prep = await props.api.loginPrepare(props.email);
+        saltB64 = prep.account_salt_b64;
+      }
+      const rk = await generateSecretKey();
+      const bundle = parseWasmJson<SetRecoveryKeyRequest>(
+        props.client.create_recovery_key_bundle(rk, saltB64),
+      );
+      const updated = await props.api.setRecoveryKey(bundle);
+      setRkStatus(updated);
+      const kit = await buildEmergencyKit(props.api.baseUrl, props.email, rk);
+      props.onShowRecoveryKit(
+        kit,
+        rkStatus?.configured ? "Recovery Key rotated" : "Recovery Key created",
+      );
+      setRkNotice("Recovery Key saved. Keep your Recovery Kit offline.");
+    } catch (err) {
+      setRkError(errorMessage(err));
+    } finally {
+      setRkBusy(false);
     }
   };
 
@@ -371,6 +431,57 @@ export function SettingsView(props: {
               </button>
             ) : null}
           </form>
+        </div>
+      </section>
+
+      {/* --- Recovery Key (Optional Password Reset) --- */}
+      <section className={`${cardClass} p-5 sm:p-6`}>
+        <h2 className="text-[17px] font-semibold tracking-tight text-ink">
+          Recovery Key
+        </h2>
+        <p className="mt-1 text-xs text-muted">
+          You don&apos;t need a Recovery Key to sign in — only your email and
+          master password. Save a Recovery Key offline if you want a
+          zero-knowledge way to reset a forgotten master password without losing
+          your vault.
+        </p>
+        <p className="mt-2 text-xs text-ink">
+          Status:{" "}
+          <span className="font-medium">
+            {rkStatus
+              ? rkStatus.configured
+                ? `Configured${
+                    rkStatus.updated_at
+                      ? ` · updated ${new Date(rkStatus.updated_at).toLocaleDateString()}`
+                      : ""
+                  }`
+                : "Not configured"
+              : "Checking…"}
+          </span>
+        </p>
+        {rkError ? (
+          <div className="mt-3">
+            <ErrorBanner message={rkError} />
+          </div>
+        ) : null}
+        {rkNotice ? (
+          <div className="mt-3">
+            <NoticeBanner message={rkNotice} />
+          </div>
+        ) : null}
+        <div className="mt-3">
+          <button
+            type="button"
+            className={primaryButtonClass}
+            disabled={rkBusy}
+            onClick={() => void handleGenerateRecoveryKey()}
+          >
+            {rkBusy
+              ? "Generating…"
+              : rkStatus?.configured
+                ? "Rotate Recovery Key"
+                : "Generate Recovery Key"}
+          </button>
         </div>
       </section>
 
@@ -566,18 +677,24 @@ export function SettingsView(props: {
               autoComplete="current-password"
             />
           </Field>
-          <Field id="pw-secret-key" label="Secret key (PW1-...)">
-            <input
+          {props.kdfVersion === 1 ? (
+            <Field
               id="pw-secret-key"
-              type="text"
-              required
-              className={`${inputClass} font-mono`}
-              value={pwSecretKey}
-              onChange={(e) => setPwSecretKey(e.target.value)}
-              autoComplete="off"
-              spellCheck={false}
-            />
-          </Field>
+              label="Legacy Secret Key (PW1-...)"
+              hint="Required once to upgrade this v1 account to password-only login."
+            >
+              <input
+                id="pw-secret-key"
+                type="text"
+                required
+                className={`${inputClass} font-mono`}
+                value={pwSecretKey}
+                onChange={(e) => setPwSecretKey(e.target.value)}
+                autoComplete="off"
+                spellCheck={false}
+              />
+            </Field>
+          ) : null}
           <Field id="pw-new" label="New master password">
             <input
               id="pw-new"

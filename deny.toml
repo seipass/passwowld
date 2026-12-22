@@ -16,6 +16,8 @@ ignore = [
     # elliptic-curve is used for traits/hash2curve expansion, and its generic
     # secret-integer Scalar paths (EC curves) are not instantiated.
     { id = "RUSTSEC-2026-0387", reason = "Ristretto255 ciphersuite does not exercise crypto-bigint secret-integer paths" },
+    # RUSTSEC-2026-0374: basic-toml is a build-time proc-macro dep of uniffi_bindgen 0.29 via askama_derive.
+    { id = "RUSTSEC-2026-0374", reason = "Build-time transitive dep of uniffi_bindgen 0.29 via askama_derive; not shipped in runtime" },
 ]
 
 [licenses]
