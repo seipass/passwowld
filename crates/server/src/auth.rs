@@ -1273,7 +1273,7 @@ const MAX_PAIR_ENVELOPE_LEN: usize = 16 * 1024;
 
 #[derive(sqlx::FromRow)]
 struct AccountPairInfoRow {
-    email: String,
+    email_normalized: String,
     account_salt: Vec<u8>,
     kdf_version: i16,
     account_key_version: i32,
@@ -1296,7 +1296,7 @@ pub(crate) async fn pair_create(
 
     let pool = state.require_db()?;
     let row: AccountPairInfoRow = sqlx::query_as(
-        "SELECT email, account_salt, kdf_version, account_key_version
+        "SELECT email_normalized, account_salt, kdf_version, account_key_version
          FROM accounts WHERE id = $1",
     )
     .bind(auth.account_id)
@@ -1321,7 +1321,7 @@ pub(crate) async fn pair_create(
             pair_id.clone(),
             PendingDevicePair {
                 account_id: auth.account_id,
-                email: row.email,
+                email: row.email_normalized,
                 account_salt_b64: encode_b64(&row.account_salt),
                 kdf_version,
                 account_key_version,
