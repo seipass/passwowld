@@ -70,7 +70,13 @@ import {
 const LS_SERVER_URL = "passwowld.server_url";
 const LS_EMAIL = "passwowld.email";
 const LS_AUTO_LOCK_MIN = "passwowld.auto_lock_minutes";
-const DEFAULT_SERVER_URL = "http://localhost:8080";
+const DEFAULT_SERVER_URL =
+  typeof window !== "undefined" &&
+  window.location.origin &&
+  window.location.origin !== "null" &&
+  !window.location.origin.endsWith(":5173")
+    ? window.location.origin
+    : "http://localhost:8080";
 
 interface Session {
   api: ApiClient;

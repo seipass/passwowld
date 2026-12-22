@@ -54,6 +54,7 @@ export function AuthView(props: {
   const [initialVaultName, setInitialVaultName] = useState("Personal");
   const [twoFactorCode, setTwoFactorCode] = useState("");
   const [formError, setFormError] = useState<string | null>(null);
+  const [showServerUrl, setShowServerUrl] = useState(false);
 
   if (props.twoFactorChallenge) {
     return (
@@ -237,18 +238,6 @@ export function AuthView(props: {
         ) : null}
 
         <form onSubmit={submit} className="space-y-4">
-          <Field id="server-url" label="Server URL">
-            <input
-              id="server-url"
-              type="url"
-              required
-              className={inputClass}
-              value={props.serverUrl}
-              onChange={(e) => props.onServerUrlChange(e.target.value)}
-              autoComplete="url"
-              spellCheck={false}
-            />
-          </Field>
           <Field id="email" label="Email">
             <input
               id="email"
@@ -442,7 +431,33 @@ export function AuthView(props: {
               </button>
             </div>
           ) : null}
+          {showServerUrl ? (
+            <div className="pt-1">
+              <Field id="server-url" label="Server URL">
+                <input
+                  id="server-url"
+                  type="url"
+                  required
+                  className={inputClass}
+                  value={props.serverUrl}
+                  onChange={(e) => props.onServerUrlChange(e.target.value)}
+                  autoComplete="url"
+                  spellCheck={false}
+                />
+              </Field>
+            </div>
+          ) : null}
         </form>
+
+        <div className="mt-4 border-t border-hairline pt-3 text-center">
+          <button
+            type="button"
+            className="text-[11.5px] text-subtle hover:text-muted"
+            onClick={() => setShowServerUrl((v) => !v)}
+          >
+            {showServerUrl ? "Hide server URL" : "Custom server URL"}
+          </button>
+        </div>
       </div>
     </main>
   );
