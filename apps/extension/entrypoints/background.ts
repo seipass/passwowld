@@ -100,11 +100,30 @@ export default defineBackground(() => {
               if (now - shot.createdAt > 90_000) pendingQrShots.delete(tid);
             }
             pendingQrShots.set(message.tabId, { dataUrl, createdAt: now });
-            await browser.tabs.sendMessage(
-              message.tabId,
-              { type: "OPEN_QR_PICKER" } satisfies BackgroundPushEvent,
-              { frameId: 0 },
-            );
+            try {
+              await browser.tabs.sendMessage(
+                message.tabId,
+                { type: "OPEN_QR_PICKER" } satisfies BackgroundPushEvent,
+                { frameId: 0 },
+              );
+            } catch {
+              // Tab may have been open before the extension was installed/reloaded.
+              if (browser.scripting?.executeScript) {
+                await browser.scripting.executeScript({
+                  target: { tabId: message.tabId },
+                  files: ["/content-scripts/content.js"],
+                });
+                await browser.tabs.sendMessage(
+                  message.tabId,
+                  { type: "OPEN_QR_PICKER" } satisfies BackgroundPushEvent,
+                  { frameId: 0 },
+                );
+              } else {
+                throw new Error(
+                  "Reload the Passwowld Web tab once, then try Scan QR again.",
+                );
+              }
+            }
             sendResponse({ ok: true, started: true });
           } catch (err) {
             sendResponse({

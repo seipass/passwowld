@@ -363,14 +363,6 @@ export function App(): React.ReactElement {
         setError("No active browser tab found.");
         return;
       }
-      if (tab.url && /^https?:\/\//i.test(tab.url)) {
-        try {
-          const originPattern = `${new URL(tab.url).origin}/*`;
-          await browser.permissions?.request?.({ origins: [originPattern] });
-        } catch {
-          // Best-effort host permission request; proceed if already allowed.
-        }
-      }
       const res = await sendPopup({
         type: "POPUP_START_QR_LOGIN",
         tabId: tab.id,

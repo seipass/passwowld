@@ -115,9 +115,8 @@ export default defineConfig({
     },
     // Minimal permissions required for background sync, auto-lock alarms,
     // current-tab origin matching, and clipboard auto-clear.
-    permissions: ["storage", "alarms", "activeTab", "clipboardWrite"],
-    host_permissions: ["http://localhost/*", "http://127.0.0.1/*"],
-    optional_host_permissions: ["https://*/*", "http://*/*"],
+    permissions: ["storage", "alarms", "activeTab", "clipboardWrite", "scripting"],
+    host_permissions: ["https://*/*", "http://*/*"],
     commands: {
       "open-command-palette": {
         suggested_key: {
